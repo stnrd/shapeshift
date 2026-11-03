@@ -55,7 +55,7 @@ export interface StudioState {
   pairing: boolean; // the user asked to pair again from the chat
 }
 
-let state: StudioState = {
+const initial: StudioState = {
   ready: false,
   paired: false,
   url: null,
@@ -74,12 +74,18 @@ let state: StudioState = {
   pairing: false,
 };
 
-const listeners = new Set<() => void>();
+// Kept on globalThis: Metro's Fast Refresh re-runs this module when it is edited, which would
+// otherwise reset the chat, checkpoints and the rest to the initial state.
+const hot = ((globalThis as any).__shapeshiftStore ??= { state: initial, listeners: new Set<() => void>() }) as {
+  state: StudioState;
+  listeners: Set<() => void>;
+};
+const listeners = hot.listeners;
 
-export const getState = () => state;
+export const getState = () => hot.state;
 
 export function update(patch: Partial<StudioState>) {
-  state = { ...state, ...patch };
+  hot.state = { ...hot.state, ...patch };
   for (const l of [...listeners]) l();
 }
 
@@ -98,7 +104,7 @@ export function useStudio(): StudioState {
 let localId = 0;
 export const nextId = (prefix: string) => `${prefix}${++localId}`;
 
-export const pushItem = (item: Item) => update({ items: [...state.items, item].slice(-200) });
+export const pushItem = (item: Item) => update({ items: [...hot.state.items, item].slice(-200) });
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 export function showToast(t: Omit<Toast, 'id'>) {
