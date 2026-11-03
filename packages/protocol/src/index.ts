@@ -78,9 +78,14 @@ export type ChatEventType =
   | "error";
 
 /** One step of the agent's turn, streamed to the chat sheet. */
-export interface ChatEvent {
+export interface ChatEvent extends ChatEventBody {
   t: "chat";
+  /** Set by the host when it sends the event; a reconnecting device catches up from it. */
   seq?: number;
+}
+
+/** A chat event as the chat bridge produces it, before the host numbers and sends it. */
+export interface ChatEventBody {
   type: ChatEventType;
   turn?: number;
   text?: string;
