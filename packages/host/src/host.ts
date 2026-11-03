@@ -7,15 +7,21 @@
 //   .shapeshift/cache/<hash>.js  compiled code + .map, content-addressed (not committed)
 //   .shapeshift/devices.json     paired devices and their secrets (not committed)
 //
-// Checkpoint = one git commit per agent turn, with trailers that tie it to the conversation:
-//   Shapeshift-Turn, Shapeshift-Session (harness:sessionId), Shapeshift-Message (last message id)
+// Checkpoint = one git commit per agent turn (and per fix round), with trailers that tie it to the
+// conversation: Shapeshift-Turn, Shapeshift-Session (harness:sessionId), Shapeshift-Message (last
+// message id), Shapeshift-Base (HEAD when the turn started: its fix rounds share it, and undo goes
+// back to it) and Shapeshift-Title / -Summary (what the change did, for the phone's list).
 // Rollback = a new commit restoring an older tree (history is kept; "redo" is a rollback forward).
+//
+// git is the only record of checkpoints: history() turns the log into the list the phone shows
+// (one entry per turn that changed the plugins, which one the app is on, where undo goes) and the
+// host sends it on connect and after every change.
 //
 // Heartbeat: the host pings every `heartbeatMs`; a device that sends nothing for 3 intervals is
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
 // `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
-import { PROTOCOL, type ChatEvent, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { PROTOCOL, ROOT, type CheckpointInfo, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,7 +31,17 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
-const TRAILERS = ['Shapeshift-Turn', 'Shapeshift-Session', 'Shapeshift-Message', 'Shapeshift-Rollback-To', 'Shapeshift-Reset'] as const;
+const TRAILERS = [
+  'Shapeshift-Turn',
+  'Shapeshift-Session',
+  'Shapeshift-Message',
+  'Shapeshift-Rollback-To',
+  'Shapeshift-Reset',
+  'Shapeshift-Base',
+  'Shapeshift-Title',
+  'Shapeshift-Summary',
+] as const;
+type TrailerKey = 'turn' | 'session' | 'message' | 'rollback-to' | 'reset' | 'base' | 'title' | 'summary';
 
 /** shapeshift.json */
 export interface Project {
@@ -38,12 +54,24 @@ export interface Project {
 export interface Checkpoint {
   commit: string;
   subject: string;
+  /** Commit time, ms. */
+  at: number;
   turn?: string | undefined;
   session?: string | undefined;
   message?: string | undefined;
   'rollback-to'?: string | undefined;
   /** Set on a reset commit. */
   reset?: string | undefined;
+  /** HEAD when the turn started (shared by its fix rounds). */
+  base?: string | undefined;
+  title?: string | undefined;
+  summary?: string | undefined;
+}
+
+/** The checkpoint list for the phone, plus the commit undo restores. */
+export interface HistoryResult extends Omit<History, 't'> {
+  /** The commit `undo` rolls back to; null when there is nothing to undo. */
+  undoCommit: string | null;
 }
 
 export type CompileResult =
@@ -160,8 +188,8 @@ export async function createHost({
 
   function commit(subject: string, trailers: Record<string, string | number | undefined>) {
     const body = Object.entries(trailers)
-      .filter(([, v]) => v != null)
-      .map(([k, v]) => `${k}: ${v}`)
+      .filter(([, v]) => v != null && v !== '')
+      .map(([k, v]) => `${k}: ${String(v).replace(/\s+/g, ' ').trim()}`)
       .join('\n');
     git('add', '-A');
     git('commit', '-q', '--allow-empty', '-m', subject, ...(body ? ['-m', body] : []));
@@ -170,11 +198,35 @@ export async function createHost({
 
   const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
 
-  /** Desired state to every connected device. */
+  const locks = new Map<string, string>(); // commit -> its plugins.lock.json (commits don't change)
+  const lockAt = (commit: string | undefined) => {
+    if (!commit) return '{}';
+    let lock = locks.get(commit);
+    if (lock === undefined) {
+      try {
+        lock = JSON.stringify(Object.entries(JSON.parse(git('show', `${commit}:plugins.lock.json`)) as PluginSet).sort());
+      } catch {
+        lock = '[]';
+      }
+      locks.set(commit, lock);
+    }
+    return lock;
+  };
+
+  const historyMessage = (): History => {
+    const { checkpoints, current, undo } = host.history();
+    return { t: 'history', checkpoints, current, undo };
+  };
+
+  /** Desired state and the checkpoint list to every connected device. */
   function pushState(extra: Partial<State> = {}) {
     rev = Math.max(rev + 1, Date.now());
     const msg = stateMessage(extra);
-    for (const ws of sessions.values()) send(ws, msg);
+    const history = sessions.size ? historyMessage() : null;
+    for (const ws of sessions.values()) {
+      send(ws, msg);
+      send(ws, history!);
+    }
     return msg;
   }
 
@@ -243,7 +295,20 @@ export async function createHost({
       session,
       message,
       hold = {},
-    }: { prompt?: string; turn?: number; session?: string; message?: string | undefined; hold?: Record<string, string[]> } = {}): Promise<CheckpointResult> {
+      base,
+      title,
+      summary,
+    }: {
+      prompt?: string;
+      turn?: number;
+      session?: string;
+      message?: string | undefined;
+      hold?: Record<string, string[]>;
+      /** HEAD when the turn started (host.head()); its fix rounds pass the same one. */
+      base?: string;
+      title?: string;
+      summary?: string;
+    } = {}): Promise<CheckpointResult> {
       const results = await compileAll();
       for (const [name, errs] of Object.entries(hold)) if (results[name]?.ok) results[name] = { ok: false, errors: errs, held: true };
       const lock = readLock();
@@ -254,6 +319,9 @@ export async function createHost({
         'Shapeshift-Turn': turn,
         'Shapeshift-Session': session,
         'Shapeshift-Message': message,
+        'Shapeshift-Base': base,
+        'Shapeshift-Title': title,
+        'Shapeshift-Summary': summary,
       });
       pushState();
       const errors: Record<string, string[]> = {};
@@ -261,22 +329,84 @@ export async function createHost({
       return { commit: sha, lock, errors };
     },
 
+    /** The current commit. */
+    head: () => git('rev-parse', 'HEAD'),
+
     /** Newest first. */
     checkpoints(): Checkpoint[] {
-      const fmt = ['%H', '%s', ...TRAILERS.map((k) => `%(trailers:key=${k},valueonly,separator=%x2C)`)].join('%x1f') + '%x1e';
+      const fmt = ['%H', '%s', '%ct', ...TRAILERS.map((k) => `%(trailers:key=${k},valueonly,separator=%x2C)`)].join('%x1f') + '%x1e';
       return git('log', `--format=${fmt}`)
         .split('\x1e')
         .map((s) => s.trim())
         .filter(Boolean)
         .map((line) => {
-          const [commit = '', subject = '', ...t] = line.split('\x1f');
-          const cp: Checkpoint = { commit, subject };
+          const [commit = '', subject = '', at = '0', ...t] = line.split('\x1f');
+          const cp: Checkpoint = { commit, subject, at: Number(at) * 1000 };
           TRAILERS.forEach((k, i) => {
-            const key = k.replace('Shapeshift-', '').toLowerCase() as 'turn' | 'session' | 'message' | 'rollback-to' | 'reset';
+            const key = k.replace('Shapeshift-', '').toLowerCase() as TrailerKey;
             cp[key] = t[i]?.trim() || undefined;
           });
           return cp;
         });
+    },
+
+    /**
+     * The checkpoint list, from git. Walks the log oldest first, tracking which entry the app is on
+     * after each commit:
+     * - a turn's commits (its fix rounds, grouped by Shapeshift-Base) make one entry, if together
+     *   they changed the lock; a turn that only asked or answered something makes none
+     * - a rollback puts the app where it was after the target commit; a reset on the empty app
+     * - a new entry made while the app is on an older one marks the ones after it as skipped
+     * Undo after a turn goes back to where that turn started; after a rollback or reset it undoes
+     * that (redo).
+     */
+    history(): HistoryResult {
+      const cps = host.checkpoints().reverse();
+      const entries: CheckpointInfo[] = [];
+      const pos = new Map<string, number>(); // commit -> entry index the app was on after it (-1 = empty app)
+      const undoOf = new Map<string, string | null>(); // commit -> the commit undo restores
+      let current = -1;
+      let group: { key: string; start: string | undefined; startPos: number; entry: number | null } | null = null;
+      cps.forEach((c, i) => {
+        const prev = cps[i - 1]?.commit;
+        if (c['rollback-to'] || c.reset) {
+          current = c.reset ? -1 : (pos.get(c['rollback-to']!) ?? current);
+          if (current >= 0) delete entries[current]!.skipped;
+          undoOf.set(c.commit, prev ?? null);
+          group = null;
+        } else if (c.turn) {
+          // Old checkpoints have no Base: consecutive commits of the same turn number are one turn.
+          const key = c.base ?? (group && !group.key.startsWith('base:') && cps[i - 1]?.turn === c.turn ? group.key : 'turn:' + c.commit);
+          const k = c.base ? 'base:' + key : key;
+          if (group?.key !== k) group = { key: k, start: prev, startPos: current, entry: null };
+          const changed = lockAt(c.commit) !== lockAt(group.start);
+          if (changed) {
+            if (group.entry === null) {
+              for (let j = current + 1; j < entries.length; j++) entries[j]!.skipped = true;
+              group.entry = entries.push({ id: c.commit, title: '', at: c.at }) - 1;
+            }
+            const title = c.title ?? c.subject.replace(/^turn [^:]*: /, '').replace(/ \(fix \d+\)$/, '');
+            entries[group.entry] = { ...entries[group.entry]!, id: c.commit, title, at: c.at, ...(c.summary && { summary: c.summary }) };
+            current = group.entry;
+            undoOf.set(c.commit, group.start ?? null);
+          } else {
+            if (group.entry !== null && group.entry === entries.length - 1) {
+              // A fix round undid the turn's change after all.
+              entries.pop();
+              group.entry = null;
+              current = group.startPos;
+            }
+            undoOf.set(c.commit, prev ? (undoOf.get(prev) ?? null) : null);
+          }
+        } else {
+          undoOf.set(c.commit, null); // init
+        }
+        pos.set(c.commit, current);
+      });
+      const idAt = (n: number | undefined) => (n === undefined || n < 0 ? ROOT : entries[n]!.id);
+      const head = cps.at(-1)?.commit;
+      const undoCommit = head ? (undoOf.get(head) ?? null) : null;
+      return { checkpoints: entries, current: idAt(current), undo: undoCommit ? idAt(pos.get(undoCommit)) : null, undoCommit };
     },
 
     /**
@@ -382,6 +512,7 @@ export async function createHost({
         sessions.set(deviceId, ws);
         send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
         send(ws, stateMessage());
+        send(ws, historyMessage());
         const since = typeof msg.chatSeq === 'number' ? msg.chatSeq : 0;
         for (const m of chatLog) if (m.seq > since) send(ws, m);
         log(`device ${deviceId} ${newSecret ? 'paired' : 'connected'} from ${req.socket.remoteAddress}`);

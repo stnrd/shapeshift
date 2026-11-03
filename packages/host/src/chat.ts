@@ -7,12 +7,12 @@
 //   compile errors      -> sent back to the agent automatically (up to maxFixes extra turns)
 //   device crash        -> the render error is sent back to the agent automatically as well
 //   rollback            -> host.rollback + fork the agent session at the checkpoint's message
-//   undo (from phone)   -> rollback to the checkpoint before the latest turn (all its fix rounds)
+//   undo (from phone)   -> rollback to where the latest change started (all its fix rounds); see host.history()
 //   agent question      -> the turn pauses; the phone shows the question and sends an answer (or the
 //                          user types a message instead, which answers it or is passed on to the agent)
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
-import type { ChatEventBody, Question, QuestionValue } from '@shapeshift/protocol';
+import { ROOT, summarize, type ChatEventBody, type Question, type QuestionValue, type Summary } from '@shapeshift/protocol';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,6 +35,8 @@ export interface TurnResult {
   error: string | undefined;
   commit: string;
   lock: Record<string, string>;
+  /** Title and details of the change, from the agent's reply (also stored in the checkpoint). */
+  summary: Summary;
   errors: Record<string, string[]>;
   held: string[];
   fixes: number;
@@ -112,7 +114,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   };
 
   let sessionId: string | null = null;
-  let turn = 0;
+  // Turn numbers carry on across host restarts (they label checkpoints; grouping uses Shapeshift-Base).
+  let turn = Math.max(0, ...host.checkpoints().map((c) => Number(c.turn) || 0));
   let busy = false;
   let open: (Question & { turn: number }) | null = null; // the agent's question the turn is waiting on
   const listeners = new Set<(ev: ChatEmit) => void>();
@@ -141,6 +144,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           await backend.dismiss?.(sessionId, ev.question.id, 'Questions are not supported; decide yourself.');
           continue;
         }
+        reply = ''; // what the agent says after the answer is what the turn did
         open = { ...ev.question, turn };
         log(`question ${ev.question.id}: ${ev.question.title}`);
         emit({ type: 'question', turn, id: ev.question.id, title: ev.question.title, fields: ev.question.fields });
@@ -222,11 +226,22 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'user', turn, text });
         emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
         const lockBefore = readLock();
+        const base = host.head();
         let end = await runAgent(text);
+        let summary = summarize(end.reply);
         const checkAndCommit = async (prompt: string) => {
           if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
           const pre = await runPrecheck();
-          const c = await host.checkpoint({ turn, prompt, session: `${backend.name}:${sessionId}`, message: end.lastMessageId, hold: pre.hold });
+          const c = await host.checkpoint({
+            turn,
+            prompt,
+            session: `${backend.name}:${sessionId}`,
+            message: end.lastMessageId,
+            hold: pre.hold,
+            base,
+            title: summary.title,
+            summary: summary.details.join('. '),
+          });
           return { ...c, pre };
         };
         let since = Date.now();
@@ -261,6 +276,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
               problems.map((p) => '- ' + p).join('\n') +
               '\nFix it.',
           );
+          if (!summary.title || summary.title === summarize('').title) summary = summarize(end.reply);
           since = Date.now();
           cp = await checkAndCommit(`${text} (fix ${fixes})`);
         }
@@ -275,6 +291,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           error: end.error,
           commit: cp.commit,
           lock: cp.lock,
+          summary,
           errors: cp.errors,
           held: Object.keys(cp.pre.hold),
           fixes,
@@ -328,7 +345,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         const next = i >= 0 ? msgs[i + 1] : undefined;
         sessionId = next ? (await backend.fork(sid, { before: next.id })).id : sid;
       }
-      emit({ type: 'rolled-back', commit: r.commit, to: commit, sessionId });
+      // Where the app is now, as the phone's checkpoint list names it.
+      const h = host.history();
+      const now = h.checkpoints.find((c) => c.id === h.current);
+      emit({ type: 'rolled-back', commit: r.commit, to: commit, sessionId, current: h.current, ...(now && { title: now.title }) });
       return { ...r, sessionId };
     },
 
@@ -341,12 +361,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'The agent is still working; undo when it is done.' });
         return null;
       }
-      const cps = host.checkpoints(); // newest first
-      const head = cps[0];
-      let target;
-      if (!head || cps.length < 2) target = null;
-      else if (head['rollback-to'] || !head.turn) target = cps[1];
-      else target = cps.slice(1).find((c) => c.turn !== head.turn || c['rollback-to']);
+      const target = host.history().undoCommit;
       if (!target) {
         emit({ type: 'error', message: 'Nothing to undo.' });
         return null;
@@ -354,7 +369,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       busy = host.busy = true;
       try {
         emit({ type: 'status', phase: 'undoing', text: 'Undoing…' });
-        return await chat.rollback(target.commit);
+        return await chat.rollback(target);
       } catch (e) {
         emit({ type: 'error', message: 'Undo failed: ' + ((e as Error).message ?? e) });
         throw e;

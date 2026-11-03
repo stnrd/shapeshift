@@ -6,6 +6,7 @@
 //   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry)
 //   host   -> device  welcome   { secret?, busy? } secret only on first pairing; busy = an agent turn is running
 //   host   -> device  state     { rev, checkpoint, plugins: { name: hash } }   desired state
+//   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
 //   device -> host    need      { hashes[] }       code missing from the device cache
 //   host   -> device  code      { hash, code, mac } mac = HMAC(secret, 'code:' + hash)
 //   device -> host    applied   { rev, results: { name: { ok, hash, error?, skipped? } } }
@@ -60,6 +61,35 @@ export interface State {
   plugins: PluginSet;
   /** Apply even if rev is not newer, and retry hashes that failed on this device before. */
   force?: boolean;
+}
+
+// ---------------- checkpoints ----------------
+// The host's git history is the only record of checkpoints. It sends the phone the list, built from
+// git, on connect and after every change, undo or reset; the phone only shows it.
+
+/** The empty app, before the first change (and after starting fresh). */
+export const ROOT = "root";
+
+/** One change the user can go back to: an agent turn (with its fix rounds) that changed the plugins. */
+export interface CheckpointInfo {
+  /** The commit at the end of the turn. */
+  id: string;
+  title: string;
+  summary?: string;
+  /** Commit time, ms. */
+  at: number;
+  /** Made after going back to an earlier checkpoint: this one was skipped over. */
+  skipped?: boolean;
+}
+
+export interface History {
+  t: "history";
+  /** Oldest first; the empty app (ROOT) is implied before them. */
+  checkpoints: CheckpointInfo[];
+  /** The checkpoint the app is on now, or ROOT. */
+  current: string;
+  /** Where `undo` goes (a checkpoint id or ROOT); null when there is nothing to undo. */
+  undo: string | null;
 }
 
 /** The title and details of a change, from the agent's reply. */
@@ -161,6 +191,10 @@ export interface ChatEventBody {
   fixes?: number;
   /** turn-end: whether the plugins changed. A turn that only answered or asked something changes nothing. */
   changed?: boolean;
+  /** turn-end: the change's title and details (also stored in the checkpoint). */
+  summary?: Summary;
+  /** rolled-back: the checkpoint the app is on now (ROOT for the empty app); `title` is its title. */
+  current?: string;
   /** question / answered */
   id?: string;
   title?: string;
@@ -176,6 +210,7 @@ export type HostMessage =
   | State
   | Code
   | Ping
+  | History
   | ChatEvent;
 
 // ---------------- device -> host ----------------

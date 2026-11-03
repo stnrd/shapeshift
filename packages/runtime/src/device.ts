@@ -9,6 +9,7 @@ import {
   type ChatEvent,
   type DeviceMessage,
   type Fingerprint,
+  type History,
   type HostMessage,
   type Reject,
   type State,
@@ -68,6 +69,8 @@ export interface DeviceClientOptions {
   deadMs?: number;
   log?: (msg: string) => void;
   onChat?: (msg: ChatEvent) => void;
+  /** The host's checkpoint list; also called at boot with the last one received (kept in the store). */
+  onHistory?: (msg: History) => void;
   /** Called on every status change (connecting / connected / disconnected / rejected). */
   onStatus?: (status: DeviceStatus) => void;
   setTimeout?: (fn: () => void, ms: number) => Timer;
@@ -219,6 +222,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
         else await apply();
         break;
       }
+      case 'history':
+        o.onHistory?.(msg);
+        await store.set('history', JSON.stringify(msg));
+        break;
       case 'chat':
         if (typeof msg.seq === 'number') {
           if (msg.seq <= chatSeq) break;
@@ -331,6 +338,11 @@ export function createDeviceClient(o: DeviceClientOptions) {
           if (r.ok) loader.commit(name);
         }
       }
+      // The checkpoint list as the host last sent it, so it shows before the host answers.
+      try {
+        const history = JSON.parse((await store.get('history')) ?? 'null') as History | null;
+        if (history?.t === 'history') o.onHistory?.(history);
+      } catch {}
       return Object.keys(committed);
     },
     connect(newUrl?: string, token?: string) {

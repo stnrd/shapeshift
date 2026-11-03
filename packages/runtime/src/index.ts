@@ -43,8 +43,11 @@ export {
 } from './device';
 export {
   PROTOCOL,
+  ROOT,
   summarize,
+  type CheckpointInfo,
   type ChatEvent,
+  type History,
   type LoaderEvent,
   type Summary,
   type Question,
