@@ -10,6 +10,9 @@ import { color, radius, shadow } from '../../theme';
 
 const SPRING = { damping: 24, stiffness: 240, mass: 0.9 };
 
+// Space between the chat bar and the iOS keyboard while it's open.
+const KEYBOARD_GAP = 16;
+
 export function Sheet({
   open,
   onClose,
@@ -62,7 +65,7 @@ export function Sheet({
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
       </Animated.View>
       <Animated.View style={[styles.sheet, { top, paddingBottom: Math.max(insets.bottom, 10) }, sheetStyle]} testID="sheet">
-        <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={top}>
+        <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={top + KEYBOARD_GAP}>
           <GestureDetector gesture={pan}>
             <View style={styles.header}>
               <View style={styles.grab} />
