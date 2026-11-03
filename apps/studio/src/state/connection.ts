@@ -12,16 +12,26 @@ import { getState, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
 
+// One runtime and one device client per app process. Metro's Fast Refresh re-runs this module when
+// it (or something it imports) is edited; without this the reload made a second runtime (empty, so
+// the Change button vanished) and a second client with the same device id, and the host dropping
+// whichever connected first made the two reconnect forever.
+const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
+  runtime?: Runtime;
+  client?: DeviceClient;
+  starting?: Promise<void>;
+  onStatus?: (s: DeviceStatus) => void;
+};
+
 // The shared modules plugins get through require(): one React, one React Native, one Cordis.
-export const runtime: Runtime = createRuntime({
+export const runtime: Runtime = (hot.runtime ??= createRuntime({
   React,
   cordis,
   modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': ReactNative },
   storage: dataBackend,
-});
+}));
 
-let client: DeviceClient | null = null;
-export const getClient = () => client;
+export const getClient = () => hot.client ?? null;
 
 function onStatus(s: DeviceStatus) {
   const state = getState();
@@ -34,7 +44,7 @@ function onStatus(s: DeviceStatus) {
     link: s.state,
     rejected: s.rejected,
     everConnected: state.everConnected || s.state === 'connected',
-    paired: !!client?.paired && s.state !== 'rejected',
+    paired: !!hot.client?.paired && s.state !== 'rejected',
   });
 }
 
@@ -43,16 +53,18 @@ function newDeviceId() {
   return `ios-${rnd()}${rnd()}`;
 }
 
-let starting: Promise<void> | null = null;
+// The client calls the latest onStatus, so edits to it still apply after a Fast Refresh.
+hot.onStatus = onStatus;
+
 export function startStudio() {
-  return (starting ??= (async () => {
+  return (hot.starting ??= (async () => {
     let deviceId = await deviceStore.get('deviceId');
     if (!deviceId) {
       deviceId = newDeviceId();
       await deviceStore.set('deviceId', deviceId);
     }
     const url = (await deviceStore.get('url')) ?? null;
-    client = createDeviceClient({
+    const client = (hot.client = createDeviceClient({
       loader: runtime.loader,
       deviceId,
       fingerprint: FINGERPRINT,
@@ -61,8 +73,8 @@ export function startStudio() {
       connect: (u) => new WebSocket(u),
       log: (m) => console.log('[shapeshift] ' + m),
       onChat: (msg) => handleHostEvent(msg as unknown as HostEvent),
-      onStatus,
-    });
+      onStatus: (st) => hot.onStatus?.(st),
+    }));
     // Offline first: run the last good plugin set from the cache before the host answers.
     try {
       await runtime.data.ready;
@@ -79,10 +91,10 @@ export async function pair(url: string, token: string) {
   await startStudio();
   await deviceStore.set('url', url);
   update({ url, rejected: null, pairing: false });
-  client!.connect(url, token);
+  hot.client!.connect(url, token);
 }
 
 // App back in the foreground / network back: reconnect now instead of after the backoff.
 export function wake() {
-  client?.wake();
+  hot.client?.wake();
 }
