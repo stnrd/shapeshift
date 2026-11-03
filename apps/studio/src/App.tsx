@@ -58,10 +58,11 @@ function Shell() {
       </View>
       {/* After "start fresh" the app is empty again, but the checkpoints must stay reachable. */}
       {!s.appEmpty || s.checkpoints.length ? <ChangeButton s={s} /> : null}
-      <Toast s={s} />
       <Sheet open={s.sheet.open} onClose={closeSheet} header={<SheetHeader s={s} onClose={closeSheet} />}>
         {s.sheet.tab === 'chat' ? <ChatView s={s} onPair={() => showPairing(true)} /> : <CheckpointsView s={s} />}
       </Sheet>
+      {/* Last, so the notification is on top of everything, the open sheet included. */}
+      <Toast s={s} />
     </View>
   );
 }

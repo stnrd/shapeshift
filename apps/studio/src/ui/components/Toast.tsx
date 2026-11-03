@@ -58,6 +58,8 @@ const styles = StyleSheet.create({
     paddingLeft: 14,
     paddingRight: 8,
     ...shadow.floating,
+    zIndex: 100,
+    elevation: 20, // Android: above the sheet's shadow elevation
   },
   error: { backgroundColor: color.dangerSoft, borderLeftWidth: 4, borderLeftColor: color.danger },
   errorTitle: { color: color.danger },
