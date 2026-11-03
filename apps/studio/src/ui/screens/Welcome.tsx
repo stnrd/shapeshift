@@ -16,7 +16,7 @@ const REJECT_TEXT: Record<string, string> = {
 export function Welcome() {
   const s = useStudio();
   const insets = useSafeAreaInsets();
-  const [manual, setManual] = useState(s.pairing);
+  const [manual, setManual] = useState(false);
   const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
   const [token, setToken] = useState('');
   const reason = s.rejected?.reason;
@@ -81,12 +81,19 @@ export function Welcome() {
               onPress={() => pair(url.trim(), token)}
               testID="pair-submit"
             />
-            <Pressable onPress={() => (s.pairing ? showPairing(false) : setManual(false))} style={styles.link}>
-              <Text style={[type.small, styles.center]}>{s.pairing ? 'Cancel' : 'Back'}</Text>
+            <Pressable onPress={() => setManual(false)} style={styles.link}>
+              <Text style={[type.small, styles.center]}>Back</Text>
             </Pressable>
           </>
         ) : (
-          <Button label="Enter the code by hand" variant="primary" wide onPress={() => setManual(true)} />
+          <>
+            <Button label="Enter the code by hand" variant="primary" wide onPress={() => setManual(true)} />
+            {s.pairing ? (
+              <Pressable onPress={() => showPairing(false)} style={styles.link}>
+                <Text style={[type.small, styles.center]}>Cancel</Text>
+              </Pressable>
+            ) : null}
+          </>
         )}
       </ScrollView>
     </KeyboardAvoidingView>
