@@ -1,0 +1,379 @@
+// The device side of the link to the host (item 2b): replaces Cordis' Node-only loader/HMR. No
+// Node APIs: uses the WebSocket React Native provides and pure-JS SHA-256/HMAC, so it runs on
+// Hermes. The messages are in @shapeshift/protocol.
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import {
+  PROTOCOL,
+  type ChatEvent,
+  type DeviceMessage,
+  type Fingerprint,
+  type HostMessage,
+  type Reject,
+  type State,
+  type ApplyResult,
+} from '@shapeshift/protocol';
+import type { Loader } from './runtime';
+
+export const contentHash = (code: string) => bytesToHex(sha256(utf8ToBytes(code))).slice(0, 16);
+export const sign = (secret: string, msg: string) => bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(msg)));
+
+export type LinkState = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'rejected';
+
+export interface DeviceStatus {
+  state: LinkState;
+  rejected: Reject | null;
+  codeReceived: number;
+  codeRejected: number;
+  attempts: number;
+}
+
+/** Persistent key/value store for the link: secret, code cache, committed plugin set. */
+export interface DeviceStore {
+  get(key: string): Promise<string | null | undefined>;
+  set(key: string, value: string): Promise<void>;
+}
+
+/** The part of WebSocket the client uses, so tests can pass a scripted socket. */
+export interface Socket {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  onopen?: ((ev: any) => void) | null;
+  onmessage: ((ev: { data: any }) => void) | null;
+  onclose: ((ev: any) => void) | null;
+  onerror: ((ev: any) => void) | null;
+}
+
+type Timer = ReturnType<typeof setTimeout>;
+
+export interface DeviceClientOptions {
+  /** The runtime's loader (createRuntime().loader). */
+  loader: Loader;
+  /** WebSocket factory (React Native: url => new WebSocket(url)). */
+  connect: (url: string) => Socket | WebSocket;
+  store: DeviceStore;
+  /** What this Studio binary is: { runtime, rn, hermes, native }. */
+  fingerprint: Fingerprint;
+  deviceId: string;
+  url?: string;
+  pairToken?: string;
+  /** How long a new version must run without render errors before it becomes last-known-good. */
+  healthMs?: number;
+  /** No message from the host for this long = dead connection, reconnect (the host pings every 10 s). */
+  deadMs?: number;
+  log?: (msg: string) => void;
+  onChat?: (msg: ChatEvent) => void;
+  /** Called on every status change (connecting / connected / disconnected / rejected). */
+  onStatus?: (status: DeviceStatus) => void;
+  setTimeout?: (fn: () => void, ms: number) => Timer;
+  clearTimeout?: (t: Timer) => void;
+}
+
+export type DeviceClient = ReturnType<typeof createDeviceClient>;
+
+export function createDeviceClient(o: DeviceClientOptions) {
+  const { loader, connect, store, fingerprint, deviceId, log = () => {} } = o;
+  const healthMs = o.healthMs ?? 1500;
+  const deadMs = o.deadMs ?? 30000;
+  const setTimer = o.setTimeout ?? setTimeout;
+  const clearTimer = o.clearTimeout ?? clearTimeout;
+  let url = o.url;
+  let pairToken = o.pairToken;
+  let ws: Socket | null = null;
+  let secret: string | null = null;
+  let stopped = false;
+  let backoff = 250;
+  let desired: (State & { applied: boolean }) | null = null; // last state message
+  let queue: Promise<void> = Promise.resolve();
+  const cached = new Set<string>(); // hashes present in the store
+  const failed = new Set<string>(); // hashes that crashed on this device: not retried until a new hash arrives
+  const status: DeviceStatus = { state: 'idle', rejected: null, codeReceived: 0, codeRejected: 0, attempts: 0 };
+  let gen = 0; // connection generation: events of a replaced socket are ignored
+  let retryTimer: Timer | null = null;
+  let watchdog: Timer | null = null;
+  let lastMsgAt = 0;
+  let chatSeq = 0;
+
+  const setState = (state: LinkState) => {
+    if (status.state === state) return;
+    status.state = state;
+    if (o.onStatus) {
+      try {
+        o.onStatus({ ...status });
+      } catch (e) {
+        log('onStatus failed: ' + e);
+      }
+    }
+  };
+
+  const send = (msg: DeviceMessage) => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  };
+
+  loader.onEvent = (e) => {
+    if ((e.type === 'render-error' || e.type === 'load-failed') && e.hash) failed.add(e.hash);
+    send({ t: 'event', ...e });
+  };
+
+  let ready: Promise<void> | null = null;
+  const ensureInit = () => (ready ??= init());
+  async function init() {
+    secret = (await store.get('secret')) ?? null;
+    for (const h of JSON.parse((await store.get('hashes')) ?? '[]') as string[]) cached.add(h);
+  }
+
+  async function putCode(hash: string, code: string) {
+    await store.set('code:' + hash, code);
+    cached.add(hash);
+    await store.set('hashes', JSON.stringify([...cached]));
+  }
+
+  // Apply desired state: load changed plugins, unload removed ones. Serialised; stale revs skipped.
+  function apply() {
+    queue = queue
+      .then(async () => {
+        const state = desired;
+        if (!state || state.applied) return;
+        if (Object.values(state.plugins).some((h) => !cached.has(h))) return; // still waiting for code
+        state.applied = true;
+        const results: Record<string, ApplyResult> = {};
+        for (const [name, hash] of Object.entries(state.plugins)) {
+          if (loader.current.get(name)?.hash === hash) {
+            results[name] = { ok: true, hash, unchanged: true };
+            continue;
+          }
+          if (failed.has(hash)) {
+            results[name] = { ok: false, hash, skipped: 'failed-before-on-this-device' };
+            continue;
+          }
+          const code = (await store.get('code:' + hash)) ?? '';
+          const r = await loader.load(name, code, hash);
+          results[name] = r.ok ? { ok: true, hash } : { ok: false, hash, error: String(r.error) };
+          if (r.ok) scheduleCommit(name, hash);
+        }
+        for (const name of [...loader.current.keys()]) {
+          if (!(name in state.plugins)) {
+            await loader.unload(name);
+            results[name] = { ok: true, unloaded: true };
+          }
+        }
+        send({ t: 'applied', rev: state.rev, results });
+      })
+      .catch((e) => log('apply failed: ' + e));
+    return queue;
+  }
+
+  // Health check: still the current version and no render error after healthMs -> last-known-good.
+  function scheduleCommit(name: string, hash: string) {
+    setTimer(async () => {
+      if (loader.current.get(name)?.hash !== hash || failed.has(hash)) return;
+      loader.commit(name);
+      const committed = JSON.parse((await store.get('committed')) ?? '{}') as Record<string, string>;
+      committed[name] = hash;
+      for (const n of Object.keys(committed)) if (!loader.current.has(n)) delete committed[n];
+      await store.set('committed', JSON.stringify(committed));
+      loader.emit({ type: 'committed', name, hash });
+    }, healthMs);
+  }
+
+  async function onMessage(msg: HostMessage) {
+    switch (msg.t) {
+      case 'challenge': {
+        // A fresh pairing token wins over a stored secret (re-pairing with another host or workspace).
+        const auth = pairToken ? { pairToken } : secret ? { mac: sign(secret, `hello:${msg.nonce}:${deviceId}`) } : { pairToken };
+        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, chatSeq });
+        break;
+      }
+      case 'ping':
+        send({ t: 'pong', at: msg.at });
+        break;
+      case 'reject':
+        status.rejected = msg;
+        setState('rejected');
+        stopped = true; // auth/fingerprint problems need a human; don't hammer the host
+        log('rejected by host: ' + JSON.stringify(msg));
+        ws?.close();
+        break;
+      case 'welcome':
+        if (msg.secret) {
+          secret = msg.secret;
+          await store.set('secret', secret);
+          pairToken = undefined;
+        }
+        backoff = 250;
+        status.attempts = 0;
+        setState('connected');
+        break;
+      case 'state': {
+        if (desired && msg.rev <= desired.rev && !msg.force) break;
+        if (msg.force) for (const h of Object.values(msg.plugins)) failed.delete(h);
+        desired = { ...msg, applied: false };
+        const missing = [...new Set(Object.values(msg.plugins))].filter((h) => !cached.has(h));
+        if (missing.length) send({ t: 'need', hashes: missing });
+        else await apply();
+        break;
+      }
+      case 'chat':
+        if (typeof msg.seq === 'number') {
+          if (msg.seq <= chatSeq) break;
+          chatSeq = msg.seq;
+        }
+        o.onChat?.(msg);
+        break;
+      case 'code': {
+        const okHash = contentHash(msg.code) === msg.hash;
+        const okMac = !!secret && sign(secret, 'code:' + msg.hash) === msg.mac;
+        if (!okHash || !okMac) {
+          status.codeRejected++;
+          loader.emit({ type: 'code-rejected', hash: msg.hash, reason: okHash ? 'bad-mac' : 'hash-mismatch' });
+          break;
+        }
+        status.codeReceived++;
+        await putCode(msg.hash, msg.code);
+        await apply();
+        break;
+      }
+    }
+  }
+
+  // Drop the current socket without waiting for its close event (a half-open socket on a dead
+  // network can take minutes to report close on iOS).
+  function abandon() {
+    gen++;
+    if (watchdog) {
+      clearTimer(watchdog);
+      watchdog = null;
+    }
+    const old = ws;
+    ws = null;
+    if (old) {
+      old.onmessage = old.onclose = old.onerror = old.onopen = null;
+      try {
+        old.close();
+      } catch {}
+    }
+  }
+
+  function scheduleRetry(delay: number) {
+    if (stopped || retryTimer) return;
+    retryTimer = setTimer(() => {
+      retryTimer = null;
+      open();
+    }, delay);
+  }
+
+  function open() {
+    if (stopped) return;
+    if (!url) {
+      log('no host URL to connect to');
+      return;
+    }
+    abandon();
+    const my = gen;
+    status.attempts++;
+    setState('connecting');
+    const socket = connect(url) as Socket;
+    ws = socket;
+    lastMsgAt = Date.now();
+    const check = () => {
+      if (my !== gen) return;
+      if (Date.now() - lastMsgAt > deadMs) {
+        log('no message from host for ' + deadMs + ' ms, reconnecting');
+        abandon();
+        setState('disconnected');
+        scheduleRetry(0);
+        return;
+      }
+      watchdog = setTimer(check, Math.min(5000, deadMs / 3));
+    };
+    watchdog = setTimer(check, Math.min(5000, deadMs / 3));
+    socket.onmessage = (ev) => {
+      if (my !== gen) return;
+      lastMsgAt = Date.now();
+      let msg: HostMessage;
+      try {
+        msg = JSON.parse(ev.data) as HostMessage;
+      } catch {
+        return;
+      }
+      onMessage(msg).catch((e) => log('message failed: ' + e));
+    };
+    socket.onclose = () => {
+      if (my !== gen) return;
+      if (watchdog) {
+        clearTimer(watchdog);
+        watchdog = null;
+      }
+      if (status.state !== 'rejected') setState('disconnected');
+      if (stopped) return;
+      scheduleRetry(backoff);
+      backoff = Math.min(backoff * 2, 10000);
+    };
+    socket.onerror = () => {}; // onclose follows
+  }
+
+  return {
+    status,
+    /** App start: run the last committed plugin set from the cache, without waiting for the host. */
+    async boot() {
+      await ensureInit();
+      const committed = JSON.parse((await store.get('committed')) ?? '{}') as Record<string, string>;
+      for (const [name, hash] of Object.entries(committed)) {
+        const code = await store.get('code:' + hash);
+        if (code && contentHash(code) === hash) {
+          const r = await loader.load(name, code, hash);
+          if (r.ok) loader.commit(name);
+        }
+      }
+      return Object.keys(committed);
+    },
+    connect(newUrl?: string, token?: string) {
+      if (newUrl) url = newUrl;
+      if (token) {
+        pairToken = token;
+        status.rejected = null;
+      }
+      stopped = false;
+      if (retryTimer) {
+        clearTimer(retryTimer);
+        retryTimer = null;
+      }
+      ensureInit().then(open);
+    },
+    /** App came back to the foreground / network changed: reconnect now instead of after the backoff. */
+    wake() {
+      if (stopped || status.state === 'rejected') return;
+      if (status.state === 'connected' && Date.now() - lastMsgAt < deadMs) return;
+      if (retryTimer) {
+        clearTimer(retryTimer);
+        retryTimer = null;
+      }
+      backoff = 250;
+      ensureInit().then(open);
+    },
+    close() {
+      stopped = true;
+      if (retryTimer) {
+        clearTimer(retryTimer);
+        retryTimer = null;
+      }
+      if (watchdog) {
+        clearTimer(watchdog);
+        watchdog = null;
+      }
+      ws?.close();
+    },
+    chat(text: string) {
+      send({ t: 'chat', text });
+    },
+    undo() {
+      send({ t: 'undo' });
+    },
+    get paired() {
+      return !!secret;
+    },
+    idle: () => queue,
+  };
+}

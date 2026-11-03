@@ -1,0 +1,349 @@
+// The plugin runtime on the phone (working-document §6, items 3, 7, 8, 12). No Node APIs, so the
+// same code runs on Node (tests) and Hermes (the Studio).
+//
+//   ui service      ctx.ui.screen(name, C) / ctx.ui.add(slot, C, { order })
+//                   entries are removed automatically when the registering plugin is disposed
+//   shell store     ctx.ui.store(key, initial): state owned by the shell, survives plugin swaps
+//   loader          load(name, code): eval -> ctx.plugin -> dispose previous version
+//                   keeps the last version that worked and rolls back to it on failure
+//   React bridge    <Slot name/> uses useSyncExternalStore; each entry is wrapped in an
+//                   error boundary so a broken plugin component cannot take down the shell
+//   app data        useData(key, { version, initial, migrate }): persistent, versioned (data.ts)
+//
+// React and Cordis are passed in rather than imported, so plugins and the Studio share the
+// Studio's single copy of each.
+
+import type { LoaderEvent } from '@shapeshift/protocol';
+import type * as CordisModule from 'cordis';
+import type { Context, Fiber } from 'cordis';
+import type * as ReactModule from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import { createData, isNewerDataError, type DataBackend, type DataOptions, type NewerDataError, type SetValue } from './data';
+
+type Unsubscribe = () => void;
+
+export interface ShellStore<T> {
+  get(): T;
+  set: SetValue<T>;
+  subscribe(fn: () => void): Unsubscribe;
+}
+
+/** The `ui` service plugins get as `ctx.ui`. */
+export interface UiService {
+  /** Register the component for a screen (the main screen is 'home'). Only the newest one shows. */
+  screen(name: string, Component: ComponentType<any>): () => void;
+  /** Add a component to a slot. */
+  add(slot: string, Component: ComponentType<any>, options?: { order?: number }): () => void;
+  /** State owned by the shell: survives plugin hot swaps. */
+  store<T>(key: string, initial: T): ShellStore<T>;
+}
+
+declare module 'cordis' {
+  interface Context {
+    ui: UiService;
+  }
+}
+
+interface SlotEntry {
+  id: number;
+  slot: string;
+  Component: ComponentType<any>;
+  order: number;
+  fiber: Fiber;
+}
+
+type PluginFiber = Fiber & PromiseLike<Fiber>;
+
+export interface Loader {
+  current: Map<string, { fiber: PluginFiber; code: string; hash: string }>;
+  lastGood: Map<string, { code: string; hash: string }>;
+  /** Fiber uid -> plugin name (ctx.plugin() returns a wrapper; uid is the stable key). */
+  byFiber: Map<number | null, string>;
+  events: LoaderEvent[];
+  /** Set by the device client to forward events to the host. */
+  onEvent: ((e: LoaderEvent) => void) | null;
+  pendingRollback?: Promise<void>;
+  emit(e: LoaderEvent): void;
+  evaluate(code: string): unknown;
+  load(name: string, code: string, hash?: string): Promise<{ ok: true; fiber: PluginFiber } | { ok: false; error: unknown }>;
+  commit(name: string): void;
+  unload(name: string): Promise<void>;
+  reportError(fiber: Fiber | null, error: unknown): void;
+  rollback(name: string): Promise<void>;
+}
+
+export interface RuntimeOptions {
+  React: typeof ReactModule;
+  cordis: typeof CordisModule;
+  /** Modules plugins may require(), by id: react, react/jsx-runtime, react-native, ... */
+  modules?: Record<string, unknown>;
+  storage?: DataBackend;
+}
+
+export type Runtime = ReturnType<typeof createRuntime>;
+
+export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeOptions) {
+  const { Context, Service } = cordis;
+  const h = React.createElement;
+  const data = createData({ backend: storage, emit: (e) => loader.emit(e) });
+
+  class Ui extends Service implements UiService {
+    slots = new Map<string, SlotEntry[]>();
+    snapshots = new Map<string, readonly SlotEntry[]>(); // frozen, stable identity between changes
+    listeners = new Set<() => void>();
+    stores = new Map<string, ShellStore<any>>();
+    nextId = 1;
+
+    constructor(ctx: Context) {
+      super(ctx, 'ui');
+    }
+
+    subscribe = (listener: () => void): Unsubscribe => {
+      this.listeners.add(listener);
+      return () => {
+        this.listeners.delete(listener);
+      };
+    };
+
+    snapshot(slot: string): readonly SlotEntry[] {
+      let list = this.snapshots.get(slot);
+      if (!list) {
+        list = Object.freeze((this.slots.get(slot) ?? []).slice().sort((a, b) => a.order - b.order || a.id - b.id));
+        this.snapshots.set(slot, list);
+      }
+      return list;
+    }
+
+    changed(slot: string) {
+      this.snapshots.delete(slot);
+      for (const l of [...this.listeners]) l();
+    }
+
+    // `this.ctx` is the *caller's* context (cordis tracks who calls a service),
+    // so the effect below is owned by the plugin that registered the entry.
+    add(slot: string, Component: ComponentType<any>, { order = 0 }: { order?: number } = {}) {
+      const entry: SlotEntry = { id: this.nextId++, slot, Component, order, fiber: this.ctx.fiber };
+      return this.ctx.effect(() => {
+        this.slots.set(slot, [...(this.slots.get(slot) ?? []), entry]);
+        this.changed(slot);
+        return () => {
+          this.slots.set(slot, (this.slots.get(slot) ?? []).filter((e) => e !== entry));
+          this.changed(slot);
+        };
+      }, `ui:${slot}`);
+    }
+
+    // A screen slot shows only its most recently registered entry. That lets the
+    // loader start v2 before disposing v1 without rendering both or flashing a fallback.
+    screen(name: string, Component: ComponentType<any>) {
+      return this.add('screen:' + name, Component);
+    }
+
+    store<T>(key: string, initial: T): ShellStore<T> {
+      let store = this.stores.get(key) as ShellStore<T> | undefined;
+      if (!store) {
+        let value = initial;
+        const subs = new Set<() => void>();
+        store = {
+          get: () => value,
+          set: (next) => {
+            value = typeof next === 'function' ? (next as (prev: T) => T)(value) : next;
+            for (const s of [...subs]) s();
+          },
+          subscribe: (s) => {
+            subs.add(s);
+            return () => {
+              subs.delete(s);
+            };
+          },
+        };
+        this.stores.set(key, store);
+      }
+      return store;
+    }
+  }
+
+  const root = new Context();
+  root.plugin(Ui);
+  const ui = () => root.ui as Ui;
+
+  // ---------------- React bridge ----------------
+
+  // Which plugin is rendering (for useData's `by` field).
+  const PluginFiberContext = React.createContext<Fiber | null>(null);
+
+  interface BoundaryProps {
+    fiber: Fiber;
+    fallback: ReactNode;
+    onError: (error: unknown) => void;
+    children?: ReactNode;
+  }
+
+  class SlotBoundary extends React.Component<BoundaryProps, { error: unknown }> {
+    override state = { error: null as unknown };
+    static getDerivedStateFromError(error: unknown) {
+      return { error };
+    }
+    override componentDidCatch(error: unknown) {
+      // Data from a newer version is not a bug in this plugin: show the notice, don't roll back.
+      if (isNewerDataError(error)) {
+        const name = loader.byFiber.get(this.props.fiber.uid);
+        loader.emit({ type: 'data-newer', name, key: error.key, stored: error.stored, known: error.known });
+        return;
+      }
+      this.props.onError(error);
+    }
+    override render() {
+      const { error } = this.state;
+      if (isNewerDataError(error)) return h(DataNotice, { error, onRestored: () => this.setState({ error: null }) });
+      return error ? this.props.fallback : h(PluginFiberContext.Provider, { value: this.props.fiber }, this.props.children);
+    }
+  }
+
+  // Shell-owned notice shown instead of a plugin whose data is newer than the plugin (after a
+  // code rollback). Uses the Studio's own components; plugins cannot render or fake it.
+  function DataNotice({ error, onRestored }: { error: NewerDataError; onRestored: () => void }) {
+    const RN = (modules['react-native'] ?? {}) as Record<string, ComponentType<any> | undefined>;
+    const View = RN.View ?? 'View';
+    const Text = RN.Text ?? 'Text';
+    const Pressable = RN.Pressable ?? 'Pressable';
+    const canRestore = data.canRestore(error.key, error.known);
+    return h(
+      View,
+      { testID: 'shapeshift-data-notice' },
+      h(Text, null, 'This screen was rolled back, but its data was already saved by the newer version. Your data is kept and nothing was changed.'),
+      canRestore
+        ? h(
+            Pressable,
+            {
+              testID: 'shapeshift-restore-data',
+              onPress: () => {
+                data.restore(error.key, error.known);
+                onRestored();
+              },
+            },
+            h(Text, null, 'Restore the data from before the update (changes made since then are kept as a backup)'),
+          )
+        : h(Text, null, 'Go forward again to the newer version to use this data.'),
+    );
+  }
+
+  function Slot({ name, fallback = null }: { name: string; fallback?: ReactNode }): ReactNode {
+    const u = ui();
+    const entries = React.useSyncExternalStore(u.subscribe, () => u.snapshot(name));
+    const shown = name.startsWith('screen:') ? entries.slice(-1) : entries;
+    if (!shown.length) return fallback;
+    return h(
+      React.Fragment,
+      null,
+      shown.map((e) =>
+        h(SlotBoundary, { key: e.id, fallback, fiber: e.fiber, onError: (err) => loader.reportError(e.fiber, err) }, h(e.Component)),
+      ),
+    );
+  }
+
+  function useShellState<T>(key: string, initial: T): [T, SetValue<T>] {
+    const store = ui().store(key, initial);
+    const value = React.useSyncExternalStore(store.subscribe, store.get);
+    return [value, store.set];
+  }
+
+  // Persistent, versioned user data. Throws NewerDataError (caught by SlotBoundary -> notice) when
+  // the stored data is newer than this plugin, and a plain error when the migration config or a
+  // migration step is wrong (a normal render error: the agent gets it and fixes it).
+  function useData<T>(key: string, options?: DataOptions<T>): [T, SetValue<T>] {
+    const fiber = React.useContext(PluginFiberContext);
+    const handle = data.open(key, options, fiber ? (loader.byFiber.get(fiber.uid) ?? null) : null);
+    const value = React.useSyncExternalStore(handle.subscribe, handle.get);
+    return [value, handle.set];
+  }
+
+  // ---------------- loader ----------------
+
+  // What a plugin gets from `import … from '@shapeshift/runtime'`.
+  const pluginApi = { Slot, useShellState, useData };
+  const requireShared = (id: string): unknown => {
+    if (id === '@shapeshift/runtime') return pluginApi;
+    if (id === 'cordis') return cordis;
+    if (id in modules) return modules[id];
+    throw new Error(`module "${id}" is not available in this Studio build`);
+  };
+
+  const loader: Loader = {
+    current: new Map(),
+    lastGood: new Map(),
+    byFiber: new Map(),
+    events: [],
+    onEvent: null,
+
+    emit(e) {
+      this.events.push(e);
+      if (this.onEvent) this.onEvent(e);
+    },
+
+    evaluate(code) {
+      const module: { exports: { default?: unknown } } = { exports: {} };
+      new Function('module', 'exports', 'require', code)(module, module.exports, requireShared);
+      return module.exports.default || module.exports;
+    },
+
+    // Load (or replace) plugin `name`. New version starts first, then the old one is disposed.
+    async load(name, code, hash = String(code.length)) {
+      await data.ready;
+      const prev = this.current.get(name);
+      let fiber: PluginFiber | undefined;
+      try {
+        const plugin = this.evaluate(code);
+        fiber = root.plugin(plugin as any);
+        await fiber;
+      } catch (error) {
+        if (fiber) await fiber.dispose();
+        this.emit({ type: 'load-failed', name, hash, error: String(error) });
+        return { ok: false, error };
+      }
+      this.byFiber.set(fiber.uid, name);
+      this.current.set(name, { fiber, code, hash });
+      if (prev) {
+        this.byFiber.delete(prev.fiber.uid);
+        await prev.fiber.dispose();
+      }
+      this.emit({ type: 'loaded', name, hash });
+      return { ok: true, fiber };
+    },
+
+    // Called once the new version has rendered without errors (the "health check").
+    commit(name) {
+      const cur = this.current.get(name);
+      if (cur) this.lastGood.set(name, { code: cur.code, hash: cur.hash });
+    },
+
+    async unload(name) {
+      const cur = this.current.get(name);
+      if (!cur) return;
+      this.current.delete(name);
+      this.byFiber.delete(cur.fiber.uid);
+      await cur.fiber.dispose();
+    },
+
+    reportError(fiber, error) {
+      const name = fiber ? this.byFiber.get(fiber.uid) : undefined;
+      const message = String((error as Error | null)?.message || error);
+      this.emit({ type: 'render-error', name, hash: name ? this.current.get(name)?.hash : undefined, error: message });
+      if (name) this.pendingRollback = this.rollback(name);
+    },
+
+    async rollback(name) {
+      const good = this.lastGood.get(name);
+      if (!good) {
+        await this.unload(name);
+        this.emit({ type: 'unloaded', name });
+        return;
+      }
+      if (this.current.get(name)?.hash === good.hash) return;
+      await this.load(name, good.code, good.hash);
+      this.emit({ type: 'rolled-back', name, hash: good.hash });
+    },
+  };
+
+  return { root, loader, Slot, useShellState, useData, data };
+}

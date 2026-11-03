@@ -1,1 +1,173 @@
-export {}
+// The device link between the host and the Studio (phone): JSON messages over a WebSocket,
+// `t` is the message type. Shared by packages/host and packages/runtime.
+//
+//   host   -> device  challenge { nonce, hostId }
+//   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
+//   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry)
+//   host   -> device  welcome   { secret? }        secret only on first pairing
+//   host   -> device  state     { rev, checkpoint, plugins: { name: hash } }   desired state
+//   device -> host    need      { hashes[] }       code missing from the device cache
+//   host   -> device  code      { hash, code, mac } mac = HMAC(secret, 'code:' + hash)
+//   device -> host    applied   { rev, results: { name: { ok, hash, error?, skipped? } } }
+//   device -> host    event     loader events: loaded, load-failed, render-error, rolled-back, committed, code-rejected
+//   device -> host    chat      { text }           a message typed in the chat sheet
+//   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
+//   device -> host    undo      roll back the last agent turn
+//   host   -> device  ping      heartbeat; device answers pong. hello.chatSeq = last chat seq seen (catch-up)
+//
+// The host sends desired state, not commands: rollback, reconnect and first boot all use the
+// same path. Code is content-addressed, so a rollback to a version the device has seen
+// transfers no code.
+
+export const PROTOCOL = 1;
+
+/** What this Studio binary is, so the host can refuse plugins built for another one. */
+export type Fingerprint = Record<string, string>;
+
+/** Plugin name -> content hash of its compiled code. */
+export type PluginSet = Record<string, string>;
+
+// ---------------- host -> device ----------------
+
+export interface Challenge {
+  t: "challenge";
+  nonce: string;
+  hostId?: string;
+}
+
+export interface Reject {
+  t: "reject";
+  reason: string;
+  [k: string]: unknown;
+}
+
+export interface Welcome {
+  t: "welcome";
+  /** Only on first pairing; signs every later hello and every code message. */
+  secret?: string;
+}
+
+export interface State {
+  t: "state";
+  rev: number;
+  checkpoint?: string;
+  plugins: PluginSet;
+  /** Apply even if rev is not newer, and retry hashes that failed on this device before. */
+  force?: boolean;
+}
+
+export interface Code {
+  t: "code";
+  hash: string;
+  code: string;
+  mac: string;
+}
+
+export interface Ping {
+  t: "ping";
+  at: number;
+}
+
+export type ChatEventType =
+  | "user"
+  | "text"
+  | "tool"
+  | "status"
+  | "turn-end"
+  | "rolled-back"
+  | "error";
+
+/** One step of the agent's turn, streamed to the chat sheet. */
+export interface ChatEvent {
+  t: "chat";
+  seq?: number;
+  type: ChatEventType;
+  turn?: number;
+  text?: string;
+  delta?: string;
+  name?: string;
+  path?: string;
+  phase?: string;
+  detail?: string;
+  message?: string;
+  outcome?: string;
+  errors?: Record<string, string[]>;
+  held?: string[];
+  fixes?: number;
+  [k: string]: unknown;
+}
+
+export type HostMessage =
+  | Challenge
+  | Reject
+  | Welcome
+  | State
+  | Code
+  | Ping
+  | ChatEvent;
+
+// ---------------- device -> host ----------------
+
+export interface Hello {
+  t: "hello";
+  v: number;
+  deviceId: string;
+  fingerprint: Fingerprint;
+  have: string[];
+  auth: { pairToken: string | undefined } | { mac: string };
+  chatSeq: number;
+}
+
+export interface Need {
+  t: "need";
+  hashes: string[];
+}
+
+export interface ApplyResult {
+  ok: boolean;
+  hash?: string;
+  error?: string;
+  skipped?: string;
+  unchanged?: boolean;
+  unloaded?: boolean;
+}
+
+export interface Applied {
+  t: "applied";
+  rev: number;
+  results: Record<string, ApplyResult>;
+}
+
+/** What the plugin loader reports: loaded, load-failed, render-error, rolled-back, data-*, ... */
+export interface LoaderEvent {
+  type: string;
+  name?: string | undefined;
+  hash?: string | undefined;
+  error?: string;
+  [k: string]: unknown;
+}
+
+export type DeviceEvent = { t: "event" } & LoaderEvent;
+
+export interface ChatMessage {
+  t: "chat";
+  text: string;
+}
+
+export interface Undo {
+  t: "undo";
+}
+
+export interface Pong {
+  t: "pong";
+  at: number;
+}
+
+export type DeviceMessage =
+  | Hello
+  | Need
+  | Applied
+  | DeviceEvent
+  | ChatMessage
+  | Undo
+  | Pong;

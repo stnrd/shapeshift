@@ -1,11 +1,10 @@
 // The phone side of Shapeshift: the plugin runtime (Cordis root, loader, slots) and the device
-// link to the host. Created once at app start. Moves into packages/runtime later.
+// link to the host (packages/runtime). Created once at app start.
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
-import { createRuntime, type Runtime } from '@shapeshift/proto/runtime';
-import { createDeviceClient, type DeviceClient, type DeviceStatus } from '@shapeshift/proto/device';
+import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { FINGERPRINT } from '../platform/fingerprint';
 import { dataBackend, deviceStore } from '../platform/storage';
 import { handleHostEvent, markConnected, type HostEvent } from './events';

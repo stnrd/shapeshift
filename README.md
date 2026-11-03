@@ -8,15 +8,16 @@ stay as the reference; code moves here package by package and gets rewritten in 
 ```
 shapeshift/
   packages/
-    protocol/   shared message types and schemas for the device link (empty for now)
+    protocol/   message types for the device link (host <-> phone)
     host/       Node: agent bridge, git checkpoints, compiler, pre-checks, server, CLI (empty for now)
-    runtime/    phone side, no Node APIs: Cordis root, loader, slots, useData, device link (empty for now)
+    runtime/    phone side, no Node APIs: Cordis root, loader, slots, useData, device link
   apps/
     studio/     the React Native app: the Pebble wrapper, chat, checkpoints, pairing
 ```
 
-Until `runtime` moves over, the Studio runs the prototype's phone-side files directly from
-`../shapeshift-experiment/spikes/runtime-proto/src` (see `apps/studio/metro.config.js`).
+The packages have no build step: each one's `exports` points at its TypeScript source, which
+Metro, Vitest and `tsc` read directly. The host side is still the spike
+(`../shapeshift-experiment/spikes/runtime-proto`, `shapeshift serve`).
 
 ## Stack
 
@@ -47,7 +48,6 @@ state/           the Studio's state and what can change it
   summary.ts     agent reply -> change title and details
 platform/        phone plumbing: storage, pairing link, binary fingerprint
 theme/           Pebble tokens: colours, type, spacing, radius, shadows
-types/           declarations for the prototype's phone-side files
 ui/
   components/    building blocks (Button, Card, Sheet, Toast, ChangeCard, …)
   screens/       full-screen: Welcome (pairing), Onboarding

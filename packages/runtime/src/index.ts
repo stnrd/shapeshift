@@ -1,1 +1,39 @@
-export {}
+// The phone side of Shapeshift, used by the Studio: the plugin runtime (Cordis root, loader,
+// slots, useData) and the device link to the host. No Node APIs.
+//
+// Plugins also import from '@shapeshift/runtime', but they get the plugin API (Slot,
+// useShellState, useData) of the running runtime through the loader's require(), not this file.
+export {
+  createRuntime,
+  type Loader,
+  type Runtime,
+  type RuntimeOptions,
+  type ShellStore,
+  type UiService,
+} from './runtime';
+export {
+  createData,
+  isNewerDataError,
+  memoryBackend,
+  NEWER_DATA,
+  NewerDataError,
+  type Data,
+  type DataBackend,
+  type DataHandle,
+  type DataOptions,
+  type DataRecord,
+  type MemoryBackend,
+  type SetValue,
+} from './data';
+export {
+  contentHash,
+  createDeviceClient,
+  sign,
+  type DeviceClient,
+  type DeviceClientOptions,
+  type DeviceStatus,
+  type DeviceStore,
+  type LinkState,
+  type Socket,
+} from './device';
+export { PROTOCOL, type ChatEvent, type LoaderEvent } from '@shapeshift/protocol';

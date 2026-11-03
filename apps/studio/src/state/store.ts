@@ -1,7 +1,7 @@
 // The Studio's state: what the wrapper shows (chat, progress, checkpoints, the notification, the
 // sheet) and the link status. One small store; React reads it with useStudio().
 import { useSyncExternalStore } from 'react';
-import type { DeviceStatus } from '@shapeshift/proto/device';
+import type { DeviceStatus } from '@shapeshift/runtime';
 
 export type Step = 'reading' | 'changing' | 'checking' | 'fixing' | 'undoing';
 export interface Progress {
