@@ -75,6 +75,10 @@ To pair, scan the QR code it prints with the phone's camera (`--no-qr` turns it 
 needs an address it can reach: `pnpm serve --host 0.0.0.0 --url ws://<LAN or Tailscale IP>:8787`.
 A numbered menu lists what you can do: `1` reset the workspace (asks to confirm; undo on the phone brings it back), `2` pair a device, `0` quit.
 
+To wipe the default workspace entirely (plugins, git history and pairings), stop the host and run
+`pnpm reset:workspace`. On the next `pnpm serve` the phone is rejected and shows the Welcome screen; scan
+the new QR code to pair again.
+
 ## Wrapper design
 
 Pebble, see `docs/design/shell-pebble.html`, with smaller buttons.

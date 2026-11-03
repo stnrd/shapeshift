@@ -9,6 +9,7 @@
     "build": "pnpm -r --filter ./packages/* build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "serve": "node packages/host/bin/shapeshift.js serve"
+    "serve": "node packages/host/bin/shapeshift.js serve",
+    "reset:workspace": "rm -rf ~/.shapeshift/default && echo 'Removed ~/.shapeshift/default (plugins, git history, pairings). Start pnpm serve and pair again.'"
   }
 }
