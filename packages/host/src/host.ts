@@ -198,6 +198,8 @@ export async function createHost({
     },
     /** Set by the chat bridge (chat.ts). */
     onChat: null as ((deviceId: string, text: string) => void) | null,
+    /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
+    busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
     connected: () => [...sessions.keys()],
     get port() {
@@ -376,7 +378,7 @@ export async function createHost({
         deviceId = id;
         sessions.get(deviceId)?.terminate();
         sessions.set(deviceId, ws);
-        send(ws, { t: 'welcome', ...(newSecret && { secret: newSecret }) });
+        send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
         send(ws, stateMessage());
         const since = typeof msg.chatSeq === 'number' ? msg.chatSeq : 0;
         for (const m of chatLog) if (m.seq > since) send(ws, m);

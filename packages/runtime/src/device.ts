@@ -27,6 +27,8 @@ export interface DeviceStatus {
   codeReceived: number;
   codeRejected: number;
   attempts: number;
+  /** From the host's welcome: an agent turn is running. False once a connection says otherwise. */
+  hostBusy: boolean;
 }
 
 /** Persistent key/value store for the link: secret, code cache, committed plugin set. */
@@ -89,7 +91,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
   let queue: Promise<void> = Promise.resolve();
   const cached = new Set<string>(); // hashes present in the store
   const failed = new Set<string>(); // hashes that crashed on this device: not retried until a new hash arrives
-  const status: DeviceStatus = { state: 'idle', rejected: null, codeReceived: 0, codeRejected: 0, attempts: 0 };
+  const status: DeviceStatus = { state: 'idle', rejected: null, codeReceived: 0, codeRejected: 0, attempts: 0, hostBusy: false };
   let gen = 0; // connection generation: events of a replaced socket are ignored
   let retryTimer: Timer | null = null;
   let watchdog: Timer | null = null;
@@ -204,6 +206,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
         }
         backoff = 250;
         status.attempts = 0;
+        status.hostBusy = msg.busy === true;
         setState('connected');
         break;
       case 'state': {

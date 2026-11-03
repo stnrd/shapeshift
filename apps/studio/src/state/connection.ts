@@ -25,7 +25,11 @@ export const getClient = () => client;
 
 function onStatus(s: DeviceStatus) {
   const state = getState();
-  if (s.state === 'connected' && state.link !== 'connected') markConnected();
+  const connecting = s.state === 'connected' && state.link !== 'connected';
+  if (connecting) markConnected();
+  // The host isn't working on anything (e.g. it restarted mid-turn): the turn-end we're waiting
+  // for will never come, so stop showing progress and unlock the input.
+  if (connecting && !s.hostBusy && state.progress) update({ progress: null });
   update({
     link: s.state,
     rejected: s.rejected,

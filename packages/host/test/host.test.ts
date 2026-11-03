@@ -177,6 +177,7 @@ describe('offline, restarts and security', () => {
     const mac = sign(store.kv.get('secret')!, `hello:${got[0]!.nonce}:phone-1`);
     sock.send(JSON.stringify({ t: 'hello', v: 1, deviceId: 'phone-1', fingerprint, have: [], auth: { mac }, chatSeq: 0 }));
     expect(await waitFor(() => got.some((m) => m.t === 'welcome'))).toBe(true);
+    expect(got.find((m) => m.t === 'welcome')).toMatchObject({ busy: false }); // no agent turn running
     writeFileSync(join(ws.dir, 'outside.js'), 'secret');
     const sent = host2.stats.codeSent;
     sock.send(JSON.stringify({ t: 'need', hashes: ['../../outside'] }));

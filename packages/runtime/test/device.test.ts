@@ -56,6 +56,12 @@ it('speaks the protocol with a host: pair, verify code, apply, commit, roll back
 
   toDevice({ t: 'welcome', secret: SECRET });
   expect(client.paired).toBe(true);
+  // The welcome says whether the host is in the middle of an agent turn.
+  expect(client.status.hostBusy).toBe(false);
+  toDevice({ t: 'welcome', busy: true });
+  expect(client.status.hostBusy).toBe(true);
+  toDevice({ t: 'welcome' });
+  expect(client.status.hostBusy).toBe(false);
   toDevice({ t: 'state', rev: 1, plugins: { workouts: hash('v1') } });
   expect(await waitFor(() => fromDevice.some((m) => m.t === 'need' && m.hashes[0] === hash('v1')))).toBe(true);
 

@@ -166,7 +166,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'The agent is still working on the previous message.' });
         return null;
       }
-      busy = true;
+      busy = host.busy = true;
       turn++;
       const t0 = Date.now();
       try {
@@ -235,7 +235,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
         throw e;
       } finally {
-        busy = false;
+        busy = host.busy = false;
       }
     },
 
@@ -275,7 +275,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'Nothing to undo.' });
         return null;
       }
-      busy = true;
+      busy = host.busy = true;
       try {
         emit({ type: 'status', phase: 'undoing', text: 'Undoing…' });
         return await chat.rollback(target.commit);
@@ -283,7 +283,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'Undo failed: ' + ((e as Error).message ?? e) });
         throw e;
       } finally {
-        busy = false;
+        busy = host.busy = false;
       }
     },
 
