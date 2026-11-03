@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_URL, pair, showPairing, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Brand, Button } from '../components';
+import { Scanner } from './Scanner';
 
 const REJECT_TEXT: Record<string, string> = {
   auth: 'Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `2` (pair) in the menu on your computer.',
@@ -17,6 +18,7 @@ export function Welcome() {
   const s = useStudio();
   const insets = useSafeAreaInsets();
   const [manual, setManual] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
   const [token, setToken] = useState('');
   const reason = s.rejected?.reason;
@@ -30,7 +32,7 @@ export function Welcome() {
 
         {!manual ? (
           <Animated.View entering={FadeIn} style={styles.steps}>
-            {['Open Shapeshift on your computer', 'Scan the code it shows with your phone’s camera', 'Say what you want to make'].map((t, i) => (
+            {['Open Shapeshift on your computer', 'Tap Scan and point your phone at the code it shows', 'Say what you want to make'].map((t, i) => (
               <View key={t} style={styles.stepRow}>
                 <View style={styles.stepNum}>
                   <Text style={[type.caption, styles.stepNumText]}>{i + 1}</Text>
@@ -96,7 +98,17 @@ export function Welcome() {
           </>
         ) : (
           <>
-            <Button label="Enter the code by hand" variant="primary" wide onPress={() => setManual(true)} />
+            <Button
+              label={connecting ? 'Connecting…' : 'Scan the code'}
+              variant="primary"
+              wide
+              disabled={connecting}
+              onPress={() => setScanning(true)}
+              testID="pair-scan"
+            />
+            <Pressable onPress={() => setManual(true)} style={styles.link} testID="pair-manual">
+              <Text style={[type.small, styles.center]}>Can’t scan? Enter the code by hand</Text>
+            </Pressable>
             {s.pairing ? (
               <Pressable onPress={() => showPairing(false)} style={styles.link}>
                 <Text style={[type.small, styles.center]}>Cancel</Text>
@@ -105,6 +117,19 @@ export function Welcome() {
           </>
         )}
       </ScrollView>
+      <Scanner
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onManual={() => {
+          setScanning(false);
+          setManual(true);
+        }}
+        onScanned={(link) => {
+          setScanning(false);
+          setUrl(link.url);
+          pair(link.url, link.token);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

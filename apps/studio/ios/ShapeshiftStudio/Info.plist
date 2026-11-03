@@ -44,6 +44,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Shapeshift Studio uses the camera to scan the pairing code your computer shows.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Shapeshift Studio connects to the Shapeshift host on your local network to receive the app you are building.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
