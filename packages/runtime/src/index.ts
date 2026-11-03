@@ -2,12 +2,17 @@
 // slots, useData) and the device link to the host. No Node APIs.
 //
 // Plugins also import from '@shapeshift/runtime', but they get the plugin API (Slot,
-// useShellState, useData) of the running runtime through the loader's require(), not this file.
+// useShellState, useData, useNavigation, useParams) of the running runtime through the loader's
+// require(), not this file.
 export {
   createRuntime,
   type Loader,
+  type Navigation,
+  type Params,
   type Runtime,
   type RuntimeOptions,
+  type ScreenInfo,
+  type ScreenOptions,
   type ShellStore,
   type UiService,
 } from './runtime';

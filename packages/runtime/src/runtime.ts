@@ -1,8 +1,10 @@
 // The plugin runtime on the phone (working-document §6, items 3, 7, 8, 12). No Node APIs, so the
 // same code runs on Node (tests) and Hermes (the Studio).
 //
-//   ui service      ctx.ui.screen(name, C) / ctx.ui.add(slot, C, { order })
+//   ui service      ctx.ui.screen(name, C, { title, header }) / ctx.ui.add(slot, C, { order })
 //                   entries are removed automatically when the registering plugin is disposed
+//   navigation      the shell renders one route per registered screen (<ScreenHost>); plugins
+//                   move between them with useNavigation().navigate(name, params) and useParams()
 //   shell store     ctx.ui.store(key, initial): state owned by the shell, survives plugin swaps
 //   loader          load(name, code): eval -> ctx.plugin -> dispose previous version
 //                   keeps the last version that worked and rolls back to it on failure
@@ -28,10 +30,34 @@ export interface ShellStore<T> {
   subscribe(fn: () => void): Unsubscribe;
 }
 
+export interface ScreenOptions {
+  /** Shown in the header. Defaults to the screen name. */
+  title?: string;
+  /** Show the header with the back button. Defaults to false for 'home', true for other screens. */
+  header?: boolean;
+}
+
+export interface ScreenInfo {
+  name: string;
+  options: ScreenOptions;
+}
+
+/** Plain values only: params travel through the navigator's state. */
+export type Params = Readonly<Record<string, string | number | boolean | null>>;
+
+/** What useNavigation() gives a plugin, and what the shell's navigator implements. */
+export interface Navigation {
+  /** Open screen `name` (registered with ctx.ui.screen). */
+  navigate(name: string, params?: Params): void;
+  /** Back to the previous screen (does nothing on the first one). */
+  goBack(): void;
+  canGoBack(): boolean;
+}
+
 /** The `ui` service plugins get as `ctx.ui`. */
 export interface UiService {
   /** Register the component for a screen (the main screen is 'home'). Only the newest one shows. */
-  screen(name: string, Component: ComponentType<any>): () => void;
+  screen(name: string, Component: ComponentType<any>, options?: ScreenOptions): () => void;
   /** Add a component to a slot. */
   add(slot: string, Component: ComponentType<any>, options?: { order?: number }): () => void;
   /** State owned by the shell: survives plugin hot swaps. */
@@ -49,6 +75,7 @@ interface SlotEntry {
   slot: string;
   Component: ComponentType<any>;
   order: number;
+  options: ScreenOptions;
   fiber: Fiber;
 }
 
@@ -93,6 +120,7 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
     listeners = new Set<() => void>();
     stores = new Map<string, ShellStore<any>>();
     nextId = 1;
+    screenList: readonly ScreenInfo[] | null = null; // cached screens() snapshot
 
     constructor(ctx: Context) {
       super(ctx, 'ui');
@@ -116,13 +144,14 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
 
     changed(slot: string) {
       this.snapshots.delete(slot);
+      if (slot.startsWith('screen:')) this.screenList = null;
       for (const l of [...this.listeners]) l();
     }
 
     // `this.ctx` is the *caller's* context (cordis tracks who calls a service),
     // so the effect below is owned by the plugin that registered the entry.
-    add(slot: string, Component: ComponentType<any>, { order = 0 }: { order?: number } = {}) {
-      const entry: SlotEntry = { id: this.nextId++, slot, Component, order, fiber: this.ctx.fiber };
+    add(slot: string, Component: ComponentType<any>, { order = 0, ...options }: { order?: number } & ScreenOptions = {}) {
+      const entry: SlotEntry = { id: this.nextId++, slot, Component, order, options, fiber: this.ctx.fiber };
       return this.ctx.effect(() => {
         this.slots.set(slot, [...(this.slots.get(slot) ?? []), entry]);
         this.changed(slot);
@@ -135,9 +164,28 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
 
     // A screen slot shows only its most recently registered entry. That lets the
     // loader start v2 before disposing v1 without rendering both or flashing a fallback.
-    screen(name: string, Component: ComponentType<any>) {
-      return this.add('screen:' + name, Component);
+    screen(name: string, Component: ComponentType<any>, options: ScreenOptions = {}) {
+      return this.add('screen:' + name, Component, options);
     }
+
+    hasScreen(name: string) {
+      return (this.slots.get('screen:' + name) ?? []).length > 0;
+    }
+
+    // Registered screens sorted by name, each with the options of its visible (newest) entry.
+    // Stable identity until a screen slot changes, so it can feed useSyncExternalStore.
+    screens = (): readonly ScreenInfo[] => {
+      if (!this.screenList) {
+        const list: ScreenInfo[] = [];
+        for (const slot of [...this.slots.keys()].sort()) {
+          if (!slot.startsWith('screen:')) continue;
+          const newest = this.snapshot(slot).at(-1);
+          if (newest) list.push(Object.freeze({ name: slot.slice('screen:'.length), options: newest.options }));
+        }
+        this.screenList = Object.freeze(list);
+      }
+      return this.screenList;
+    };
 
     store<T>(key: string, initial: T): ShellStore<T> {
       let store = this.stores.get(key) as ShellStore<T> | undefined;
@@ -258,10 +306,64 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
     return [value, handle.set];
   }
 
+  // ---------------- navigation ----------------
+  // The shell owns the navigator (a native stack in the Studio) and renders each screen through
+  // <ScreenHost name navigation params>. Plugins only see useNavigation() / useParams(), so they
+  // don't depend on a navigation library and run unchanged without one (tests, pre-checks):
+  // there navigate() is still validated, then does nothing.
+  const EMPTY: Params = Object.freeze({});
+  const NO_NAVIGATOR: Navigation = { navigate() {}, goBack() {}, canGoBack: () => false };
+  const NavContext = React.createContext<{ impl: Navigation; params: Params } | null>(null);
+
+  function useNavigation(): Navigation {
+    const nav = React.useContext(NavContext);
+    const fiber = React.useContext(PluginFiberContext);
+    const impl = nav ? nav.impl : NO_NAVIGATOR;
+    return React.useMemo<Navigation>(
+      () => ({
+        navigate(name, params) {
+          if (typeof name !== 'string' || !ui().hasScreen(name)) {
+            const plugin = fiber ? loader.byFiber.get(fiber.uid) : undefined;
+            loader.emit({
+              type: 'nav-error',
+              name: plugin,
+              hash: plugin ? loader.current.get(plugin)?.hash : undefined,
+              screen: String(name),
+              error: `navigate(${JSON.stringify(name)}): no plugin registers that screen. Register it with ctx.ui.screen(${JSON.stringify(name)}, Component).`,
+            });
+            return;
+          }
+          impl.navigate(name, params ?? EMPTY);
+        },
+        goBack() {
+          if (impl.canGoBack()) impl.goBack();
+        },
+        canGoBack: () => impl.canGoBack(),
+      }),
+      [impl, fiber],
+    );
+  }
+
+  function useParams(): Params {
+    return React.useContext(NavContext)?.params ?? EMPTY;
+  }
+
+  /** For the shell: renders screen `name` with the navigator's `navigation` and the route's params. */
+  function ScreenHost({ name, navigation, params, fallback = null }: { name: string; navigation: Navigation; params?: Params | undefined; fallback?: ReactNode }): ReactNode {
+    const value = React.useMemo(() => ({ impl: navigation, params: params ?? EMPTY }), [navigation, params]);
+    return h(NavContext.Provider, { value }, h(Slot, { name: 'screen:' + name, fallback }));
+  }
+
+  /** For the shell: the registered screens, re-rendering when one comes or goes. */
+  function useScreens(): readonly ScreenInfo[] {
+    const u = ui();
+    return React.useSyncExternalStore(u.subscribe, u.screens);
+  }
+
   // ---------------- loader ----------------
 
   // What a plugin gets from `import … from '@shapeshift/runtime'`.
-  const pluginApi = { Slot, useShellState, useData };
+  const pluginApi = { Slot, useShellState, useData, useNavigation, useParams };
   const requireShared = (id: string): unknown => {
     if (id === '@shapeshift/runtime') return pluginApi;
     if (id === 'cordis') return cordis;
@@ -345,5 +447,5 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
     },
   };
 
-  return { root, loader, Slot, useShellState, useData, data };
+  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, data };
 }
