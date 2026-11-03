@@ -42,7 +42,14 @@ function Shell() {
       </View>
     );
   }
-  if (!s.paired || s.pairing) return <Welcome />;
+  if (!s.paired || s.pairing) {
+    return (
+      <View style={styles.fill}>
+        <Welcome />
+        <Toast s={s} />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.fill, { backgroundColor: s.appEmpty ? color.bg : '#FFFFFF' }]}>

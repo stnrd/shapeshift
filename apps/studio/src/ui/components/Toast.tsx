@@ -11,19 +11,21 @@ export function Toast({ s }: { s: StudioState }) {
   const insets = useSafeAreaInsets();
   const t = s.toast;
   if (!t) return null;
+  const error = t.tone === 'error';
   return (
     <Animated.View
       key={t.id}
       entering={FadeInUp.springify().damping(18)}
       exiting={FadeOutUp.duration(180)}
-      style={[styles.toast, { top: insets.top + 6 }]}
+      style={[styles.toast, error && styles.error, { top: insets.top + 6 }]}
+      accessibilityRole={error ? 'alert' : undefined}
       testID="toast">
-      <Pressable style={styles.text} onPress={() => openSheet('chat')}>
-        <Text style={type.smallStrong} numberOfLines={2}>
+      <Pressable style={styles.text} onPress={error ? undefined : () => openSheet('chat')}>
+        <Text style={[type.smallStrong, error && styles.errorTitle]} numberOfLines={2}>
           {t.title}
         </Text>
         {t.detail ? (
-          <Text style={type.caption} numberOfLines={1}>
+          <Text style={type.caption} numberOfLines={error ? 3 : 1}>
             {t.detail}
           </Text>
         ) : null}
@@ -57,6 +59,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
     ...shadow.floating,
   },
+  error: { backgroundColor: color.dangerSoft, borderLeftWidth: 4, borderLeftColor: color.danger },
+  errorTitle: { color: color.danger },
   text: { flex: 1, gap: 1 },
   action: {
     flexDirection: 'row',

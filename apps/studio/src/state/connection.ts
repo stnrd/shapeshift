@@ -8,7 +8,7 @@ import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus
 import { FINGERPRINT } from '../platform/fingerprint';
 import { dataBackend, deviceStore } from '../platform/storage';
 import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
-import { getState, update } from './store';
+import { dismissToast, getState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
 
@@ -40,6 +40,17 @@ function onStatus(s: DeviceStatus) {
   // The host isn't working on anything (e.g. it restarted mid-turn): the turn-end we're waiting
   // for will never come, so stop showing progress and unlock the input.
   if (connecting && !s.hostBusy && state.progress) update({ progress: null, items: closeQuestions() });
+  if (state.pairingTo) {
+    if (s.state === 'connected') {
+      endPairing();
+      if (getState().toast?.tone === 'error') dismissToast();
+    } else if (s.state === 'rejected') {
+      endPairing();
+      showToast({ tone: 'error', title: 'Your computer didn’t accept this phone', detail: 'Get a new code with 2 (pair) in the menu on your computer.', undo: false });
+    } else if (s.state === 'disconnected') {
+      pairingFailed();
+    }
+  }
   update({
     link: s.state,
     rejected: s.rejected,
@@ -88,10 +99,40 @@ export function startStudio() {
   })());
 }
 
+// Pairing feedback: if the computer can't be reached (wrong address, host not running, other
+// network), say so once per attempt. The client keeps retrying in the background, so it still
+// pairs if the host comes up; the error goes away when it connects.
+const PAIR_TIMEOUT_MS = 8000;
+let pairTimer: ReturnType<typeof setTimeout> | null = null;
+let pairErrorShown = false;
+
+function endPairing() {
+  if (pairTimer) clearTimeout(pairTimer);
+  pairTimer = null;
+  update({ pairingTo: null });
+}
+
+function pairingFailed() {
+  const url = getState().pairingTo;
+  if (!url || pairErrorShown) return;
+  pairErrorShown = true;
+  const local = /\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
+  showToast({
+    tone: 'error',
+    title: 'Can’t reach your computer',
+    detail: local ? `${url} points at this phone. Start the host with --url ws://<your computer's IP>:8787.` : `${url}. Check the address, the Wi-Fi network and that Shapeshift is running.`,
+    undo: false,
+  });
+}
+
 export async function pair(url: string, token: string) {
   await startStudio();
   await deviceStore.set('url', url);
-  update({ url, rejected: null, pairing: false });
+  if (pairTimer) clearTimeout(pairTimer);
+  pairErrorShown = false;
+  if (getState().toast?.tone === 'error') dismissToast();
+  update({ url, rejected: null, pairing: false, pairingTo: url });
+  pairTimer = setTimeout(pairingFailed, PAIR_TIMEOUT_MS);
   hot.client!.connect(url, token);
 }
 

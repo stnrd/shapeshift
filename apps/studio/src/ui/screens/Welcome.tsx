@@ -1,6 +1,6 @@
 // Welcome: shown until the phone is paired with a computer (and when the user pairs again).
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_URL, pair, showPairing, useStudio } from '../../state';
@@ -20,7 +20,7 @@ export function Welcome() {
   const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
   const [token, setToken] = useState('');
   const reason = s.rejected?.reason;
-  const connecting = s.link === 'connecting' && !!token;
+  const connecting = !!s.pairingTo;
 
   return (
     <KeyboardAvoidingView style={styles.full} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -66,6 +66,15 @@ export function Welcome() {
             />
           </Animated.View>
         )}
+
+        {s.pairingTo ? (
+          <View style={styles.status} testID="pair-status">
+            <ActivityIndicator size="small" color={color.accent} />
+            <Text style={[type.small, styles.flex]} numberOfLines={2}>
+              Connecting to {s.pairingTo}…
+            </Text>
+          </View>
+        ) : null}
 
         {reason ? <Text style={[type.small, styles.error]}>{REJECT_TEXT[reason] ?? 'Your computer didn’t accept this phone.'}</Text> : null}
 
@@ -113,4 +122,5 @@ const styles = StyleSheet.create({
   form: { gap: 6 },
   field: { backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: 14, paddingVertical: 11, marginBottom: 6 },
   link: { paddingVertical: space.sm },
+  status: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

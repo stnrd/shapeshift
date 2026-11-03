@@ -15,6 +15,7 @@ export const color = {
   onAccent: '#FFFFFF',
   good: '#1F8A5B',
   danger: '#C8412F',
+  dangerSoft: '#F7E2DD', // error notification background
   warn: '#C98A12',
   scrim: 'rgba(0,0,0,0.22)',
   tint: 'rgba(36,34,31,0.07)', // segmented control track, icon buttons

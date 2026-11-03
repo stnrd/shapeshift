@@ -38,6 +38,7 @@ export interface Toast {
   title: string;
   detail?: string;
   undo: boolean;
+  tone?: 'error'; // red, stays until dismissed or the problem is gone
 }
 
 export type Tab = 'chat' | 'checkpoints';
@@ -60,6 +61,7 @@ export interface StudioState {
   sheet: { open: boolean; tab: Tab };
   appEmpty: boolean; // no plugin shows a home screen: onboarding is visible
   pairing: boolean; // the user asked to pair again from the chat
+  pairingTo: string | null; // pairing with a code: the address we're connecting to, until it connects or is rejected
 }
 
 const initial: StudioState = {
@@ -79,6 +81,7 @@ const initial: StudioState = {
   sheet: { open: false, tab: 'chat' },
   appEmpty: true,
   pairing: false,
+  pairingTo: null,
 };
 
 // Kept on globalThis: Metro's Fast Refresh re-runs this module when it is edited, which would
@@ -117,7 +120,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 export function showToast(t: Omit<Toast, 'id'>) {
   if (toastTimer) clearTimeout(toastTimer);
   update({ toast: { ...t, id: Date.now() } });
-  toastTimer = setTimeout(() => update({ toast: null }), 6000);
+  toastTimer = t.tone === 'error' ? null : setTimeout(() => update({ toast: null }), 6000);
 }
 export function dismissToast() {
   if (toastTimer) clearTimeout(toastTimer);
