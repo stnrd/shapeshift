@@ -126,3 +126,9 @@ export function dismissToast() {
   if (toastTimer) clearTimeout(toastTimer);
   update({ toast: null });
 }
+/** Back to the state of a freshly installed app (the phone was reset). */
+export function resetState() {
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = null;
+  update({ ...initial });
+}

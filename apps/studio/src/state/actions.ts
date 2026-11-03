@@ -1,13 +1,42 @@
 // What the wrapper's UI can do: send a message, undo, go to a checkpoint, start fresh, and open
 // or close the sheet.
+import { Alert } from 'react-native';
 import type { QuestionValue } from '@shapeshift/runtime';
-import { getClient } from './connection';
+import { getClient, resetPhone } from './connection';
 import { dismissToast, getState, nextId, pushItem, update, type Tab } from './store';
 
 const connected = () => getState().link === 'connected';
 const idle = () => connected() && !getState().progress;
 
+// Hidden commands for power users, typed in the chat bar and handled on the phone (never sent to
+// the agent). They also work when the phone isn't connected.
+export const isCommand = (text: string) => text.trim().toLowerCase() === '/reset';
+
+function runCommand() {
+  Alert.alert(
+    'Reset this phone?',
+    'It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.',
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Reset',
+        style: 'destructive',
+        onPress: () => {
+          resetPhone().catch((e: unknown) => {
+            console.warn('[shapeshift] reset failed', e);
+            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: 'Resetting the phone failed: ' + String((e as Error)?.message ?? e), at: Date.now() });
+          });
+        },
+      },
+    ],
+  );
+}
+
 export function sendMessage(text: string) {
+  if (isCommand(text)) {
+    runCommand();
+    return true;
+  }
   const client = getClient();
   if (!client || !connected()) {
     pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: 'Not connected to your computer, so the message wasn’t sent.', at: Date.now() });

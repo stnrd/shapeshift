@@ -6,9 +6,9 @@ import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
 import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { FINGERPRINT } from '../platform/fingerprint';
-import { dataBackend, deviceStore } from '../platform/storage';
+import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
-import { dismissToast, getState, showToast, update } from './store';
+import { dismissToast, getState, resetState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
 
@@ -75,7 +75,7 @@ export function startStudio() {
       await deviceStore.set('deviceId', deviceId);
     }
     const url = (await deviceStore.get('url')) ?? null;
-    const client = (hot.client = createDeviceClient({
+    const client: DeviceClient = (hot.client = createDeviceClient({
       loader: runtime.loader,
       deviceId,
       fingerprint: FINGERPRINT,
@@ -83,9 +83,10 @@ export function startStudio() {
       ...(url ? { url } : {}),
       connect: (u) => new WebSocket(u),
       log: (m) => console.log('[shapeshift] ' + m),
-      onChat: (msg) => handleHostEvent(msg as unknown as HostEvent),
-      onHistory: handleHistory,
-      onStatus: (st) => hot.onStatus?.(st),
+      // A client replaced by a phone reset may still report its socket closing: ignore it.
+      onChat: (msg) => hot.client === client && handleHostEvent(msg as unknown as HostEvent),
+      onHistory: (h) => hot.client === client && handleHistory(h),
+      onStatus: (st) => hot.client === client && hot.onStatus?.(st),
     }));
     // Offline first: run the last good plugin set from the cache before the host answers.
     try {
@@ -123,6 +124,30 @@ function pairingFailed() {
     detail: local ? `${url} points at this phone. Start the host with --url ws://<your computer's IP>:8787.` : `${url}. Check the address, the Wi-Fi network and that Shapeshift is running.`,
     undo: false,
   });
+}
+
+/**
+ * Reset the phone (/reset in the chat): forget the pairing, delete the plugin code cache and the
+ * app data on this phone, unload the plugins and go back to the Welcome screen. The computer's
+ * workspace (plugins, history) is untouched; pairing again with it brings the plugins back.
+ */
+export async function resetPhone() {
+  await startStudio().catch(() => {});
+  hot.client?.close();
+  hot.client = undefined;
+  if (pairTimer) clearTimeout(pairTimer);
+  pairTimer = null;
+  pairErrorShown = false;
+  update({ ready: false });
+  try {
+    await runtime.reset();
+    await resetEverything();
+  } finally {
+    // Even if deleting failed, start a new client so the app isn't stuck on the loading screen.
+    hot.starting = undefined;
+    resetState();
+    await startStudio(); // new device id, not paired: the Welcome screen
+  }
 }
 
 export async function pair(url: string, token: string) {

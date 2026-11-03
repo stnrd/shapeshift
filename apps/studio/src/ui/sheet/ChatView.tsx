@@ -4,7 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
-import { sendMessage, type Item, type StudioState } from '../../state';
+import { isCommand, sendMessage, type Item, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
 
@@ -17,7 +17,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   const waiting = s.progress?.step === 'waiting';
   const busy = !!s.progress && !waiting;
   const connected = s.link === 'connected';
-  const canSend = connected && !busy && draft.trim().length > 0;
+  const canSend = (isCommand(draft) || (connected && !busy)) && draft.trim().length > 0;
 
   useEffect(() => {
     const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
@@ -26,7 +26,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
 
   const send = (text: string) => {
     const t = text.trim();
-    if (!t || busy) return;
+    if (!t || (busy && !isCommand(t))) return;
     if (sendMessage(t)) setDraft('');
   };
 
