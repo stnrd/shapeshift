@@ -1,0 +1,14 @@
+{
+  // Tests run under Vitest and import @shapeshift/runtime, whose source uses bundler-style
+  // (extensionless) imports, so they are checked with bundler resolution.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM"],
+    // The runtime source is transformed by Vitest, not stripped by Node.
+    "erasableSyntaxOnly": false
+  },
+  "include": ["**/*.ts", "../src/**/*.ts"],
+  "exclude": ["../src/precheck/plugin-env.d.ts", "../src/precheck/entry.ts", "../src/precheck/smoke.ts"]
+}

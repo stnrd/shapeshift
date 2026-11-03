@@ -1,1 +1,22 @@
-export {}
+// The host side of Shapeshift (Node): the device link server with git checkpoints, the plugin
+// compiler, the pre-checks, the chat bridge to a coding agent, crash feedback and the CLI.
+export { createHost, type Checkpoint, type CheckpointResult, type Host, type HostEvent, type HostOptions, type Project, type RollbackResult } from './host.ts';
+export { createChat, type Chat, type ChatEmit, type ChatOptions, type TurnResult } from './chat.ts';
+export {
+  CompileError,
+  compilePlugin,
+  DEFAULT_SHARED,
+  ImportError,
+  isNativePackage,
+  lowerForHermes,
+  packageName,
+  type CompiledPlugin,
+  type CompileOptions,
+  type NativeManifest,
+  type Pipeline,
+} from './compiler.ts';
+export { contentHash, sign } from './crypto.ts';
+export { createFeedback, errorTemplate, rnApis, signatureOf, summarize, type Feedback, type FeedbackProblem, type FeedbackReport } from './feedback.ts';
+export type { AgentBackend, AgentEvent, AgentMessage, AgentModel, TurnEnd } from './agent/backend.ts';
+export { createOpenCodeBackend } from './agent/opencode.ts';
+export { STUDIO_FINGERPRINT } from './cli.ts';

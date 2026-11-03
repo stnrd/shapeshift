@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Node runs the TypeScript source directly (type stripping, Node >= 22.18), so: no emit,
+    // relative imports with their .ts extension, and only syntax Node can strip.
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  // src/precheck/native/*.js and the plugin fixtures are not part of the host's own code.
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    // Declares '@shapeshift/runtime' for plugins; it would shadow the real package here.
+    "src/precheck/plugin-env.d.ts",
+    // Bundled for React Native, checked with src/precheck/tsconfig.json.
+    "src/precheck/entry.ts",
+    "src/precheck/smoke.ts"
+  ]
+}

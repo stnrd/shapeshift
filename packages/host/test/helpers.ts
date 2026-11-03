@@ -1,0 +1,171 @@
+// Shared test setup: throwaway workspaces, a scripted agent backend, and a "phone" (the real
+// runtime + device client from @shapeshift/runtime) that talks to the host over a real WebSocket.
+import type { ChatEvent } from '@shapeshift/protocol';
+import { createDeviceClient, createRuntime, type DeviceStore } from '@shapeshift/runtime';
+import * as cordis from 'cordis';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
+import TestRenderer from 'react-test-renderer';
+import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
+import type { Project } from '../src/host.ts';
+
+export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function waitFor(fn: () => unknown, ms = 4000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      if (fn()) return true;
+    } catch {}
+    await sleep(10);
+  }
+  return false;
+}
+
+const workspaces: string[] = [];
+/** Remove every workspace made by this test file (call from afterAll). */
+export const removeWorkspaces = () => {
+  for (const w of workspaces.splice(0)) rmSync(w, { recursive: true, force: true });
+};
+
+/**
+ * A new workspace with shapeshift.json, and the fake npm packages the fixtures import:
+ * tiny-format (pure JS), fake-haptics and fake-camera (native: they have an ios/ folder).
+ */
+export function makeWorkspace(project: Project = { fingerprint: { runtime: 'studio-0.1' } }) {
+  const dir = mkdtempSync(join(tmpdir(), 'shapeshift-test-'));
+  workspaces.push(dir);
+  writeFileSync(join(dir, 'shapeshift.json'), JSON.stringify(project));
+  const pkg = (name: string, main: string, native = false) => {
+    const p = join(dir, 'node_modules', name);
+    mkdirSync(native ? join(p, 'ios') : p, { recursive: true });
+    writeFileSync(join(p, 'package.json'), JSON.stringify({ name, version: '1.0.0', main: 'index.js' }));
+    writeFileSync(join(p, 'index.js'), main);
+  };
+  pkg('tiny-format', 'exports.reps = (n) => n === 1 ? "1 rep" : n + " reps"\n');
+  pkg('fake-haptics', 'module.exports = {}\n', true);
+  pkg('fake-camera', 'module.exports = {}\n', true);
+  return {
+    dir,
+    /** Write plugins/<name>/index.tsx from source text. */
+    write(name: string, source: string) {
+      mkdirSync(join(dir, 'plugins', name), { recursive: true });
+      writeFileSync(join(dir, 'plugins', name, 'index.tsx'), source);
+    },
+    /** Copy a fixture file to plugins/<name>/index.tsx. */
+    copy(name: string, fixturePath: string) {
+      mkdirSync(join(dir, 'plugins', name), { recursive: true });
+      cpSync(fixture(fixturePath), join(dir, 'plugins', name, 'index.tsx'));
+    },
+  };
+}
+
+/** A scripted agent: each prompt runs the next step (which edits files like an agent would). */
+export function fakeBackend(steps: (() => void)[], o: { tool?: boolean } = {}) {
+  const prompts: string[] = [];
+  let n = 0;
+  const backend: AgentBackend & { prompts: string[] } = {
+    name: 'fake',
+    model: { providerID: 'test', id: 'scripted' },
+    prompts,
+    async createSession() {
+      return { id: 'ses_fake' };
+    },
+    async *prompt(_sid, text): AsyncIterable<AgentEvent> {
+      prompts.push(text);
+      steps[n++]?.();
+      if (o.tool) yield { type: 'tool', status: 'called', name: 'write', input: { path: 'plugins/home/index.tsx' } };
+      yield { type: 'text', delta: 'done' };
+      yield { type: 'turn-end', outcome: 'succeeded', userMessageId: 'u' + n, lastMessageId: 'm' + n };
+    },
+    async messages() {
+      return [];
+    },
+    async fork() {
+      return { id: 'ses_fork' };
+    },
+    async interrupt() {},
+  };
+  return backend;
+}
+
+export const memoryStore = (kv = new Map<string, string>()): DeviceStore & { kv: Map<string, string> } => ({
+  kv,
+  get: async (k) => kv.get(k),
+  set: async (k, v) => {
+    kv.set(k, v);
+  },
+});
+
+/** The Studio, minus React Native: runtime + device client, rendering the home screen. */
+export interface PhoneOptions {
+  fingerprint?: Record<string, string>;
+  deviceId?: string;
+  store?: DeviceStore;
+  healthMs?: number;
+  deadMs?: number;
+  /** What plugins get as react-native: host component names. */
+  rn?: Record<string, string>;
+}
+
+export function startPhone({
+  fingerprint = { runtime: 'studio-0.1' },
+  deviceId = 'phone-1',
+  store = memoryStore(),
+  healthMs = 150,
+  deadMs,
+  rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' },
+}: PhoneOptions = {}) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  const rt = createRuntime({ React, cordis, modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': rn } });
+  const h = React.createElement;
+  const r = TestRenderer.create(h(() => h('View', null, h(rt.Slot, { name: 'screen:home', fallback: h('Text', { testID: 'title' }, 'blank') }))));
+  const chat: ChatEvent[] = [];
+  const statuses: string[] = [];
+  const client = createDeviceClient({
+    loader: rt.loader,
+    connect: (u) => new WebSocket(u),
+    store,
+    fingerprint,
+    deviceId,
+    healthMs,
+    ...(deadMs !== undefined && { deadMs }),
+    onChat: (m) => chat.push(m),
+    onStatus: (s) => statuses.push(s.state),
+  });
+  const title = () => {
+    const n = r.root.findAll((x) => x.props.testID === 'title' && typeof x.type === 'string')[0];
+    return n ? ([] as unknown[]).concat(n.props.children).join('') : undefined;
+  };
+  const text = () => JSON.stringify(r.toJSON());
+  return {
+    rt,
+    r,
+    client,
+    store,
+    chat,
+    statuses,
+    title,
+    text,
+    stop: () => {
+      client.close();
+      r.unmount();
+    },
+  };
+}
+
+/** React logs the errors the boundaries catch; silence the ones a test causes on purpose. */
+export function quietConsoleError(expected: RegExp) {
+  const orig = console.error;
+  console.error = (...a: unknown[]) => {
+    if (!expected.test(a.map(String).join(' '))) orig(...a);
+  };
+  return () => {
+    console.error = orig;
+  };
+}

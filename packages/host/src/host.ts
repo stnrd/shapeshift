@@ -1,0 +1,403 @@
+// The host (items 2b + 9): workspace, checkpoints, bundle cache and the device link.
+//
+// Workspace layout (what the agent edits):
+//   plugins/<name>/index.tsx     one plugin per folder
+//   shapeshift.json              { fingerprint: { runtime, rn, hermes, native } } this project expects
+//   plugins.lock.json            name -> content hash of the compiled plugin (committed)
+//   .shapeshift/cache/<hash>.js  compiled code + .map, content-addressed (not committed)
+//   .shapeshift/devices.json     paired devices and their secrets (not committed)
+//
+// Checkpoint = one git commit per agent turn, with trailers that tie it to the conversation:
+//   Shapeshift-Turn, Shapeshift-Session (harness:sessionId), Shapeshift-Message (last message id)
+// Rollback = a new commit restoring an older tree (history is kept; "redo" is a rollback forward).
+//
+// Heartbeat: the host pings every `heartbeatMs`; a device that sends nothing for 3 intervals is
+// dropped (its socket may be half-open after a network change). The device runs the mirror check.
+// Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
+// `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
+import { PROTOCOL, type ChatEvent, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type State } from '@shapeshift/protocol';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
+import { sign } from './crypto.ts';
+
+const TRAILERS = ['Shapeshift-Turn', 'Shapeshift-Session', 'Shapeshift-Message', 'Shapeshift-Rollback-To'] as const;
+
+/** shapeshift.json */
+export interface Project {
+  name?: string;
+  /** The Studio binary this project's plugins are built and checked for. */
+  fingerprint: Fingerprint;
+  nativeManifest?: NativeManifest;
+}
+
+export interface Checkpoint {
+  commit: string;
+  subject: string;
+  turn?: string | undefined;
+  session?: string | undefined;
+  message?: string | undefined;
+  'rollback-to'?: string | undefined;
+}
+
+export type CompileResult =
+  | { ok: true; hash: string; bytes: number; imports: { shared: string[]; native: string[]; bundled: string[] } }
+  | { ok: false; errors: string[]; held?: boolean };
+
+export interface CheckpointResult {
+  commit: string;
+  lock: PluginSet;
+  /** Plugin -> problems, for plugins that did not compile or were held back. */
+  errors: Record<string, string[]>;
+}
+
+export interface RollbackResult {
+  commit: string;
+  lock: PluginSet;
+  /** Where the agent's conversation was at the target, so the chat bridge can fork the session there. */
+  conversation: { session?: string | undefined; message?: string | undefined; turn?: string | undefined };
+}
+
+/** What the host reports to listeners: device messages, plus code it sent. */
+export type HostEvent =
+  | ({ deviceId: string; at: number } & DeviceEvent)
+  | ({ deviceId: string; at: number } & { t: 'applied'; rev: number; results: Record<string, { ok: boolean; unchanged?: boolean }> })
+  | { deviceId: string; at: number; t: 'code-sent'; hash: string; bytes: number };
+
+export interface HostOptions {
+  dir: string;
+  port?: number;
+  bind?: string;
+  /** The address the phone uses, put in the pairing code. */
+  publicUrl?: string | undefined;
+  heartbeatMs?: number;
+  chatKeep?: number;
+  compileOpts?: CompileOptions;
+  log?: (msg: string) => void;
+}
+
+interface Device {
+  secret: string;
+  pairedAt: string;
+}
+
+export type Host = Awaited<ReturnType<typeof createHost>>;
+
+export async function createHost({
+  dir,
+  port = 0,
+  bind = '127.0.0.1',
+  publicUrl,
+  heartbeatMs = 10000,
+  chatKeep = 500,
+  compileOpts = {},
+  log = () => {},
+}: HostOptions) {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Shapeshift', '-c', 'user.email=shapeshift@localhost', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+  const cacheDir = join(dir, '.shapeshift', 'cache');
+  mkdirSync(cacheDir, { recursive: true });
+  if (!existsSync(join(dir, '.git'))) {
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(dir, '.gitignore'), '.shapeshift/\nnode_modules/\n.opencode/\n');
+    if (!existsSync(join(dir, 'plugins.lock.json'))) writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+  }
+  const project = JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')) as Project;
+  const devicesFile = join(dir, '.shapeshift', 'devices.json');
+  const devices: Record<string, Device> = existsSync(devicesFile) ? JSON.parse(readFileSync(devicesFile, 'utf8')) : {};
+  const pairTokens = new Set<string>();
+  const sessions = new Map<string, WebSocket>(); // deviceId -> socket
+  const listeners = new Set<(e: HostEvent) => void>();
+  const stats = { compiles: 0, codeSent: 0, codeBytes: 0 };
+  const chatLog: (ChatEvent & { seq: number })[] = [];
+  let chatSeq = Date.now(); // monotonic across host restarts
+  const deviceLog: HostEvent[] = []; // feed for the agent's "get errors / get logs" tool (item 15)
+  let rev = Date.now(); // monotonic across host restarts, so devices never ignore a restarted host's state
+
+  const send = (ws: WebSocket, msg: HostMessage) => ws.send(JSON.stringify(msg));
+  const emit = (e: HostEvent) => {
+    for (const fn of listeners) fn(e);
+  };
+  const readLock = () => JSON.parse(readFileSync(join(dir, 'plugins.lock.json'), 'utf8')) as PluginSet;
+  const pluginNames = () =>
+    existsSync(join(dir, 'plugins'))
+      ? readdirSync(join(dir, 'plugins'), { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => d.name)
+          .sort()
+      : [];
+  const entryOf = (name: string) => ['index.tsx', 'index.ts', 'index.jsx', 'index.js'].map((f) => join(dir, 'plugins', name, f)).find(existsSync);
+
+  async function compileAll() {
+    const results: Record<string, CompileResult> = {};
+    for (const name of pluginNames()) {
+      const entry = entryOf(name);
+      if (!entry) {
+        results[name] = { ok: false, errors: [`plugins/${name} has no index.tsx`] };
+        continue;
+      }
+      stats.compiles++;
+      try {
+        const out = await compilePlugin(entry, { ...compileOpts, nativeManifest: project.nativeManifest ?? {} });
+        writeFileSync(join(cacheDir, out.hash + '.js'), out.code);
+        if (out.map) writeFileSync(join(cacheDir, out.hash + '.js.map'), out.map);
+        results[name] = { ok: true, hash: out.hash, bytes: out.bytes, imports: out.imports };
+      } catch (e) {
+        const problems = (e as { problems?: { message: string }[] }).problems;
+        results[name] = { ok: false, errors: problems ? problems.map((p) => p.message) : [String((e as Error).message)] };
+      }
+    }
+    return results;
+  }
+
+  function commit(subject: string, trailers: Record<string, string | number | undefined>) {
+    const body = Object.entries(trailers)
+      .filter(([, v]) => v != null)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
+    git('add', '-A');
+    git('commit', '-q', '--allow-empty', '-m', subject, ...(body ? ['-m', body] : []));
+    return git('rev-parse', 'HEAD');
+  }
+
+  const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
+
+  /** Desired state to every connected device. */
+  function pushState(extra: Partial<State> = {}) {
+    rev = Math.max(rev + 1, Date.now());
+    const msg = stateMessage(extra);
+    for (const ws of sessions.values()) send(ws, msg);
+    return msg;
+  }
+
+  const wss = new WebSocketServer({ port, host: bind });
+  await new Promise<void>((resolve, reject) => {
+    wss.once('listening', resolve);
+    wss.once('error', reject);
+  });
+  const address = () => wss.address() as AddressInfo;
+
+  const host = {
+    dir,
+    stats,
+    deviceLog,
+    devices,
+    on(fn: (e: HostEvent) => void) {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    /** Set by the chat bridge (chat.ts). */
+    onChat: null as ((deviceId: string, text: string) => void) | null,
+    onUndo: null as ((deviceId: string) => void) | null,
+    connected: () => [...sessions.keys()],
+    get port() {
+      return address().port;
+    },
+
+    /**
+     * Message to every connected device (chat events for the chat sheet). Chat messages are
+     * numbered and kept, so a device that reconnects can catch up.
+     */
+    broadcast(msg: HostMessage) {
+      if (msg.t === 'chat') {
+        const numbered = { ...msg, seq: ++chatSeq };
+        chatLog.push(numbered);
+        if (chatLog.length > chatKeep) chatLog.splice(0, chatLog.length - chatKeep);
+        msg = numbered;
+      }
+      for (const ws of sessions.values()) send(ws, msg);
+    },
+
+    /** One-time pairing token, shown to the user as a QR code together with the URL. */
+    pairing() {
+      const token = randomBytes(16).toString('hex');
+      pairTokens.add(token);
+      return { url: publicUrl ?? `ws://${bind === '0.0.0.0' || bind === '::' ? '127.0.0.1' : bind}:${address().port}`, token };
+    },
+
+    /**
+     * End of an agent turn: compile, update the lock for plugins that compiled, commit, push.
+     * Plugins that fail to compile keep their previous version on the device; the errors go back
+     * to the agent.
+     *
+     * `hold`: { name: [problems] } from the pre-checks. Those plugins are committed (the agent's
+     * work is kept in git) but keep their previous hash in the lock, so the phone never gets them.
+     */
+    async checkpoint({
+      prompt = '',
+      turn,
+      session,
+      message,
+      hold = {},
+    }: { prompt?: string; turn?: number; session?: string; message?: string | undefined; hold?: Record<string, string[]> } = {}): Promise<CheckpointResult> {
+      const results = await compileAll();
+      for (const [name, errs] of Object.entries(hold)) if (results[name]?.ok) results[name] = { ok: false, errors: errs, held: true };
+      const lock = readLock();
+      for (const [name, r] of Object.entries(results)) if (r.ok) lock[name] = r.hash;
+      for (const name of Object.keys(lock)) if (!pluginNames().includes(name)) delete lock[name];
+      writeFileSync(join(dir, 'plugins.lock.json'), JSON.stringify(lock, null, 2) + '\n');
+      const sha = commit(`turn ${turn ?? '?'}: ${prompt.split('\n')[0]!.slice(0, 72)}`, {
+        'Shapeshift-Turn': turn,
+        'Shapeshift-Session': session,
+        'Shapeshift-Message': message,
+      });
+      pushState();
+      const errors: Record<string, string[]> = {};
+      for (const [n, r] of Object.entries(results)) if (!r.ok) errors[n] = r.errors;
+      return { commit: sha, lock, errors };
+    },
+
+    /** Newest first. */
+    checkpoints(): Checkpoint[] {
+      const fmt = ['%H', '%s', ...TRAILERS.map((k) => `%(trailers:key=${k},valueonly,separator=%x2C)`)].join('%x1f') + '%x1e';
+      return git('log', `--format=${fmt}`)
+        .split('\x1e')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [commit = '', subject = '', ...t] = line.split('\x1f');
+          const cp: Checkpoint = { commit, subject };
+          TRAILERS.forEach((k, i) => {
+            const key = k.replace('Shapeshift-', '').toLowerCase() as 'turn' | 'session' | 'message' | 'rollback-to';
+            cp[key] = t[i]?.trim() || undefined;
+          });
+          return cp;
+        });
+    },
+
+    /**
+     * Restore the workspace to checkpoint `target` as a new commit and push that state. Returns the
+     * conversation pointer of the target so the chat bridge can resume or fork the agent session at
+     * the same point (item 10).
+     */
+    async rollback(target: string): Promise<RollbackResult> {
+      const cp = host.checkpoints().find((c) => c.commit.startsWith(target));
+      if (!cp) throw new Error('unknown checkpoint ' + target);
+      git('restore', `--source=${cp.commit}`, '--staged', '--worktree', ':/');
+      const lock = readLock();
+      const missing = Object.values(lock).filter((h) => !existsSync(join(cacheDir, h + '.js')));
+      if (missing.length) await compileAll(); // cache was cleared: rebuild from the restored sources
+      const sha = commit(`rollback to ${cp.commit.slice(0, 8)}: ${cp.subject}`, {
+        'Shapeshift-Rollback-To': cp.commit,
+        'Shapeshift-Session': cp.session,
+        'Shapeshift-Message': cp.message,
+      });
+      pushState({ force: true }); // force: also retry versions the device marked as failed
+      return { commit: sha, lock, conversation: { session: cp.session, message: cp.message, turn: cp.turn } };
+    },
+
+    /** Test hook: send a raw message to a device (used to simulate tampering). */
+    _send(deviceId: string, msg: HostMessage) {
+      const ws = sessions.get(deviceId);
+      if (ws) send(ws, msg);
+    },
+
+    async close() {
+      clearInterval(beat);
+      for (const ws of sessions.values()) ws.terminate();
+      await new Promise((r) => wss.close(r));
+    },
+  };
+
+  const lastSeen = new Map<WebSocket, number>(); // socket -> time of its last message
+  const beat = setInterval(() => {
+    const now = Date.now();
+    for (const ws of wss.clients) {
+      if (now - (lastSeen.get(ws) ?? now) > 3 * heartbeatMs) {
+        log('heartbeat: no answer, dropping connection');
+        ws.terminate();
+        continue;
+      }
+      if (ws.readyState === 1) send(ws, { t: 'ping', at: now });
+    }
+  }, heartbeatMs);
+  beat.unref?.();
+
+  wss.on('connection', (ws, req) => {
+    const nonce = randomBytes(16).toString('hex');
+    let deviceId: string | null = null;
+    lastSeen.set(ws, Date.now());
+    const reject = (reason: string, extra: Record<string, unknown> = {}) => {
+      send(ws, { t: 'reject', reason, ...extra });
+      ws.close();
+    };
+    send(ws, { t: 'challenge', nonce, hostId: project.name ?? 'shapeshift' });
+
+    ws.on('message', (raw) => {
+      lastSeen.set(ws, Date.now());
+      // Device messages are untrusted: every field is checked before use.
+      let msg: Record<string, any>;
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.t === 'pong') return;
+      if (msg.t === 'hello') {
+        if (msg.v !== PROTOCOL) return reject('protocol', { supported: [PROTOCOL] });
+        const id = String(msg.deviceId);
+        let newSecret: string | undefined;
+        if (msg.auth?.pairToken && pairTokens.delete(msg.auth.pairToken)) {
+          newSecret = randomBytes(32).toString('hex');
+          devices[id] = { secret: newSecret, pairedAt: new Date().toISOString() };
+          writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
+        } else if (!(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) {
+          return reject('auth');
+        }
+        // Item 6: the Studio binary must be the one this project was built against.
+        const want = project.fingerprint;
+        const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
+        if (diff.length) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
+        deviceId = id;
+        sessions.get(deviceId)?.terminate();
+        sessions.set(deviceId, ws);
+        send(ws, { t: 'welcome', ...(newSecret && { secret: newSecret }) });
+        send(ws, stateMessage());
+        const since = typeof msg.chatSeq === 'number' ? msg.chatSeq : 0;
+        for (const m of chatLog) if (m.seq > since) send(ws, m);
+        log(`device ${deviceId} ${newSecret ? 'paired' : 'connected'} from ${req.socket.remoteAddress}`);
+        return;
+      }
+      if (!deviceId) return reject('auth');
+      if (msg.t === 'need' && Array.isArray(msg.hashes)) {
+        for (const hash of msg.hashes) {
+          if (typeof hash !== 'string' || !/^[0-9a-f]{16}$/.test(hash)) continue; // also keeps paths out
+          const file = join(cacheDir, hash + '.js');
+          if (!existsSync(file)) continue;
+          const code = readFileSync(file, 'utf8');
+          const bytes = Buffer.byteLength(code);
+          stats.codeSent++;
+          stats.codeBytes += bytes;
+          send(ws, { t: 'code', hash, code, mac: sign(devices[deviceId]!.secret, 'code:' + hash) });
+          emit({ deviceId, at: Date.now(), t: 'code-sent', hash, bytes });
+        }
+      } else if (msg.t === 'chat') {
+        host.onChat?.(deviceId, String(msg.text ?? ''));
+      } else if (msg.t === 'undo') {
+        host.onUndo?.(deviceId);
+      } else if (msg.t === 'applied' || msg.t === 'event') {
+        const entry = { deviceId, at: Date.now(), ...msg } as HostEvent;
+        deviceLog.push(entry);
+        emit(entry);
+      }
+    });
+    ws.on('close', () => {
+      lastSeen.delete(ws);
+      if (deviceId && sessions.get(deviceId) === ws) {
+        sessions.delete(deviceId);
+        log(`device ${deviceId} disconnected`);
+      }
+    });
+  });
+
+  return host;
+}

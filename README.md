@@ -9,15 +9,15 @@ stay as the reference; code moves here package by package and gets rewritten in 
 shapeshift/
   packages/
     protocol/   message types for the device link (host <-> phone)
-    host/       Node: agent bridge, git checkpoints, compiler, pre-checks, server, CLI (empty for now)
+    host/       Node: device link server, git checkpoints, compiler, pre-checks, chat bridge, CLI
     runtime/    phone side, no Node APIs: Cordis root, loader, slots, useData, device link
   apps/
     studio/     the React Native app: the Pebble wrapper, chat, checkpoints, pairing
 ```
 
 The packages have no build step: each one's `exports` points at its TypeScript source, which
-Metro, Vitest and `tsc` read directly. The host side is still the spike
-(`../shapeshift-experiment/spikes/runtime-proto`, `shapeshift serve`).
+Metro, Vitest and `tsc` read directly. The host runs its source on Node too (type stripping,
+Node ≥ 22.18), so its relative imports end in `.ts` and it uses only syntax Node can strip.
 
 ## Stack
 
@@ -63,13 +63,22 @@ pnpm start            # Metro
 pnpm ios              # or build ShapeshiftStudio.xcworkspace in Xcode
 ```
 
+## Running the host
+
+```sh
+pnpm serve            # = shapeshift serve; --help for the options
+```
+
+It needs [OpenCode](https://opencode.ai) and creates a workspace in `~/.shapeshift/default`.
+Type `pair` for a pairing code, `say <message>` to start a turn without the phone.
+
 ## Wrapper design
 
 Pebble, see `../shapeshift-experiment/docs/design/shell-pebble.html`, with smaller buttons.
 
 ## What the host needs to add for the wrapper
 
-The Studio already works with the current host (`shapeshift serve` from the spike): chat,
+The Studio already works with the current host (`packages/host`): chat,
 progress, change cards, the notification and undoing the latest change. These additions turn on
 the rest. The Studio's side is in `apps/studio/src/state/` (`HostEvent` in `events.ts`,
 `canGoTo` and `startFresh` in `actions.ts`).

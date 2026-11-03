@@ -1,0 +1,15 @@
+{
+  // The smoke runner is bundled with React Native's JS (build.ts) and runs inside the pre-check
+  // bundle, not on Node: bundler resolution, and React Native's globals instead of Node's.
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "customConditions": ["react-native"],
+    "lib": ["ES2022"],
+    "types": [],
+    "noEmit": true
+  },
+  "files": ["entry.ts", "smoke.ts", "types.ts"]
+}

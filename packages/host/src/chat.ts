@@ -1,0 +1,307 @@
+// The chat bridge: the phone's chat sheet <-> agent backend <-> checkpoints.
+//
+//   device chat message -> agent turn (events streamed back to the phone)
+//   turn end            -> pre-checks (type check + smoke render, optional) -> host.checkpoint
+//                          (compile, git commit, push to device; plugins that fail a pre-check are held back)
+//   pre-check problems  -> sent back to the agent automatically, like compile errors
+//   compile errors      -> sent back to the agent automatically (up to maxFixes extra turns)
+//   device crash        -> the render error is sent back to the agent automatically as well
+//   rollback            -> host.rollback + fork the agent session at the checkpoint's message
+//   undo (from phone)   -> rollback to the checkpoint before the latest turn (all its fix rounds)
+//
+// The bridge only uses the AgentBackend interface (agent/backend.ts).
+import type { ChatEventBody } from '@shapeshift/protocol';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AgentBackend, TurnEnd } from './agent/backend.ts';
+import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
+import type { CheckpointResult, Host, HostEvent, RollbackResult } from './host.ts';
+import type { PrecheckProblem, PrecheckResult } from './precheck/types.ts';
+
+const INSTRUCTIONS = fileURLToPath(new URL('./agent/AGENTS.md', import.meta.url));
+
+/** What the chat sheet shows: a protocol chat event, before the host numbers and sends it. */
+export type ChatEmit = ChatEventBody;
+
+export interface TurnResult {
+  turn: number;
+  outcome: TurnEnd['outcome'];
+  error: string | undefined;
+  commit: string;
+  lock: Record<string, string>;
+  errors: Record<string, string[]>;
+  held: string[];
+  fixes: number;
+  ms: number;
+}
+
+export interface ChatOptions {
+  host: Host;
+  backend: AgentBackend;
+  /** Automatic fix rounds per turn. */
+  maxFixes?: number;
+  /** How long to wait for connected devices to report a crash of the new version. */
+  deviceWaitMs?: number;
+  feedback?: Feedback | null;
+  /** e.g. (dir) => precheckWorkspace(dir, ...) */
+  precheck?: ((dir: string) => Promise<Pick<PrecheckResult, 'problems'> & { ms?: { total?: number } }>) | null;
+  log?: (msg: string) => void;
+}
+
+type Problem = FeedbackProblem & { plugin?: string | undefined };
+
+const DEVICE_KINDS: Record<string, string> = { 'render-error': 'render', 'load-failed': 'load', 'data-migration-failed': 'data-migration' };
+
+export type Chat = ReturnType<typeof createChat>;
+
+export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, log = () => {} }: ChatOptions) {
+  const directory = host.dir;
+  // Workspace instructions every coding agent reads (OpenCode, Claude Code and Codex all read AGENTS.md).
+  const instructions = readFileSync(INSTRUCTIONS, 'utf8');
+  if (!existsSync(join(directory, 'AGENTS.md'))) writeFileSync(join(directory, 'AGENTS.md'), instructions);
+
+  // Anonymous crash feedback (feedback.ts): which instructions version produced which problems.
+  if (feedback) {
+    const given = { ...feedback.context };
+    Object.assign(
+      feedback.context,
+      {
+        backend: backend.name,
+        model: backend.model ? `${backend.model.providerID}/${backend.model.id}` : undefined,
+        promptVersion: createHash('sha256').update(instructions).digest('hex').slice(0, 12),
+      },
+      given,
+    );
+  }
+  const pluginSource = (name: string | undefined) => {
+    try {
+      return readFileSync(join(directory, 'plugins', String(name), 'index.tsx'), 'utf8');
+    } catch {
+      return '';
+    }
+  };
+
+  let sessionId: string | null = null;
+  let turn = 0;
+  let busy = false;
+  const listeners = new Set<(ev: ChatEmit) => void>();
+  const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
+
+  function emit(ev: ChatEmit) {
+    transcript.push(ev);
+    host.broadcast({ t: 'chat', ...ev });
+    for (const fn of listeners) fn(ev);
+  }
+
+  async function runAgent(text: string): Promise<TurnEnd & { reply: string }> {
+    if (!sessionId) sessionId = (await backend.createSession({ directory })).id;
+    let reply = '';
+    let end: TurnEnd | undefined;
+    for await (const ev of backend.prompt(sessionId, text)) {
+      if (ev.type === 'text') {
+        reply += ev.delta;
+        emit({ type: 'text', turn, delta: ev.delta });
+      } else if (ev.type === 'tool' && ev.status === 'called') {
+        const path = ev.input?.path ?? ev.input?.filePath;
+        emit({ type: 'tool', turn, ...(ev.name !== undefined && { name: ev.name }), ...(typeof path === 'string' && { path }) });
+      } else if (ev.type === 'turn-end') end = ev;
+    }
+    return { ...(end ?? { type: 'turn-end', outcome: 'failed', error: 'the agent ended without a turn-end event' }), reply };
+  }
+
+  // Pre-checks before anything is pushed: hold = { plugin: [messages] } and structured problems.
+  const pluginOfProblem = (p: PrecheckProblem) => p.plugin ?? String(p.file ?? '').match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
+  async function runPrecheck(): Promise<{ hold: Record<string, string[]>; problems: Problem[] }> {
+    if (!precheck || !existsSync(join(directory, 'plugins'))) return { hold: {}, problems: [] };
+    try {
+      const r = await precheck(directory);
+      const hold: Record<string, string[]> = {};
+      const problems: Problem[] = [];
+      for (const p of r.problems ?? []) {
+        if (p.kind === 'compile') continue; // the checkpoint reports compile errors itself
+        const plugin = pluginOfProblem(p);
+        const where = p.file ? `${p.file}${p.line ? ':' + p.line : ''}: ` : '';
+        const msg = `${where}${p.message}${p.during && p.during !== 'first render' ? ` (during ${p.during})` : ''}`;
+        problems.push({ source: 'precheck', kind: p.kind, message: p.message, code: p.code, during: p.during, plugin });
+        if (plugin) (hold[plugin] ??= []).push(`[${p.kind}] ${msg}`);
+      }
+      log(`precheck: ${problems.length} problem(s) in ${r.ms?.total ?? '?'} ms`);
+      return { hold, problems };
+    } catch (e) {
+      log('precheck failed to run (pushing without it): ' + ((e as Error).stack ?? e));
+      return { hold: {}, problems: [] };
+    }
+  }
+
+  /** Wait for connected devices to load the new version and survive the health window. */
+  async function deviceErrorsFor(cp: CheckpointResult, since: number) {
+    const hashes = new Set(Object.values(cp.lock));
+    const deadline = Date.now() + deviceWaitMs;
+    const isCrash = (e: HostEvent): e is Extract<HostEvent, { t: 'event' }> =>
+      e.t === 'event' && e.at >= since && (e.type === 'render-error' || e.type === 'load-failed') && !!e.hash && hashes.has(e.hash);
+    while (Date.now() < deadline) {
+      const errs = host.deviceLog.filter(isCrash);
+      if (errs.length) return errs;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return [];
+  }
+
+  const chat = {
+    get sessionId() {
+      return sessionId;
+    },
+    transcript,
+    on(fn: (ev: ChatEmit) => void) {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+
+    async send(text: string): Promise<TurnResult | null> {
+      if (busy) {
+        emit({ type: 'error', message: 'The agent is still working on the previous message.' });
+        return null;
+      }
+      busy = true;
+      turn++;
+      const t0 = Date.now();
+      try {
+        emit({ type: 'user', turn, text });
+        emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
+        let end = await runAgent(text);
+        const checkAndCommit = async (prompt: string) => {
+          if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
+          const pre = await runPrecheck();
+          const c = await host.checkpoint({ turn, prompt, session: `${backend.name}:${sessionId}`, message: end.lastMessageId, hold: pre.hold });
+          return { ...c, pre };
+        };
+        let since = Date.now();
+        let cp = await checkAndCommit(text);
+        let fixes = 0;
+        const seen = new Map<string, Problem>(); // signature -> problem, for feedback
+        let lastRound = new Set<string>();
+        for (;;) {
+          const compileErrors = Object.entries(cp.errors).map(([n, es]) => `plugins/${n}: ${es.join('; ')}`);
+          const deviceRaw = compileErrors.length ? [] : await deviceErrorsFor(cp, since);
+          const deviceErrors = deviceRaw.map((e) => `plugin "${e.name}" crashed on the phone: ${e.error}`);
+          const problems = [...compileErrors, ...deviceErrors];
+          const structured: Problem[] = [
+            ...Object.entries(cp.errors)
+              .filter(([n]) => !cp.pre.hold[n])
+              .flatMap(([n, es]) => es.map((m) => ({ source: 'compile', kind: 'compile', message: m, plugin: n }))),
+            ...cp.pre.problems,
+            ...deviceRaw.map((e) => ({ source: 'device', kind: DEVICE_KINDS[e.type] ?? e.type, message: e.error, plugin: e.name })),
+          ];
+          lastRound = new Set(structured.map(signatureOf));
+          for (const p of structured) if (!seen.has(signatureOf(p))) seen.set(signatureOf(p), p);
+          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded') break;
+          fixes++;
+          emit({ type: 'status', turn, phase: 'fixing', text: 'Fixing…', detail: problems.join(' | ') });
+          end = await runAgent(
+            'Your last change did not work. ' +
+              (compileErrors.length
+                ? Object.keys(cp.pre.hold).length
+                  ? 'The Shapeshift checks (compiler, type check, test render with React Native) rejected it, so the phone still runs the previous version:\n'
+                  : 'The Shapeshift compiler rejected it, so the phone still runs the previous version:\n'
+                : 'It compiled, but crashed on the phone and was rolled back automatically:\n') +
+              problems.map((p) => '- ' + p).join('\n') +
+              '\nFix it.',
+          );
+          since = Date.now();
+          cp = await checkAndCommit(`${text} (fix ${fixes})`);
+        }
+        if (feedback) {
+          for (const [sig, p] of seen) feedback.record({ ...p, pluginSource: pluginSource(p.plugin), resolved: !lastRound.has(sig), rounds: fixes });
+          feedback.flush().catch(() => {});
+        }
+        const result: TurnResult = {
+          turn,
+          outcome: end.outcome,
+          error: end.error,
+          commit: cp.commit,
+          lock: cp.lock,
+          errors: cp.errors,
+          held: Object.keys(cp.pre.hold),
+          fixes,
+          ms: Date.now() - t0,
+        };
+        emit({ type: 'turn-end', ...result });
+        return result;
+      } catch (e) {
+        emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
+        throw e;
+      } finally {
+        busy = false;
+      }
+    },
+
+    /**
+     * Code and conversation go back together: files via git, the agent's memory via a fork of its
+     * session that ends at the checkpoint's last message. The old session stays (redo).
+     */
+    async rollback(commit: string): Promise<RollbackResult & { sessionId: string | null }> {
+      const r = await host.rollback(commit);
+      const [backendName, sid] = (r.conversation.session ?? '').split(':');
+      if (backendName === backend.name && sid) {
+        const msgs = await backend.messages(sid);
+        const i = msgs.findIndex((m) => m.id === r.conversation.message);
+        const next = i >= 0 ? msgs[i + 1] : undefined;
+        sessionId = next ? (await backend.fork(sid, { before: next.id })).id : sid;
+      }
+      emit({ type: 'rolled-back', commit: r.commit, to: commit, sessionId });
+      return { ...r, sessionId };
+    },
+
+    /**
+     * Undo the latest agent turn (all of its fix rounds). Undoing right after an undo restores the
+     * state before that undo (redo), since every rollback is itself a commit.
+     */
+    async undo() {
+      if (busy) {
+        emit({ type: 'error', message: 'The agent is still working; undo when it is done.' });
+        return null;
+      }
+      const cps = host.checkpoints(); // newest first
+      const head = cps[0];
+      let target;
+      if (!head || cps.length < 2) target = null;
+      else if (head['rollback-to'] || !head.turn) target = cps[1];
+      else target = cps.slice(1).find((c) => c.turn !== head.turn || c['rollback-to']);
+      if (!target) {
+        emit({ type: 'error', message: 'Nothing to undo.' });
+        return null;
+      }
+      busy = true;
+      try {
+        emit({ type: 'status', phase: 'undoing', text: 'Undoing…' });
+        return await chat.rollback(target.commit);
+      } catch (e) {
+        emit({ type: 'error', message: 'Undo failed: ' + ((e as Error).message ?? e) });
+        throw e;
+      } finally {
+        busy = false;
+      }
+    },
+
+    attach() {
+      host.onChat = (_deviceId, text) => {
+        chat.send(text).catch((e) => log('turn failed: ' + e));
+      };
+      host.onUndo = () => {
+        chat.undo().catch((e) => log('undo failed: ' + e));
+      };
+      // Crashes while the user is just using the app (no agent turn running) are reported too.
+      if (feedback) {
+        host.on((e) => {
+          if (busy || e.t !== 'event' || !DEVICE_KINDS[e.type]) return;
+          feedback.record({ source: 'device', kind: DEVICE_KINDS[e.type]!, message: e.error, pluginSource: pluginSource(e.name), during: 'use' });
+        });
+      }
+    },
+  };
+  return chat;
+}

@@ -3,6 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "shapeshift": "./bin/shapeshift.js"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "serve": "node bin/shapeshift.js serve",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/precheck && tsc --noEmit -p test"
+  },
   "dependencies": {
     "@babel/core": "7.29.7",
     "@babel/plugin-transform-block-scoping": "7.29.12",

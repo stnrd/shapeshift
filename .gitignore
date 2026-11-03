@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.tsbuildinfo
 .DS_Store
+
+# Built by the host at run time (pre-check bundle)
+packages/host/build/
