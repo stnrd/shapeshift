@@ -5,7 +5,7 @@
 //
 // While it runs, type `pair` for a new pairing code, `status` for connected devices and stats,
 // `say <message>` to start a turn from the terminal (as if typed in the app), `undo` to roll back
-// the last turn, `quit` to stop.
+// the last turn, `reset` to remove all plugins and start a new agent session, `quit` to stop.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -185,7 +185,7 @@ export async function main(argv: string[]) {
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}
     paired devices: ${Object.keys(host.devices).length}`);
   printPairing();
-  console.log('  Commands: pair | status | say <message> | undo | quit\n');
+  console.log('  Commands: pair | status | say <message> | undo | reset | quit\n');
 
   // ---------- stdin commands + shutdown ----------
   let closing = false;
@@ -209,10 +209,17 @@ export async function main(argv: string[]) {
         console.log(`  connected: ${host.connected().join(', ') || 'none'}; paired: ${Object.keys(host.devices).length}`);
         console.log(`  code sent: ${host.stats.codeSent} messages, ${host.stats.codeBytes} bytes; compiles: ${host.stats.compiles}`);
         console.log(`  head: ${cps[0]?.commit.slice(0, 8)} ${cps[0]?.subject}; checkpoints: ${cps.length}; agent session: ${chat.sessionId ?? 'none yet'}`);
+      } else if (cmd === 'reset') {
+        try {
+          const r = chat.reset();
+          if (r) log(`workspace reset (commit ${r.commit.slice(0, 8)}); \`undo\` brings it back`);
+        } catch (e) {
+          log('reset failed: ' + (e as Error).message);
+        }
       } else if (cmd === 'undo') chat.undo().catch((e) => log('undo failed: ' + e.message));
       else if (cmd.startsWith('say ')) chat.send(cmd.slice(4).trim()).catch((e) => log('turn failed: ' + e.message));
       else if (cmd === 'quit' || cmd === 'exit') void shutdown();
-      else if (cmd) console.log('  Commands: pair | status | say <message> | undo | quit');
+      else if (cmd) console.log('  Commands: pair | status | say <message> | undo | reset | quit');
     });
   }
 }

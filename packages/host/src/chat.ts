@@ -287,6 +287,21 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       }
     },
 
+    /**
+     * Start from scratch: no plugins on the phone, and the next message starts a new agent
+     * session. Undo right after a reset brings the plugins and the conversation back.
+     */
+    reset() {
+      if (busy) {
+        emit({ type: 'error', message: 'The agent is still working; reset when it is done.' });
+        return null;
+      }
+      const r = host.reset();
+      sessionId = null;
+      emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
+      return r;
+    },
+
     attach() {
       host.onChat = (_deviceId, text) => {
         chat.send(text).catch((e) => log('turn failed: ' + e));

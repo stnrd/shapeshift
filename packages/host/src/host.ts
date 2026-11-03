@@ -18,14 +18,14 @@
 import { PROTOCOL, type ChatEvent, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
-const TRAILERS = ['Shapeshift-Turn', 'Shapeshift-Session', 'Shapeshift-Message', 'Shapeshift-Rollback-To'] as const;
+const TRAILERS = ['Shapeshift-Turn', 'Shapeshift-Session', 'Shapeshift-Message', 'Shapeshift-Rollback-To', 'Shapeshift-Reset'] as const;
 
 /** shapeshift.json */
 export interface Project {
@@ -42,6 +42,8 @@ export interface Checkpoint {
   session?: string | undefined;
   message?: string | undefined;
   'rollback-to'?: string | undefined;
+  /** Set on a reset commit. */
+  reset?: string | undefined;
 }
 
 export type CompileResult =
@@ -266,7 +268,7 @@ export async function createHost({
           const [commit = '', subject = '', ...t] = line.split('\x1f');
           const cp: Checkpoint = { commit, subject };
           TRAILERS.forEach((k, i) => {
-            const key = k.replace('Shapeshift-', '').toLowerCase() as 'turn' | 'session' | 'message' | 'rollback-to';
+            const key = k.replace('Shapeshift-', '').toLowerCase() as 'turn' | 'session' | 'message' | 'rollback-to' | 'reset';
             cp[key] = t[i]?.trim() || undefined;
           });
           return cp;
@@ -292,6 +294,20 @@ export async function createHost({
       });
       pushState({ force: true }); // force: also retry versions the device marked as failed
       return { commit: sha, lock, conversation: { session: cp.session, message: cp.message, turn: cp.turn } };
+    },
+
+    /**
+     * Start from scratch: remove every plugin, empty the lock, commit and push (devices unload all
+     * plugins). Pairings, the cache and git history are kept, so the reset itself can be undone
+     * like any other checkpoint.
+     */
+    reset(): { commit: string } {
+      rmSync(join(dir, 'plugins'), { recursive: true, force: true });
+      mkdirSync(join(dir, 'plugins'), { recursive: true });
+      writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+      const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });
+      pushState({ force: true });
+      return { commit: sha };
     },
 
     /** Test hook: send a raw message to a device (used to simulate tampering). */

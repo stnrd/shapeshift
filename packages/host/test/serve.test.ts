@@ -9,11 +9,13 @@
 // Ported from the spike's test/serve.mjs.
 import { createDeviceClient, createRuntime } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
+import { existsSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import React from 'react';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { createChat } from '../src/chat.ts';
+import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
 import { precheckWorkspace } from '../src/precheck/index.ts';
 import { fakeBackend, makeWorkspace, memoryStore, quietConsoleError, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
@@ -34,6 +36,7 @@ const backend = fakeBackend([
 ]);
 
 let host: Host;
+let chat: Chat;
 let phone: ReturnType<typeof startPhone>;
 let url: string;
 let restore: () => void;
@@ -41,7 +44,8 @@ let restore: () => void;
 beforeAll(async () => {
   restore = quietConsoleError(/react-test-renderer is deprecated|The above error/);
   host = await createHost({ dir: ws.dir, heartbeatMs: 150, publicUrl: 'ws://localhost:9999' });
-  createChat({ host, backend, deviceWaitMs: 600, precheck: (d) => precheckWorkspace(d) }).attach();
+  chat = createChat({ host, backend, deviceWaitMs: 600, precheck: (d) => precheckWorkspace(d) });
+  chat.attach();
   phone = startPhone({ healthMs: 100, deadMs: 600, rn: { View: 'View', Text: 'Text' } });
   url = `ws://127.0.0.1:${host.port}`;
 }, 120_000);
@@ -90,6 +94,19 @@ describe('chat turns from the phone', () => {
     expect(await waitFor(() => /v2/.test(phone.text()))).toBe(true);
   });
 
+  it('reset removes every plugin from the workspace and the phone; undo brings them back', async () => {
+    await sleep(200);
+    const r = chat.reset();
+    expect(r).not.toBeNull();
+    expect(existsSync(join(ws.dir, 'plugins', 'home'))).toBe(false);
+    expect(JSON.parse(readFileSync(join(ws.dir, 'plugins.lock.json'), 'utf8'))).toEqual({});
+    expect(host.checkpoints()[0]!.reset).toBe('true');
+    expect(chat.sessionId).toBeNull();
+    expect(await waitFor(() => !/v2/.test(phone.text()))).toBe(true);
+    expect(await waitFor(() => phone.chat.some((m) => m.type === 'status' && m.phase === 'reset'))).toBe(true);
+    phone.client.undo();
+    expect(await waitFor(() => /v2/.test(phone.text()))).toBe(true);
+  });
 });
 
 describe('connection', () => {
