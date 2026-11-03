@@ -1,0 +1,109 @@
+// Welcome: shown until the phone is paired with a computer (and when the user pairs again).
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DEFAULT_URL, pair, showPairing, useStudio } from '../../state';
+import { color, radius, space, type } from '../../theme';
+import { Brand, Button } from '../components';
+
+const REJECT_TEXT: Record<string, string> = {
+  auth: 'Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `pair` on your computer.',
+  fingerprint: 'This Shapeshift app doesn’t match the project on your computer. Update one of them.',
+  protocol: 'This Shapeshift app and your computer speak different versions. Update one of them.',
+};
+
+export function Welcome() {
+  const s = useStudio();
+  const insets = useSafeAreaInsets();
+  const [manual, setManual] = useState(s.pairing);
+  const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
+  const [token, setToken] = useState('');
+  const reason = s.rejected?.reason;
+  const connecting = s.link === 'connecting' && !!token;
+
+  return (
+    <KeyboardAvoidingView style={styles.full} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20 }]} keyboardShouldPersistTaps="handled">
+        <Brand />
+        <Text style={type.display}>Describe an app. Watch it appear on this phone.</Text>
+
+        {!manual ? (
+          <Animated.View entering={FadeIn} style={styles.steps}>
+            {['Open Shapeshift on your computer', 'Scan the code it shows with your phone’s camera', 'Say what you want to make'].map((t, i) => (
+              <View key={t} style={styles.stepRow}>
+                <View style={styles.stepNum}>
+                  <Text style={[type.caption, styles.stepNumText]}>{i + 1}</Text>
+                </View>
+                <Text style={[type.body, styles.flex]}>{t}</Text>
+              </View>
+            ))}
+          </Animated.View>
+        ) : (
+          <Animated.View entering={FadeInDown.duration(200)} style={styles.form}>
+            <Text style={type.caption}>Computer address</Text>
+            <TextInput
+              style={[type.body, styles.field]}
+              value={url}
+              onChangeText={setUrl}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              placeholder={DEFAULT_URL}
+              placeholderTextColor={color.muted}
+              testID="pair-url"
+            />
+            <Text style={type.caption}>Code</Text>
+            <TextInput
+              style={[type.body, styles.field]}
+              value={token}
+              onChangeText={(t) => setToken(t.trim())}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="The code your computer shows"
+              placeholderTextColor={color.muted}
+              testID="pair-token"
+            />
+          </Animated.View>
+        )}
+
+        {reason ? <Text style={[type.small, styles.error]}>{REJECT_TEXT[reason] ?? 'Your computer didn’t accept this phone.'}</Text> : null}
+
+        <View style={styles.flex} />
+
+        {manual ? (
+          <>
+            <Button
+              label={connecting ? 'Connecting…' : 'Connect'}
+              variant="primary"
+              wide
+              disabled={!(url && token) || connecting}
+              onPress={() => pair(url.trim(), token)}
+              testID="pair-submit"
+            />
+            <Pressable onPress={() => (s.pairing ? showPairing(false) : setManual(false))} style={styles.link}>
+              <Text style={[type.small, styles.center]}>{s.pairing ? 'Cancel' : 'Back'}</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Button label="Enter the code by hand" variant="primary" wide onPress={() => setManual(true)} />
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  full: { flex: 1, backgroundColor: color.bg },
+  page: { flexGrow: 1, paddingHorizontal: space.xl, gap: space.lg },
+  flex: { flex: 1 },
+  center: { textAlign: 'center' },
+  steps: { gap: space.md },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center' },
+  stepNumText: { color: color.ink },
+  error: { color: color.danger },
+  form: { gap: 6 },
+  field: { backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: 14, paddingVertical: 11, marginBottom: 6 },
+  link: { paddingVertical: space.sm },
+});
