@@ -1,5 +1,6 @@
 // What the wrapper's UI can do: send a message, undo, go to a checkpoint, start fresh, and open
 // or close the sheet.
+import type { QuestionValue } from '@shapeshift/runtime';
 import { getClient } from './connection';
 import { dismissToast, getState, nextId, pushItem, update, type Tab } from './store';
 
@@ -13,6 +14,16 @@ export function sendMessage(text: string) {
     return false;
   }
   client.chat(text);
+  return true;
+}
+
+/** Answer the agent's open question; the host replies with an 'answered' chat event. */
+export function answerQuestion(questionId: string, answer: Record<string, QuestionValue>) {
+  const client = getClient();
+  if (!client || !connected()) return false;
+  client.answer(questionId, answer);
+  const items = getState().items.map((i) => (i.kind === 'question' && i.questionId === questionId && i.state === 'open' ? { ...i, state: 'sent' as const } : i));
+  update({ items });
   return true;
 }
 

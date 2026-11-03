@@ -9,6 +9,7 @@ export { Chip } from './Chip';
 export * from './icons';
 export { Pill } from './Pill';
 export { ProgressCard } from './ProgressCard';
+export { QuestionCard } from './QuestionCard';
 export { Sheet } from './Sheet';
 export { SheetHeader } from './SheetHeader';
 export { StartFreshDialog } from './StartFreshDialog';

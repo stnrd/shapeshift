@@ -11,6 +11,8 @@ import { Spark } from './icons';
 export function ChangeButton({ s }: { s: StudioState }) {
   const insets = useSafeAreaInsets();
   const offline = s.link !== 'connected';
+  const waiting = s.progress?.step === 'waiting';
+  const working = !!s.progress && !waiting;
   return (
     <Animated.View entering={ZoomIn.duration(220)} style={[styles.wrap, { bottom: insets.bottom + 14 }]} pointerEvents="box-none">
       <Pressable
@@ -19,8 +21,8 @@ export function ChangeButton({ s }: { s: StudioState }) {
         accessibilityRole="button"
         accessibilityLabel="Change your app"
         testID="change-button">
-        {s.progress ? <ActivityIndicator size="small" color={color.accent} /> : <Spark size={15} />}
-        <Text style={type.smallStrong}>{s.progress ? 'Working…' : 'Change'}</Text>
+        {working ? <ActivityIndicator size="small" color={color.accent} /> : <Spark size={15} />}
+        <Text style={type.smallStrong}>{waiting ? 'Question for you' : working ? 'Working…' : 'Change'}</Text>
         {offline ? <View style={styles.dot} /> : null}
       </Pressable>
     </Animated.View>

@@ -7,7 +7,7 @@ import * as cordis from 'cordis';
 import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { FINGERPRINT } from '../platform/fingerprint';
 import { dataBackend, deviceStore } from '../platform/storage';
-import { handleHostEvent, markConnected, type HostEvent } from './events';
+import { closeQuestions, handleHostEvent, markConnected, type HostEvent } from './events';
 import { getState, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
@@ -39,7 +39,7 @@ function onStatus(s: DeviceStatus) {
   if (connecting) markConnected();
   // The host isn't working on anything (e.g. it restarted mid-turn): the turn-end we're waiting
   // for will never come, so stop showing progress and unlock the input.
-  if (connecting && !s.hostBusy && state.progress) update({ progress: null });
+  if (connecting && !s.hostBusy && state.progress) update({ progress: null, items: closeQuestions() });
   update({
     link: s.state,
     rejected: s.rejected,

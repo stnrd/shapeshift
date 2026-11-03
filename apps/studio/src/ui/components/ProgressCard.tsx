@@ -9,7 +9,7 @@ import { Card } from './Card';
 import { Tick } from './Tick';
 
 const STEPS = ['Reading your request', 'Making the change', 'Checking it works', 'Putting it on your phone'];
-const STEP_INDEX = { reading: 0, changing: 1, checking: 2, fixing: 2, undoing: 0 } as const;
+const STEP_INDEX = { reading: 0, changing: 1, checking: 2, fixing: 2, undoing: 0, waiting: 1 } as const;
 
 /** Live progress while a change is being made: the steps, the current one with a timer. */
 export function ProgressCard({ progress }: { progress: Progress }) {

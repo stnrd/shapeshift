@@ -1,5 +1,6 @@
 // Turning what the host tells the Studio into wrapper state: chat items, progress, change cards,
 // checkpoints and the notification.
+import type { QuestionField } from '@shapeshift/runtime';
 import { getState, nextId, pushItem, showToast, update, ROOT_ID, type Item, type StudioState, type Step } from './store';
 import { summarize, type Summary } from './summary';
 
@@ -15,14 +16,18 @@ export type HostEvent =
       outcome?: string;
       error?: string;
       commit?: string;
+      /** False when the turn changed no plugins (it only answered or asked something). */
+      changed?: boolean;
       errors?: Record<string, string[]>;
       summary?: Summary;
       suggestions?: string[];
     }
   | { type: 'rolled-back'; to: string; commit?: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'question'; turn?: number; id: string; title: string; fields: QuestionField[] }
+  | { type: 'answered'; turn?: number; id: string; text?: string; cancelled?: boolean };
 
-const PHASE_STEP: Record<string, Step> = { working: 'changing', checking: 'checking', fixing: 'fixing', undoing: 'undoing' };
+const PHASE_STEP: Record<string, Step> = { working: 'changing', checking: 'checking', fixing: 'fixing', undoing: 'undoing', waiting: 'waiting' };
 
 // The host replays its recent chat when the phone connects. Those events rebuild the chat and
 // the checkpoints, but must not pop up a notification or close the sheet.
@@ -33,6 +38,18 @@ export const markConnected = () => {
 const isReplay = () => Date.now() - connectedAt < 1500;
 
 type Reply = Extract<Item, { kind: 'reply' }>;
+type QuestionItem = Extract<Item, { kind: 'question' }>;
+
+const lastReplyOf = (items: Item[], turn: number) => {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i]!.kind === 'reply' && (items[i] as Reply).turn === turn) return i;
+  return -1;
+};
+
+/** Questions the host is no longer waiting on (turn over, host restarted) can't be answered. */
+export function closeQuestions(items = getState().items, only?: string) {
+  if (!items.some((i) => i.kind === 'question' && i.state !== 'closed' && (!only || i.questionId === only))) return items;
+  return items.map((i) => (i.kind === 'question' && i.state !== 'closed' && (!only || i.questionId === only) ? { ...i, state: 'closed' as const } : i));
+}
 
 export function handleHostEvent(ev: HostEvent) {
   const state = getState();
@@ -53,9 +70,36 @@ export function handleHostEvent(ev: HostEvent) {
       break;
     }
 
+    case 'question': {
+      const item: QuestionItem = {
+        kind: 'question',
+        id: nextId('q'),
+        questionId: ev.id,
+        turn: ev.turn ?? null,
+        title: ev.title,
+        fields: ev.fields ?? [],
+        state: 'open',
+        at: Date.now(),
+      };
+      pushItem(item);
+      if (!isReplay() && !state.sheet.open) {
+        const ask = item.fields[0]?.description ?? item.fields[0]?.title;
+        showToast({ title: 'A question for you', ...(ask ? { detail: ask } : {}), undo: false });
+      }
+      break;
+    }
+
+    case 'answered': {
+      const items = closeQuestions(state.items, ev.id);
+      if (ev.text) items.push({ kind: 'user', id: nextId('u'), text: ev.text, at: Date.now() });
+      update({ items });
+      break;
+    }
+
     case 'text': {
-      const i = state.items.findIndex((it) => it.kind === 'reply' && it.turn === ev.turn);
-      if (i < 0) pushItem({ kind: 'reply', id: nextId('r'), turn: ev.turn, text: ev.delta, at: Date.now() });
+      // After a question and its answer the reply carries on in a new bubble, below them.
+      const i = lastReplyOf(state.items, ev.turn);
+      if (i < 0 || state.items.slice(i + 1).some((it) => it.kind === 'question' || it.kind === 'user')) pushItem({ kind: 'reply', id: nextId('r'), turn: ev.turn, text: ev.delta, at: Date.now() });
       else {
         const items = state.items.slice();
         const it = items[i] as Reply;
@@ -76,6 +120,7 @@ export function handleHostEvent(ev: HostEvent) {
       const title = ev.to === ROOT_ID ? 'an empty app' : target ? `“${target.title}”` : 'the previous version';
       update({
         progress: null,
+        items: closeQuestions(),
         currentId: ev.to === ROOT_ID ? ROOT_ID : (target?.id ?? state.currentId),
         redoId: state.currentId,
       });
@@ -85,16 +130,17 @@ export function handleHostEvent(ev: HostEvent) {
     }
 
     case 'error':
-      update({ progress: null });
+      // An error mid-turn (e.g. a stale answer) doesn't end the turn: keep waiting on its question.
+      if (state.progress?.step !== 'waiting') update({ progress: null });
       pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: ev.message, at: Date.now() });
       break;
   }
 }
 
 function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end' }>) {
-  const replyIdx = state.items.findIndex((it) => it.kind === 'reply' && it.turn === ev.turn);
+  const replyIdx = lastReplyOf(state.items, ev.turn);
   const reply = replyIdx >= 0 ? (state.items[replyIdx] as Reply).text : '';
-  const items = replyIdx >= 0 ? state.items.filter((_, i) => i !== replyIdx) : state.items.slice();
+  const items = closeQuestions(replyIdx >= 0 ? state.items.filter((_, i) => i !== replyIdx) : state.items.slice());
   const failed = Object.keys(ev.errors ?? {});
   const userText = [...items].reverse().find((i) => i.kind === 'user')?.text;
   const retry = userText ? { retry: userText } : {};
@@ -114,7 +160,7 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
       at,
     });
     update(patch);
-  } else if (ev.commit) {
+  } else if (ev.commit && ev.changed !== false) {
     const summary = ev.summary ?? summarize(reply);
     // Checkpoints ahead of the current one were skipped over by this new change.
     const cur = state.checkpoints.findIndex((c) => c.id === state.currentId);

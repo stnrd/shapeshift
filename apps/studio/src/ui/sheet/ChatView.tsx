@@ -1,18 +1,21 @@
 // The Chat tab: what you asked, what changed (change cards), live progress while a change is
-// being made, plain-language notices when something didn't work, suggestions and the input.
+// being made, the agent's questions, plain-language notices when something didn't work,
+// suggestions and the input.
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { sendMessage, type Item, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
-import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, Spark } from '../components';
+import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
 
 const STARTER_SUGGESTIONS = ['Change the colours', 'Add a new screen', 'Make the text bigger'];
 
 export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) {
   const [draft, setDraft] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
-  const busy = !!s.progress;
+  // While the agent waits on its question the input is open: what you type is the answer.
+  const waiting = s.progress?.step === 'waiting';
+  const busy = !!s.progress && !waiting;
   const connected = s.link === 'connected';
   const canSend = connected && !busy && draft.trim().length > 0;
 
@@ -30,7 +33,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   const suggestions = s.items.length === 0 ? STARTER_SUGGESTIONS : s.suggestions;
   // Progress goes right under the message being worked on, above the agent's streamed reply.
   const progressAfter = s.progress && s.progress.step !== 'undoing' ? s.items.map((i) => i.kind).lastIndexOf('user') : -1;
-  const progressCard = s.progress ? <ProgressCard progress={s.progress} /> : null;
+  const progressCard = s.progress && !waiting ? <ProgressCard progress={s.progress} /> : null;
 
   return (
     <View style={styles.root}>
@@ -63,7 +66,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
       </ScrollView>
 
       <View style={styles.foot}>
-        {suggestions.length && !busy ? (
+        {suggestions.length && !s.progress ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
             {suggestions.map((t) => (
               <Chip key={t} label={t} icon={<Spark size={11} />} onPress={() => send(t)} />
@@ -75,7 +78,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             style={[type.body, styles.field]}
             value={draft}
             onChangeText={setDraft}
-            placeholder={busy ? 'Working on your change…' : 'Ask for a change…'}
+            placeholder={busy ? 'Working on your change…' : waiting ? 'Type your answer…' : 'Ask for a change…'}
             placeholderTextColor={color.muted}
             multiline
             editable={!busy}
@@ -111,6 +114,8 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
       );
     case 'change':
       return <ChangeCard item={item} s={s} />;
+    case 'question':
+      return <QuestionCard item={item} />;
     case 'notice':
       if (item.tone === 'info')
         return (

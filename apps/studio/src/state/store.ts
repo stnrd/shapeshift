@@ -1,9 +1,10 @@
 // The Studio's state: what the wrapper shows (chat, progress, checkpoints, the notification, the
 // sheet) and the link status. One small store; React reads it with useStudio().
 import { useSyncExternalStore } from 'react';
-import type { DeviceStatus } from '@shapeshift/runtime';
+import type { DeviceStatus, QuestionField } from '@shapeshift/runtime';
 
-export type Step = 'reading' | 'changing' | 'checking' | 'fixing' | 'undoing';
+/** 'waiting': the agent asked a question and waits for the answer (the input is open). */
+export type Step = 'reading' | 'changing' | 'checking' | 'fixing' | 'undoing' | 'waiting';
 export interface Progress {
   turn: number | null;
   step: Step;
@@ -25,7 +26,18 @@ export type Item =
   | { kind: 'user'; id: string; text: string; at: number }
   | { kind: 'reply'; id: string; turn: number; text: string; at: number }
   | { kind: 'change'; id: string; checkpointId: string; title: string; details: string[]; at: number }
-  | { kind: 'notice'; id: string; tone: 'kept' | 'error' | 'info'; text: string; retry?: string; at: number };
+  | { kind: 'notice'; id: string; tone: 'kept' | 'error' | 'info'; text: string; retry?: string; at: number }
+  /** The agent's question. 'sent': answered here, waiting for the host; 'closed': answered or gone. */
+  | {
+      kind: 'question';
+      id: string;
+      questionId: string;
+      turn: number | null;
+      title: string;
+      fields: QuestionField[];
+      state: 'open' | 'sent' | 'closed';
+      at: number;
+    };
 
 export interface Toast {
   id: number;
