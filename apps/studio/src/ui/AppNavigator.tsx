@@ -7,13 +7,13 @@
 //   its routes. A hot swap keeps the screen registered, so the stack and its params stay put.
 // - navigate(name): back to `name` if it is already on the stack, otherwise push it.
 // - The header is plain native chrome (no Pebble styling): it belongs to the user's app.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Navigation, Params, ScreenOptions } from '@shapeshift/runtime';
-import { runtime, useStudio } from '../state';
+import { runtime, setAppEmpty, useStudio } from '../state';
 import { color } from '../theme';
 import { Onboarding } from './screens/Onboarding';
 
@@ -53,6 +53,9 @@ export function AppNavigator() {
   const { appEmpty } = useStudio();
   const screens = useScreens();
   const home = screens.find((s) => s.name === 'home');
+  // The app is empty (onboarding shows, no Change button) until a plugin registers the home screen.
+  const hasHome = !!home;
+  useEffect(() => setAppEmpty(!hasHome), [hasHome]);
   const routes = [{ name: 'home', options: home?.options }, ...screens.filter((s) => s.name !== 'home')];
   return (
     <NavigationContainer>

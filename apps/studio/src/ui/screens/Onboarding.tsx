@@ -1,11 +1,11 @@
 // Onboarding: "What do you want to make?". Rendered as the fallback of the home screen slot, so
 // it shows only while the app is still empty (new users, or after starting fresh). A returning
 // user opens straight into their own app.
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { openSheet, sendMessage, setAppEmpty, useStudio } from '../../state';
+import { openSheet, sendMessage, useStudio } from '../../state';
 import { color, space, type } from '../../theme';
 import { Brand, ChevronRight } from '../components';
 
@@ -19,11 +19,6 @@ const STARTERS: { label: string; prompt?: string }[] = [
 export function Onboarding() {
   const s = useStudio();
   const insets = useSafeAreaInsets();
-  useEffect(() => {
-    setAppEmpty(true);
-    return () => setAppEmpty(false);
-  }, []);
-
   const start = (prompt?: string) => {
     if (prompt) sendMessage(prompt);
     openSheet('chat');
