@@ -70,6 +70,8 @@ pnpm serve            # = shapeshift (serve is the default command); --help for 
 ```
 
 It needs [OpenCode](https://opencode.ai) and creates a workspace in `~/.shapeshift/default`.
+To pair, scan the QR code it prints with the phone's camera (`--no-qr` turns it off). A real phone
+needs an address it can reach: `pnpm serve --host 0.0.0.0 --url ws://<LAN or Tailscale IP>:8787`.
 A numbered menu lists what you can do: `1` reset the workspace (asks to confirm; undo on the phone brings it back), `2` pair a device, `0` quit.
 
 ## Wrapper design

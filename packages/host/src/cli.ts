@@ -14,6 +14,7 @@ import { createOpenCodeBackend } from './agent/opencode.ts';
 import { createChat } from './chat.ts';
 import { createHost, type Host, type Project } from './host.ts';
 import { createMenu } from './menu.ts';
+import { terminalQr } from './qr.ts';
 
 /** What the Studio app reports in `hello`; must match apps/studio/src/platform/fingerprint.ts. */
 export const STUDIO_FINGERPRINT = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: '' };
@@ -33,6 +34,7 @@ const HELP = `Usage: shapeshift [serve] [options]
                       otherwise opencode/glm-5.3-flash-free
   --opencode <path>   opencode binary (default: $OPENCODE_BIN, ~/.opencode/bin/opencode, PATH)
   --no-precheck       push without the type check + test render
+  --no-qr             don't print the pairing QR code (also off when output isn't a terminal)
   --max-fixes <n>     automatic fix rounds per turn                default 2
   --verbose           log streamed agent text
 `;
@@ -56,6 +58,7 @@ export async function main(argv: string[]) {
       model: { type: 'string' },
       opencode: { type: 'string' },
       'no-precheck': { type: 'boolean', default: false },
+      'no-qr': { type: 'boolean', default: false },
       'max-fixes': { type: 'string', default: '2' },
       verbose: { type: 'boolean', default: false },
     },
@@ -170,9 +173,18 @@ export async function main(argv: string[]) {
     }
   });
 
-  function printPairing() {
+  const showQr = !opt['no-qr'] && process.stdout.isTTY;
+  async function printPairing() {
     const p = host.pairing();
     const link = `shapeshift://pair?url=${encodeURIComponent(p.url)}&token=${p.token}`;
+    if (showQr) {
+      try {
+        const qr = await terminalQr(link);
+        console.log('\n' + qr.replace(/^/gm, '  '));
+      } catch (e) {
+        log('could not draw the QR code: ' + (e as Error).message);
+      }
+    }
     console.log(`
   Pairing (one-time code)
     url:    ${p.url}
@@ -182,14 +194,19 @@ export async function main(argv: string[]) {
 `);
   }
 
-  console.log(`
+  const banner = `
   shapeshift serve
     workspace:  ${dir}
-    listening:  ws://${opt.host}:${port}  (phone uses ${publicUrl})
     agent:      opencode ${providerID}/${model.id}
-    pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}
-    paired devices: ${Object.keys(host.devices).length}`);
-  printPairing();
+    pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
+
+  /** Clear the terminal and show the banner, a fresh pairing code and the menu. */
+  async function showScreen() {
+    if (process.stdout.isTTY) console.clear();
+    console.log(banner);
+    await printPairing();
+    console.log(menu.render());
+  }
 
   // ---------- stdin commands + shutdown ----------
   let closing = false;
@@ -218,10 +235,10 @@ export async function main(argv: string[]) {
         }
       },
     },
-    { key: '2', name: 'pair', label: 'pair a device (new one-time code)', run: printPairing },
+    { key: '2', name: 'pair', label: 'pair a device (new one-time code)', run: () => void showScreen() },
     { key: '0', name: 'quit', label: 'quit', run: () => void shutdown() },
   ]);
-  console.log(menu.render());
+  await showScreen();
 
   if (process.stdin.isTTY || !process.stdin.readableEnded) {
     const rl = createInterface({ input: process.stdin });
