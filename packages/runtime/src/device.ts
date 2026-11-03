@@ -13,6 +13,7 @@ import {
   type Reject,
   type State,
   type ApplyResult,
+  type QuestionValue,
 } from '@shapeshift/protocol';
 import type { Loader } from './runtime';
 
@@ -373,6 +374,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
     },
     undo() {
       send({ t: 'undo' });
+    },
+    /** Answer the agent's open question (chat event 'question'): field key -> value. */
+    answer(id: string, answer: Record<string, QuestionValue>) {
+      send({ t: 'answer', id, answer });
     },
     get paired() {
       return !!secret;

@@ -8,9 +8,11 @@
 //   device crash        -> the render error is sent back to the agent automatically as well
 //   rollback            -> host.rollback + fork the agent session at the checkpoint's message
 //   undo (from phone)   -> rollback to the checkpoint before the latest turn (all its fix rounds)
+//   agent question      -> the turn pauses; the phone shows the question and sends an answer (or the
+//                          user types a message instead, which answers it or is passed on to the agent)
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
-import type { ChatEventBody } from '@shapeshift/protocol';
+import type { ChatEventBody, Question, QuestionValue } from '@shapeshift/protocol';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,6 +30,8 @@ export type ChatEmit = ChatEventBody;
 export interface TurnResult {
   turn: number;
   outcome: TurnEnd['outcome'];
+  /** Whether the plugins changed (a turn that only asked or answered something changes nothing). */
+  changed: boolean;
   error: string | undefined;
   commit: string;
   lock: Record<string, string>;
@@ -56,6 +60,21 @@ const DEVICE_KINDS: Record<string, string> = { 'render-error': 'render', 'load-f
 
 export type Chat = ReturnType<typeof createChat>;
 
+/** An answer as the chat shows it: option labels instead of values, Yes/No for booleans. */
+export function answerText(q: Question, answer: Record<string, QuestionValue>) {
+  const show = (key: string) => {
+    const f = q.fields.find((x) => x.key === key);
+    const label = (v: string) => f?.options?.find((o) => o.value === v)?.label ?? v;
+    const v = answer[key];
+    if (Array.isArray(v)) return v.map(label).join(', ');
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    return v === undefined ? '' : label(String(v));
+  };
+  const keys = Object.keys(answer);
+  if (keys.length === 1) return show(keys[0]!);
+  return keys.map((k) => `${q.fields.find((x) => x.key === k)?.title ?? k}: ${show(k)}`).join('\n');
+}
+
 export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, log = () => {} }: ChatOptions) {
   const directory = host.dir;
   // Workspace instructions every coding agent reads (OpenCode, Claude Code and Codex all read AGENTS.md).
@@ -75,6 +94,15 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       given,
     );
   }
+  const readLock = (): Record<string, string> => {
+    try {
+      return JSON.parse(readFileSync(join(directory, 'plugins.lock.json'), 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  const sameLock = (a: Record<string, string>, b: Record<string, string>) =>
+    Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
   const pluginSource = (name: string | undefined) => {
     try {
       return readFileSync(join(directory, 'plugins', String(name), 'index.tsx'), 'utf8');
@@ -86,6 +114,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   let sessionId: string | null = null;
   let turn = 0;
   let busy = false;
+  let open: (Question & { turn: number }) | null = null; // the agent's question the turn is waiting on
   const listeners = new Set<(ev: ChatEmit) => void>();
   const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
 
@@ -106,8 +135,19 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       } else if (ev.type === 'tool' && ev.status === 'called') {
         const path = ev.input?.path ?? ev.input?.filePath;
         emit({ type: 'tool', turn, ...(ev.name !== undefined && { name: ev.name }), ...(typeof path === 'string' && { path }) });
+      } else if (ev.type === 'question') {
+        if (!backend.answer) {
+          // A backend that can ask but not take answers would hang the turn.
+          await backend.dismiss?.(sessionId, ev.question.id, 'Questions are not supported; decide yourself.');
+          continue;
+        }
+        open = { ...ev.question, turn };
+        log(`question ${ev.question.id}: ${ev.question.title}`);
+        emit({ type: 'question', turn, id: ev.question.id, title: ev.question.title, fields: ev.question.fields });
+        emit({ type: 'status', turn, phase: 'waiting', text: 'Waiting for your answer…' });
       } else if (ev.type === 'turn-end') end = ev;
     }
+    open = null;
     return { ...(end ?? { type: 'turn-end', outcome: 'failed', error: 'the agent ended without a turn-end event' }), reply };
   }
 
@@ -162,6 +202,15 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     },
 
     async send(text: string): Promise<TurnResult | null> {
+      if (open) {
+        // Typed instead of tapping an option: that's the answer to a one-field question; otherwise
+        // the question is dropped and the agent gets the message.
+        const q = open;
+        const only = q.fields.length === 1 && q.fields[0]!.type === 'string' ? q.fields[0]! : null;
+        if (only) await chat.answer(q.id, { [only.key]: text });
+        else await chat.answer(q.id, null, text);
+        return null;
+      }
       if (busy) {
         emit({ type: 'error', message: 'The agent is still working on the previous message.' });
         return null;
@@ -172,6 +221,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       try {
         emit({ type: 'user', turn, text });
         emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
+        const lockBefore = readLock();
         let end = await runAgent(text);
         const checkAndCommit = async (prompt: string) => {
           if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
@@ -221,6 +271,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         const result: TurnResult = {
           turn,
           outcome: end.outcome,
+          changed: !sameLock(lockBefore, cp.lock),
           error: end.error,
           commit: cp.commit,
           lock: cp.lock,
@@ -237,6 +288,31 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       } finally {
         busy = host.busy = false;
       }
+    },
+
+    /**
+     * The user's answer to the open question; the waiting turn carries on. `answer` null drops the
+     * question, and `said` (what the user typed instead) is passed on to the agent.
+     */
+    async answer(id: string, answer: Record<string, QuestionValue> | null, said?: string) {
+      const q = open;
+      if (!q || q.id !== id || !sessionId) {
+        emit({ type: 'answered', id, cancelled: true });
+        emit({ type: 'error', message: 'That question is no longer open.' });
+        return;
+      }
+      open = null;
+      try {
+        if (answer) await backend.answer!(sessionId, id, answer);
+        else await backend.dismiss?.(sessionId, id, said ? `The user didn't answer the form and wrote instead: ${said}` : undefined);
+      } catch (e) {
+        log('answering failed: ' + e);
+        emit({ type: 'answered', turn: q.turn, id, cancelled: true });
+        emit({ type: 'error', turn: q.turn, message: 'Couldn’t pass your answer on: ' + ((e as Error).message ?? e) });
+        return;
+      }
+      emit({ type: 'answered', turn: q.turn, id, text: answer ? answerText(q, answer) : (said ?? ''), ...(!answer && { cancelled: true }) });
+      emit({ type: 'status', turn: q.turn, phase: 'working', text: 'Working…' });
     },
 
     /**
@@ -305,6 +381,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     attach() {
       host.onChat = (_deviceId, text) => {
         chat.send(text).catch((e) => log('turn failed: ' + e));
+      };
+      host.onAnswer = (_deviceId, id, answer) => {
+        chat.answer(id, answer).catch((e) => log('answer failed: ' + e));
       };
       host.onUndo = () => {
         chat.undo().catch((e) => log('undo failed: ' + e));

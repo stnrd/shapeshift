@@ -15,7 +15,7 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
 // `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
-import { PROTOCOL, type ChatEvent, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type State } from '@shapeshift/protocol';
+import { PROTOCOL, type ChatEvent, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -201,6 +201,8 @@ export async function createHost({
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
+    /** Set by the chat bridge: the user answered the agent's question. */
+    onAnswer: null as ((deviceId: string, id: string, answer: Record<string, QuestionValue>) => void) | null,
     connected: () => [...sessions.keys()],
     get port() {
       return address().port;
@@ -400,6 +402,8 @@ export async function createHost({
         }
       } else if (msg.t === 'chat') {
         host.onChat?.(deviceId, String(msg.text ?? ''));
+      } else if (msg.t === 'answer' && typeof msg.id === 'string' && msg.answer && typeof msg.answer === 'object') {
+        host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {
         host.onUndo?.(deviceId);
       } else if (msg.t === 'applied' || msg.t === 'event') {

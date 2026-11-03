@@ -41,4 +41,4 @@ export {
   type LinkState,
   type Socket,
 } from './device';
-export { PROTOCOL, type ChatEvent, type LoaderEvent } from '@shapeshift/protocol';
+export { PROTOCOL, type ChatEvent, type LoaderEvent, type Question, type QuestionField, type QuestionOption, type QuestionValue } from '@shapeshift/protocol';

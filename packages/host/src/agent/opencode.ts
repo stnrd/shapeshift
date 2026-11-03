@@ -79,7 +79,7 @@ export async function createOpenCodeBackend({
         } catch {
           continue;
         }
-        turns.get(ev.data?.sessionID)?.(ev);
+        turns.get(ev.data?.sessionID ?? ev.data?.form?.sessionID)?.(ev);
       }
     }
   })().catch((e) => {
@@ -143,6 +143,12 @@ export async function createOpenCodeBackend({
           if (!queue.length) await new Promise<void>((r) => (wake = r));
           while (queue.length) {
             const ev = queue.shift()!;
+            if (ev.type === 'form.created' && ev.data?.form?.id) {
+              // The question tool (or any other form): the turn waits until answer() or dismiss().
+              const f = ev.data.form;
+              yield { type: 'question', question: { id: f.id, title: f.title ?? '', fields: (f.fields ?? []).filter((x: { hidden?: boolean }) => !x.hidden) } };
+              continue;
+            }
             if (ev.type.startsWith('session.execution.') && ev.type !== 'session.execution.started') {
               ended = true;
               const msgs = await backend.messages(sessionId);
@@ -166,6 +172,15 @@ export async function createOpenCodeBackend({
 
     async interrupt(sessionId) {
       await api('POST', `/api/session/${sessionId}/interrupt`);
+    },
+
+    async answer(sessionId, questionId, answer) {
+      await api('POST', `/api/session/${sessionId}/form/${questionId}/reply`, { answer });
+    },
+
+    async dismiss(sessionId, questionId, message) {
+      const q = message ? `?message=${encodeURIComponent(message)}` : '';
+      await api('DELETE', `/api/session/${sessionId}/form/${questionId}${q}`);
     },
 
     async fork(sessionId, { before } = {}) {

@@ -13,6 +13,7 @@
 //   device -> host    chat      { text }           a message typed in the chat sheet
 //   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
+//   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   host   -> device  ping      heartbeat; device answers pong. hello.chatSeq = last chat seq seen (catch-up)
 //
 // The host sends desired state, not commands: rollback, reconnect and first boot all use the
@@ -80,7 +81,45 @@ export type ChatEventType =
   | "status"
   | "turn-end"
   | "rolled-back"
-  | "error";
+  | "error"
+  | "question"
+  | "answered";
+
+// ---------------- questions ----------------
+// The agent can stop mid-turn and ask the user something (OpenCode's question tool, a "form"). The
+// turn waits until the phone sends an `answer`. Field shapes follow OpenCode's form fields.
+
+/** One answer value: text, a number, yes/no, or several picked options. */
+export type QuestionValue = string | number | boolean | string[];
+
+export interface QuestionOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export interface QuestionField {
+  key: string;
+  /** "string" (free text, or one of `options`), "multiselect", "boolean", "number", "integer", ... */
+  type: string;
+  title?: string;
+  description?: string;
+  options?: QuestionOption[];
+  /** The user may type their own answer instead of picking an option. */
+  custom?: boolean;
+  required?: boolean;
+  placeholder?: string;
+  minItems?: number;
+  maxItems?: number;
+  default?: QuestionValue;
+}
+
+/** Chat event 'question': { id, turn, title, fields }. Answered (or dropped) by a chat event 'answered': { id, text?, cancelled? }. */
+export interface Question {
+  id: string;
+  title: string;
+  fields: QuestionField[];
+}
 
 /** One step of the agent's turn, streamed to the chat sheet. */
 export interface ChatEvent extends ChatEventBody {
@@ -104,6 +143,13 @@ export interface ChatEventBody {
   errors?: Record<string, string[]>;
   held?: string[];
   fixes?: number;
+  /** turn-end: whether the plugins changed. A turn that only answered or asked something changes nothing. */
+  changed?: boolean;
+  /** question / answered */
+  id?: string;
+  title?: string;
+  fields?: QuestionField[];
+  cancelled?: boolean;
   [k: string]: unknown;
 }
 
@@ -168,6 +214,14 @@ export interface Undo {
   t: "undo";
 }
 
+export interface Answer {
+  t: "answer";
+  /** The question's id (chat event 'question'). */
+  id: string;
+  /** Field key -> value. */
+  answer: Record<string, QuestionValue>;
+}
+
 export interface Pong {
   t: "pong";
   at: number;
@@ -180,4 +234,5 @@ export type DeviceMessage =
   | DeviceEvent
   | ChatMessage
   | Undo
+  | Answer
   | Pong;
