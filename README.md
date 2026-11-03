@@ -13,6 +13,7 @@ shapeshift/
     runtime/    phone side, no Node APIs: Cordis root, loader, slots, useData, device link
   apps/
     studio/     the React Native app: the Pebble wrapper, chat, checkpoints, pairing
+  docs/         prototype-to-PoC plan, security standard, user experience, todo, design/ (wrapper designs)
 ```
 
 The packages have no build step: each one's `exports` points at its TypeScript source, which
@@ -76,7 +77,7 @@ A numbered menu lists what you can do: `1` reset the workspace (asks to confirm;
 
 ## Wrapper design
 
-Pebble, see `../shapeshift-experiment/docs/design/shell-pebble.html`, with smaller buttons.
+Pebble, see `docs/design/shell-pebble.html`, with smaller buttons.
 
 ## What the host needs to add for the wrapper
 
