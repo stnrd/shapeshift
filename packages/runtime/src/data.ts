@@ -247,5 +247,16 @@ export function createData({
       notify(key);
     },
     canRestore: (key: string, version: number) => !!read(`snap:${key}:${version}`),
+    /**
+     * Delete all app data, in memory and in the backend (the phone is reset). Waits for writes in
+     * flight first so none of them lands after the delete. Call with no plugin mounted.
+     */
+    async clear() {
+      await Promise.all(pendingWrites.splice(0));
+      const keys = [...loaded().keys()];
+      loaded().clear();
+      handles.clear();
+      await Promise.all(keys.map((k) => backend.remove(k)));
+    },
   };
 }

@@ -447,5 +447,18 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
     },
   };
 
-  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, data };
+  /**
+   * Back to an empty phone without restarting the app: unload every plugin, forget the last good
+   * versions, the shell state plugins kept and all app data (also in the storage backend).
+   */
+  async function reset() {
+    for (const name of [...loader.current.keys()]) await loader.unload(name);
+    loader.lastGood.clear();
+    loader.events.length = 0;
+    delete loader.pendingRollback;
+    ui().stores.clear();
+    await data.clear();
+  }
+
+  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, data, reset };
 }
