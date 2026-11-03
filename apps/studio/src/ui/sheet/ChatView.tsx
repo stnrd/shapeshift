@@ -28,6 +28,9 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   };
 
   const suggestions = s.items.length === 0 ? STARTER_SUGGESTIONS : s.suggestions;
+  // Progress goes right under the message being worked on, above the agent's streamed reply.
+  const progressAfter = s.progress && s.progress.step !== 'undoing' ? s.items.map((i) => i.kind).lastIndexOf('user') : -1;
+  const progressCard = s.progress ? <ProgressCard progress={s.progress} /> : null;
 
   return (
     <View style={styles.root}>
@@ -50,10 +53,13 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
         ) : (
           <Text style={[type.label, styles.day]}>Today</Text>
         )}
-        {s.items.map((item) => (
-          <ChatItem key={item.id} item={item} s={s} onRetry={(t) => send(`That didn’t work. Try a simpler version of: ${t}`)} />
+        {s.items.map((item, i) => (
+          <React.Fragment key={item.id}>
+            <ChatItem item={item} s={s} onRetry={(t) => send(`That didn’t work. Try a simpler version of: ${t}`)} />
+            {i === progressAfter ? progressCard : null}
+          </React.Fragment>
         ))}
-        {s.progress ? <ProgressCard progress={s.progress} /> : null}
+        {progressAfter < 0 ? progressCard : null}
       </ScrollView>
 
       <View style={styles.foot}>
