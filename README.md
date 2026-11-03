@@ -66,7 +66,7 @@ pnpm ios              # or build ShapeshiftStudio.xcworkspace in Xcode
 ## Running the host
 
 ```sh
-pnpm serve            # = shapeshift serve; --help for the options
+pnpm serve            # = shapeshift (serve is the default command); --help for the options
 ```
 
 It needs [OpenCode](https://opencode.ai) and creates a workspace in `~/.shapeshift/default`.

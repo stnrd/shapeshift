@@ -18,7 +18,9 @@ import { createMenu } from './menu.ts';
 /** What the Studio app reports in `hello`; must match apps/studio/src/platform/fingerprint.ts. */
 export const STUDIO_FINGERPRINT = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: '' };
 
-const HELP = `Usage: shapeshift serve [options]
+const HELP = `Usage: shapeshift [serve] [options]
+
+  Runs the host (serve is the default command).
 
   --workspace <dir>   project workspace (git repo of plugins)   default ~/.shapeshift/default
   --port <n>          device link port                            default 8787
@@ -36,12 +38,16 @@ const HELP = `Usage: shapeshift serve [options]
 `;
 
 export async function main(argv: string[]) {
-  if (argv[0] !== 'serve' || argv.includes('-h') || argv.includes('--help')) {
+  // `serve` is the default: `shapeshift`, `shapeshift --port 9000` and `shapeshift serve ...` all serve.
+  const args = argv[0] === 'serve' ? argv.slice(1) : argv;
+  const unknown = args[0] !== undefined && !args[0].startsWith('-');
+  if (unknown || args.includes('-h') || args.includes('--help')) {
+    if (unknown) console.error(`shapeshift: unknown command "${args[0]}"\n`);
     console.log(HELP);
-    process.exit(argv[0] === 'serve' || !argv.length ? 0 : 1);
+    process.exit(unknown ? 1 : 0);
   }
   const { values: opt } = parseArgs({
-    args: argv.slice(1),
+    args,
     options: {
       workspace: { type: 'string', default: join(homedir(), '.shapeshift', 'default') },
       port: { type: 'string', default: '8787' },
