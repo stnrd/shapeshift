@@ -1,0 +1,112 @@
+// The Studio's state: what the wrapper shows (chat, progress, checkpoints, the notification, the
+// sheet) and the link status. One small store; React reads it with useStudio().
+import { useSyncExternalStore } from 'react';
+import type { DeviceStatus } from '@shapeshift/proto/device';
+
+export type Step = 'reading' | 'changing' | 'checking' | 'fixing' | 'undoing';
+export interface Progress {
+  turn: number | null;
+  step: Step;
+  startedAt: number;
+}
+
+export interface Checkpoint {
+  id: string;
+  title: string;
+  summary: string;
+  at: number;
+  /** Made after going back to an earlier checkpoint, so this one was skipped over. */
+  skipped?: boolean;
+}
+/** The empty app, before the first checkpoint. */
+export const ROOT_ID = 'root';
+
+export type Item =
+  | { kind: 'user'; id: string; text: string; at: number }
+  | { kind: 'reply'; id: string; turn: number; text: string; at: number }
+  | { kind: 'change'; id: string; checkpointId: string; title: string; details: string[]; at: number }
+  | { kind: 'notice'; id: string; tone: 'kept' | 'error' | 'info'; text: string; retry?: string; at: number };
+
+export interface Toast {
+  id: number;
+  title: string;
+  detail?: string;
+  undo: boolean;
+}
+
+export type Tab = 'chat' | 'checkpoints';
+
+export interface StudioState {
+  ready: boolean;
+  paired: boolean;
+  url: string | null;
+  link: DeviceStatus['state'];
+  everConnected: boolean;
+  rejected: DeviceStatus['rejected'];
+  progress: Progress | null;
+  items: Item[];
+  checkpoints: Checkpoint[]; // oldest first; the empty app (ROOT_ID) is implied before them
+  currentId: string | null; // which checkpoint the app is on now
+  redoId: string | null; // an undo right after an undo goes back here
+  suggestions: string[];
+  toast: Toast | null;
+  sheet: { open: boolean; tab: Tab };
+  appEmpty: boolean; // no plugin shows a home screen: onboarding is visible
+  pairing: boolean; // the user asked to pair again from the chat
+}
+
+let state: StudioState = {
+  ready: false,
+  paired: false,
+  url: null,
+  link: 'idle',
+  everConnected: false,
+  rejected: null,
+  progress: null,
+  items: [],
+  checkpoints: [],
+  currentId: null,
+  redoId: null,
+  suggestions: [],
+  toast: null,
+  sheet: { open: false, tab: 'chat' },
+  appEmpty: true,
+  pairing: false,
+};
+
+const listeners = new Set<() => void>();
+
+export const getState = () => state;
+
+export function update(patch: Partial<StudioState>) {
+  state = { ...state, ...patch };
+  for (const l of [...listeners]) l();
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+export function useStudio(): StudioState {
+  return useSyncExternalStore(subscribe, getState);
+}
+
+// ---------- helpers shared by events and actions ----------
+let localId = 0;
+export const nextId = (prefix: string) => `${prefix}${++localId}`;
+
+export const pushItem = (item: Item) => update({ items: [...state.items, item].slice(-200) });
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+export function showToast(t: Omit<Toast, 'id'>) {
+  if (toastTimer) clearTimeout(toastTimer);
+  update({ toast: { ...t, id: Date.now() } });
+  toastTimer = setTimeout(() => update({ toast: null }), 6000);
+}
+export function dismissToast() {
+  if (toastTimer) clearTimeout(toastTimer);
+  update({ toast: null });
+}

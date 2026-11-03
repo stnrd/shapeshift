@@ -1,0 +1,8 @@
+// The Studio's state and actions, as the UI uses them. None of this is agent-editable: if every
+// plugin is broken, the chat, undo, checkpoints and pairing still work.
+export * from './actions';
+export { DEFAULT_URL, pair, runtime, startStudio, wake } from './connection';
+export type { HostEvent } from './events';
+export { dismissToast, useStudio, ROOT_ID } from './store';
+export type { Checkpoint, Item, Progress, Step, StudioState, Tab, Toast } from './store';
+export type { Summary } from './summary';

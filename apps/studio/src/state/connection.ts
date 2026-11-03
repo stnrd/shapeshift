@@ -1,0 +1,85 @@
+// The phone side of Shapeshift: the plugin runtime (Cordis root, loader, slots) and the device
+// link to the host. Created once at app start. Moves into packages/runtime later.
+import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
+import * as ReactNative from 'react-native';
+import * as cordis from 'cordis';
+import { createRuntime, type Runtime } from '@shapeshift/proto/runtime';
+import { createDeviceClient, type DeviceClient, type DeviceStatus } from '@shapeshift/proto/device';
+import { FINGERPRINT } from '../platform/fingerprint';
+import { dataBackend, deviceStore } from '../platform/storage';
+import { handleHostEvent, markConnected, type HostEvent } from './events';
+import { getState, update } from './store';
+
+export const DEFAULT_URL = 'ws://localhost:8787';
+
+// The shared modules plugins get through require(): one React, one React Native, one Cordis.
+export const runtime: Runtime = createRuntime({
+  React,
+  cordis,
+  modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': ReactNative },
+  storage: dataBackend,
+});
+
+let client: DeviceClient | null = null;
+export const getClient = () => client;
+
+function onStatus(s: DeviceStatus) {
+  const state = getState();
+  if (s.state === 'connected' && state.link !== 'connected') markConnected();
+  update({
+    link: s.state,
+    rejected: s.rejected,
+    everConnected: state.everConnected || s.state === 'connected',
+    paired: !!client?.paired && s.state !== 'rejected',
+  });
+}
+
+function newDeviceId() {
+  const rnd = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
+  return `ios-${rnd()}${rnd()}`;
+}
+
+let starting: Promise<void> | null = null;
+export function startStudio() {
+  return (starting ??= (async () => {
+    let deviceId = await deviceStore.get('deviceId');
+    if (!deviceId) {
+      deviceId = newDeviceId();
+      await deviceStore.set('deviceId', deviceId);
+    }
+    const url = (await deviceStore.get('url')) ?? null;
+    client = createDeviceClient({
+      loader: runtime.loader,
+      deviceId,
+      fingerprint: FINGERPRINT,
+      store: deviceStore,
+      ...(url ? { url } : {}),
+      connect: (u) => new WebSocket(u),
+      log: (m) => console.log('[shapeshift] ' + m),
+      onChat: (msg) => handleHostEvent(msg as unknown as HostEvent),
+      onStatus,
+    });
+    // Offline first: run the last good plugin set from the cache before the host answers.
+    try {
+      await runtime.data.ready;
+      await client.boot();
+    } catch (e) {
+      console.warn('[shapeshift] offline boot failed', e);
+    }
+    update({ ready: true, paired: client.paired, url });
+    if (client.paired && url) client.connect(url);
+  })());
+}
+
+export async function pair(url: string, token: string) {
+  await startStudio();
+  await deviceStore.set('url', url);
+  update({ url, rejected: null, pairing: false });
+  client!.connect(url, token);
+}
+
+// App back in the foreground / network back: reconnect now instead of after the backoff.
+export function wake() {
+  client?.wake();
+}
