@@ -1,7 +1,7 @@
 // The Studio's state: what the wrapper shows (chat, progress, checkpoints, the notification, the
 // sheet) and the link status. One small store; React reads it with useStudio().
 import { useSyncExternalStore } from 'react';
-import type { DeviceStatus, QuestionField } from '@shapeshift/runtime';
+import { ROOT, type CheckpointInfo, type DeviceStatus, type QuestionField } from '@shapeshift/runtime';
 
 /** 'waiting': the agent asked a question and waits for the answer (the input is open). */
 export type Step = 'reading' | 'changing' | 'checking' | 'fixing' | 'undoing' | 'waiting';
@@ -11,16 +11,10 @@ export interface Progress {
   startedAt: number;
 }
 
-export interface Checkpoint {
-  id: string;
-  title: string;
-  summary: string;
-  at: number;
-  /** Made after going back to an earlier checkpoint, so this one was skipped over. */
-  skipped?: boolean;
-}
+/** A change the user can go back to. The list comes from the host (its git history). */
+export type Checkpoint = CheckpointInfo;
 /** The empty app, before the first checkpoint. */
-export const ROOT_ID = 'root';
+export const ROOT_ID = ROOT;
 
 export type Item =
   | { kind: 'user'; id: string; text: string; at: number }
@@ -57,9 +51,10 @@ export interface StudioState {
   rejected: DeviceStatus['rejected'];
   progress: Progress | null;
   items: Item[];
+  // From the host's 'history' message (kept on the device, so it also shows offline):
   checkpoints: Checkpoint[]; // oldest first; the empty app (ROOT_ID) is implied before them
-  currentId: string | null; // which checkpoint the app is on now
-  redoId: string | null; // an undo right after an undo goes back here
+  currentId: string | null; // which checkpoint the app is on now (ROOT_ID: the empty app)
+  undoId: string | null; // where undo goes (a checkpoint or ROOT_ID); null: nothing to undo
   suggestions: string[];
   toast: Toast | null;
   sheet: { open: boolean; tab: Tab };
@@ -78,7 +73,7 @@ const initial: StudioState = {
   items: [],
   checkpoints: [],
   currentId: null,
-  redoId: null,
+  undoId: null,
   suggestions: [],
   toast: null,
   sheet: { open: false, tab: 'chat' },

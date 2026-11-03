@@ -36,22 +36,11 @@ export function undo() {
 }
 
 // ---------- checkpoints ----------
-const latest = () => {
-  const { checkpoints } = getState();
-  return checkpoints[checkpoints.length - 1]?.id ?? null;
-};
-const before = (id: string | null) => {
-  const { checkpoints } = getState();
-  const i = checkpoints.findIndex((cp) => cp.id === id);
-  return i > 0 ? (checkpoints[i - 1]?.id ?? null) : null;
-};
-
-// The current host only knows "undo the latest turn", and an undo right after an undo is a redo.
-// So from the phone it can go one step back from the latest change, and forward again. Going back
-// further, and starting fresh, need `rollback { to }` on the host (see the README).
+// The host only takes "undo" from the phone (an undo right after an undo is a redo), and tells the
+// phone where that goes (undoId). Going anywhere else, and starting fresh, need `rollback { to }`
+// on the host (see the README).
 export function canGoTo(id: string) {
-  const { redoId, currentId } = getState();
-  return idle() && ((redoId === null && currentId === latest() && id === before(currentId)) || id === redoId);
+  return idle() && id === getState().undoId;
 }
 export function goTo(id: string) {
   if (canGoTo(id)) undo();

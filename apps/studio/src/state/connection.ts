@@ -7,7 +7,7 @@ import * as cordis from 'cordis';
 import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { FINGERPRINT } from '../platform/fingerprint';
 import { dataBackend, deviceStore } from '../platform/storage';
-import { closeQuestions, handleHostEvent, markConnected, type HostEvent } from './events';
+import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
 import { getState, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
@@ -73,6 +73,7 @@ export function startStudio() {
       connect: (u) => new WebSocket(u),
       log: (m) => console.log('[shapeshift] ' + m),
       onChat: (msg) => handleHostEvent(msg as unknown as HostEvent),
+      onHistory: handleHistory,
       onStatus: (st) => hot.onStatus?.(st),
     }));
     // Offline first: run the last good plugin set from the cache before the host answers.

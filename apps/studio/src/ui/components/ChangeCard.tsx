@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { canGoTo, undo, ROOT_ID, type Item, type StudioState } from '../../state';
+import { canGoTo, undo, type Item, type StudioState } from '../../state';
 import { color, space, type } from '../../theme';
 import { when } from '../format';
 import { AgentMessage } from './AgentMessage';
@@ -12,8 +12,7 @@ import { Tick } from './Tick';
 export function ChangeCard({ item, s }: { item: Extract<Item, { kind: 'change' }>; s: StudioState }) {
   const n = s.checkpoints.findIndex((c) => c.id === item.checkpointId);
   const isCurrent = s.currentId === item.checkpointId;
-  const prev = n > 0 ? s.checkpoints[n - 1]?.id : ROOT_ID;
-  const undoable = isCurrent && !!prev && canGoTo(prev);
+  const undoable = isCurrent && !!s.undoId && canGoTo(s.undoId);
   return (
     <AgentMessage>
       <Card>

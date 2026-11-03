@@ -26,7 +26,7 @@ export function CheckpointsView({ s }: { s: StudioState }) {
     () =>
       [
         { id: ROOT_ID, title: 'Empty app', summary: 'Where you started', at: null, skipped: false, order: 0 },
-        ...s.checkpoints.map((c, i) => ({ id: c.id, title: c.title, summary: c.summary, at: c.at, skipped: !!c.skipped, order: i + 1 })),
+        ...s.checkpoints.map((c, i) => ({ id: c.id, title: c.title, summary: c.summary ?? '', at: c.at, skipped: !!c.skipped, order: i + 1 })),
       ].reverse(),
     [s.checkpoints],
   );

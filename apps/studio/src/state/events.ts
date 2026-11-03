@@ -1,6 +1,6 @@
 // Turning what the host tells the Studio into wrapper state: chat items, progress, change cards,
 // checkpoints and the notification.
-import type { QuestionField } from '@shapeshift/runtime';
+import type { History, QuestionField } from '@shapeshift/runtime';
 import { getState, nextId, pushItem, showToast, update, ROOT_ID, type Item, type StudioState, type Step } from './store';
 import { summarize, type Summary } from './summary';
 
@@ -22,7 +22,8 @@ export type HostEvent =
       summary?: Summary;
       suggestions?: string[];
     }
-  | { type: 'rolled-back'; to: string; commit?: string }
+  /** current: the checkpoint the app is on now (ROOT_ID: empty), title: its title. */
+  | { type: 'rolled-back'; to: string; commit?: string; current?: string; title?: string }
   | { type: 'error'; message: string }
   | { type: 'question'; turn?: number; id: string; title: string; fields: QuestionField[] }
   | { type: 'answered'; turn?: number; id: string; text?: string; cancelled?: boolean };
@@ -49,6 +50,11 @@ const lastReplyOf = (items: Item[], turn: number) => {
 export function closeQuestions(items = getState().items, only?: string) {
   if (!items.some((i) => i.kind === 'question' && i.state !== 'closed' && (!only || i.questionId === only))) return items;
   return items.map((i) => (i.kind === 'question' && i.state !== 'closed' && (!only || i.questionId === only) ? { ...i, state: 'closed' as const } : i));
+}
+
+/** The host's checkpoint list: on connect, after every change, undo and reset, and at boot from the cache. */
+export function handleHistory(h: History) {
+  update({ checkpoints: h.checkpoints, currentId: h.current, undoId: h.undo });
 }
 
 export function handleHostEvent(ev: HostEvent) {
@@ -116,14 +122,9 @@ export function handleHostEvent(ev: HostEvent) {
       break;
 
     case 'rolled-back': {
-      const target = ev.to === ROOT_ID ? null : state.checkpoints.find((c) => ev.to.startsWith(c.id) || c.id.startsWith(ev.to));
-      const title = ev.to === ROOT_ID ? 'an empty app' : target ? `“${target.title}”` : 'the previous version';
-      update({
-        progress: null,
-        items: closeQuestions(),
-        currentId: ev.to === ROOT_ID ? ROOT_ID : (target?.id ?? state.currentId),
-        redoId: state.currentId,
-      });
+      const title = ev.current === ROOT_ID ? 'an empty app' : ev.title ? `“${ev.title}”` : 'the previous version';
+      // Which checkpoint the app is on now comes with the host's history message.
+      update({ progress: null, items: closeQuestions() });
       pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: `Went back to ${title}. Your data is kept.`, at: Date.now() });
       if (!isReplay()) showToast({ title: `Went back to ${title}`, detail: 'Your data is kept', undo: false });
       break;
@@ -162,12 +163,9 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
     update(patch);
   } else if (ev.commit && ev.changed !== false) {
     const summary = ev.summary ?? summarize(reply);
-    // Checkpoints ahead of the current one were skipped over by this new change.
-    const cur = state.checkpoints.findIndex((c) => c.id === state.currentId);
-    const checkpoints = state.checkpoints.map((c, i) => (state.currentId && i > cur ? { ...c, skipped: true } : c));
-    checkpoints.push({ id: ev.commit, title: summary.title, summary: summary.details[0] ?? '', at });
+    // The checkpoint itself arrives in the host's history message.
     items.push({ kind: 'change', id: nextId('c'), checkpointId: ev.commit, title: summary.title, details: summary.details, at });
-    update({ ...patch, checkpoints, currentId: ev.commit, redoId: null });
+    update(patch);
     if (!isReplay()) {
       // The "my app changed" moment: close the window so the change is visible.
       update({ sheet: { ...getState().sheet, open: false } });
