@@ -8,7 +8,7 @@ import { color, radius, space, type } from '../../theme';
 import { Brand, Button } from '../components';
 
 const REJECT_TEXT: Record<string, string> = {
-  auth: 'Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `pair` on your computer.',
+  auth: 'Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `2` (pair) in the menu on your computer.',
   fingerprint: 'This Shapeshift app doesn’t match the project on your computer. Update one of them.',
   protocol: 'This Shapeshift app and your computer speak different versions. Update one of them.',
 };

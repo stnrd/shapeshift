@@ -70,7 +70,7 @@ pnpm serve            # = shapeshift serve; --help for the options
 ```
 
 It needs [OpenCode](https://opencode.ai) and creates a workspace in `~/.shapeshift/default`.
-Type `pair` for a pairing code, `say <message>` to start a turn without the phone.
+A numbered menu lists what you can do: `1` reset the workspace (asks to confirm; undo on the phone brings it back), `2` pair a device, `0` quit.
 
 ## Wrapper design
 

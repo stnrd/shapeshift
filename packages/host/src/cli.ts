@@ -3,9 +3,7 @@
 //   workspace (git checkpoints) + compiler + pre-checks + chat bridge -> OpenCode -> LLM
 //   + the device link (WebSocket) the Studio app connects to
 //
-// While it runs, type `pair` for a new pairing code, `status` for connected devices and stats,
-// `say <message>` to start a turn from the terminal (as if typed in the app), `undo` to roll back
-// the last turn, `reset` to remove all plugins and start a new agent session, `quit` to stop.
+// While it runs, a numbered menu (menu.ts) offers: 1 reset the workspace, 2 pair a device, 0 quit.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -15,6 +13,7 @@ import type { AgentBackend } from './agent/backend.ts';
 import { createOpenCodeBackend } from './agent/opencode.ts';
 import { createChat } from './chat.ts';
 import { createHost, type Host, type Project } from './host.ts';
+import { createMenu } from './menu.ts';
 
 /** What the Studio app reports in `hello`; must match apps/studio/src/platform/fingerprint.ts. */
 export const STUDIO_FINGERPRINT = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: '' };
@@ -185,7 +184,6 @@ export async function main(argv: string[]) {
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}
     paired devices: ${Object.keys(host.devices).length}`);
   printPairing();
-  console.log('  Commands: pair | status | say <message> | undo | reset | quit\n');
 
   // ---------- stdin commands + shutdown ----------
   let closing = false;
@@ -199,27 +197,28 @@ export async function main(argv: string[]) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  if (process.stdin.isTTY || !process.stdin.readableEnded) {
-    const rl = createInterface({ input: process.stdin });
-    rl.on('line', (line) => {
-      const cmd = line.trim();
-      if (cmd === 'pair') printPairing();
-      else if (cmd === 'status') {
-        const cps = host.checkpoints();
-        console.log(`  connected: ${host.connected().join(', ') || 'none'}; paired: ${Object.keys(host.devices).length}`);
-        console.log(`  code sent: ${host.stats.codeSent} messages, ${host.stats.codeBytes} bytes; compiles: ${host.stats.compiles}`);
-        console.log(`  head: ${cps[0]?.commit.slice(0, 8)} ${cps[0]?.subject}; checkpoints: ${cps.length}; agent session: ${chat.sessionId ?? 'none yet'}`);
-      } else if (cmd === 'reset') {
+  const menu = createMenu([
+    {
+      key: '1',
+      name: 'reset',
+      label: 'reset workspace (remove all plugins, start from scratch)',
+      confirm: 'Reset the workspace? All plugins are removed; undo on the phone brings them back. [y/N]',
+      run() {
         try {
           const r = chat.reset();
-          if (r) log(`workspace reset (commit ${r.commit.slice(0, 8)}); \`undo\` brings it back`);
+          if (r) log(`workspace reset (commit ${r.commit.slice(0, 8)}); undo on the phone brings it back`);
         } catch (e) {
           log('reset failed: ' + (e as Error).message);
         }
-      } else if (cmd === 'undo') chat.undo().catch((e) => log('undo failed: ' + e.message));
-      else if (cmd.startsWith('say ')) chat.send(cmd.slice(4).trim()).catch((e) => log('turn failed: ' + e.message));
-      else if (cmd === 'quit' || cmd === 'exit') void shutdown();
-      else if (cmd) console.log('  Commands: pair | status | say <message> | undo | reset | quit');
-    });
+      },
+    },
+    { key: '2', name: 'pair', label: 'pair a device (new one-time code)', run: printPairing },
+    { key: '0', name: 'quit', label: 'quit', run: () => void shutdown() },
+  ]);
+  console.log(menu.render());
+
+  if (process.stdin.isTTY || !process.stdin.readableEnded) {
+    const rl = createInterface({ input: process.stdin });
+    rl.on('line', menu.handle);
   }
 }
