@@ -1,25 +1,22 @@
-// Shapeshift Studio: the wrapper (Pebble style) around the user's app. It renders whatever the
-// plugins registered as the home screen (<Slot name="screen:home">), and on top of that the
+// Shapeshift Studio: the wrapper (Pebble style) around the user's app. It renders the screens the
+// plugins registered in a native stack (ui/AppNavigator.tsx, 'home' first), and on top of that the
 // Studio-owned Change button, notification and the Chat / Checkpoints sheet. New users see the
 // welcome screen until paired, and onboarding while their app is still empty.
 import React, { useEffect } from 'react';
 import { ActivityIndicator, AppState, Linking, StatusBar, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { parsePairLink } from './platform/deeplink';
-import { closeSheet, pair, runtime, showPairing, startStudio, useStudio, wake } from './state';
+import { closeSheet, pair, showPairing, startStudio, useStudio, wake } from './state';
 import { color } from './theme';
 import { ChatView } from './ui/sheet/ChatView';
 import { CheckpointsView } from './ui/sheet/CheckpointsView';
+import { AppNavigator } from './ui/AppNavigator';
 import { ChangeButton, Sheet, SheetHeader, Toast } from './ui/components';
-import { Onboarding } from './ui/screens/Onboarding';
 import { Welcome } from './ui/screens/Welcome';
-
-const { Slot } = runtime;
 
 function Shell() {
   const s = useStudio();
-  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     startStudio();
@@ -49,8 +46,8 @@ function Shell() {
 
   return (
     <View style={[styles.fill, { backgroundColor: s.appEmpty ? color.bg : '#FFFFFF' }]}>
-      <View style={[styles.fill, !s.appEmpty && { paddingTop: insets.top }]}>
-        <Slot name="screen:home" fallback={<Onboarding />} />
+      <View style={styles.fill}>
+        <AppNavigator />
       </View>
       {/* After "start fresh" the app is empty again, but the checkpoints must stay reachable. */}
       {!s.appEmpty || s.checkpoints.length ? <ChangeButton s={s} /> : null}
