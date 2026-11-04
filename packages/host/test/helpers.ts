@@ -108,6 +108,7 @@ export interface PhoneOptions {
   deviceId?: string;
   store?: DeviceStore;
   healthMs?: number;
+  locale?: string;
   deadMs?: number;
   /** What plugins get as react-native: host component names. */
   rn?: Record<string, string>;
@@ -120,6 +121,7 @@ export function startPhone({
   healthMs = 150,
   deadMs,
   rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' },
+  locale,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   const rt = createRuntime({ React, cordis, modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': rn } });
@@ -136,6 +138,7 @@ export function startPhone({
     deviceId,
     healthMs,
     ...(deadMs !== undefined && { deadMs }),
+    ...(locale !== undefined && { locale }),
     onChat: (m) => chat.push(m),
     onHistory: (h) => histories.push(h),
     onStatus: (s) => statuses.push(s.state),

@@ -114,6 +114,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   };
 
   let sessionId: string | null = null;
+  // The phone's language, told to the agent at the start of a session and whenever it changes
+  // (AGENTS.md says what to do with it). Null after a reset or fork, so the next prompt repeats it.
+  let toldLocale: string | null = null;
   // Turn numbers carry on across host restarts (they label checkpoints; grouping uses Shapeshift-Base).
   let turn = Math.max(0, ...host.checkpoints().map((c) => Number(c.turn) || 0));
   let busy = false;
@@ -129,6 +132,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
 
   async function runAgent(text: string): Promise<TurnEnd & { reply: string }> {
     if (!sessionId) sessionId = (await backend.createSession({ directory })).id;
+    if (host.locale && host.locale !== toldLocale) {
+      text = `[Phone language: ${host.locale}]\n\n${text}`;
+      toldLocale = host.locale;
+    }
     let reply = '';
     let end: TurnEnd | undefined;
     for await (const ev of backend.prompt(sessionId, text)) {
@@ -344,6 +351,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         const i = msgs.findIndex((m) => m.id === r.conversation.message);
         const next = i >= 0 ? msgs[i + 1] : undefined;
         sessionId = next ? (await backend.fork(sid, { before: next.id })).id : sid;
+        toldLocale = null;
       }
       // Where the app is now, as the phone's checkpoint list names it.
       const h = host.history();
@@ -389,6 +397,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       }
       const r = host.reset();
       sessionId = null;
+      toldLocale = null;
       emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
       return r;
     },

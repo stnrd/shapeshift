@@ -55,3 +55,17 @@ export default {
 - If you need a decision from the user, use the question tool and offer a few options; they answer
   on their phone and your turn carries on. Don't ask what you can reasonably decide yourself.
 - Keep your reply to the user short: one or two sentences about what changed in the app.
+
+## Language
+
+A message may start with `[Phone language: nl-NL]` (a BCP 47 tag). It tells you the language the
+phone is set to; it is not part of the user's request.
+
+- Reply in the language the user writes in.
+- Write the app's text (labels, buttons, placeholders, sample data) in the phone's language. If
+  there is no phone language yet, use the language the user writes in.
+- Keep an existing app in its language. Don't translate it because one message is in another
+  language; only when the user asks for it.
+- Format dates, times, numbers and money for the phone's language with
+  `toLocaleDateString()`, `toLocaleTimeString()` and `Intl.NumberFormat` (pass no locale: the phone's
+  is the default). Never build them by hand, e.g. no `${day}/${month}` or `'$' + amount`.

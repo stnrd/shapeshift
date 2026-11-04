@@ -223,6 +223,8 @@ export interface Hello {
   have: string[];
   auth: { pairToken: string | undefined } | { mac: string };
   chatSeq: number;
+  /** The phone's language as a BCP 47 tag (e.g. "nl-NL"), so the agent writes the app in it. Optional: older Studios don't send it. */
+  locale?: string;
 }
 
 export interface Need {

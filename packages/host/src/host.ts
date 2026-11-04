@@ -31,6 +31,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
+const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
+
 const TRAILERS = [
   'Shapeshift-Turn',
   'Shapeshift-Session',
@@ -256,6 +258,8 @@ export async function createHost({
     /** Set by the chat bridge: the user answered the agent's question. */
     onAnswer: null as ((deviceId: string, id: string, answer: Record<string, QuestionValue>) => void) | null,
     connected: () => [...sessions.keys()],
+    /** The language of the phone that connected last (BCP 47, e.g. "nl-NL"); null if it didn't say. */
+    locale: null as string | null,
     get port() {
       return address().port;
     },
@@ -508,6 +512,8 @@ export async function createHost({
         const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
         if (diff.length) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
         deviceId = id;
+        // Goes into the agent's prompt, so only a well-formed language tag is accepted.
+        if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) host.locale = msg.locale;
         sessions.get(deviceId)?.terminate();
         sessions.set(deviceId, ws);
         send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
