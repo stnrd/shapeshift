@@ -53,7 +53,7 @@ export function AppNavigator() {
   const { appEmpty } = useStudio();
   const screens = useScreens();
   const home = screens.find((s) => s.name === 'home');
-  // The app is empty (onboarding shows, no Change button) until a plugin registers the home screen.
+  // The app is empty (onboarding shows) until a plugin registers the home screen.
   const hasHome = !!home;
   useEffect(() => setAppEmpty(!hasHome), [hasHome]);
   const routes = [{ name: 'home', options: home?.options }, ...screens.filter((s) => s.name !== 'home')];
