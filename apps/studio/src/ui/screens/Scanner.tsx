@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera';
 import { useBarcodeScannerOutput, type Barcode, type TargetBarcodeFormat } from 'react-native-vision-camera-barcode-scanner';
 import { parsePairLink, type PairLink } from '../../platform/deeplink';
@@ -25,6 +26,7 @@ export function Scanner({ visible, onScanned, onClose, onManual }: { visible: bo
 
 function ScannerBody({ onScanned, onClose, onManual }: { onScanned: (link: PairLink) => void; onClose: () => void; onManual: () => void }) {
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [wrongCode, setWrongCode] = useState(false);
@@ -85,24 +87,24 @@ function ScannerBody({ onScanned, onClose, onManual }: { onScanned: (link: PairL
       <View style={[styles.overlay, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.xl }]}>
         <View style={styles.top}>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" testID="scan-close">
-            <Text style={[type.bodyStrong, styles.light]}>Close</Text>
+            <Text style={[type.bodyStrong, styles.light]}>{t('common.close')}</Text>
           </Pressable>
         </View>
 
         {denied ? (
           <View style={styles.denied}>
-            <Text style={[type.title, styles.light, styles.center]}>Shapeshift can’t use the camera</Text>
-            <Text style={[type.body, styles.dim, styles.center]}>Allow camera access in Settings to scan the code on your computer.</Text>
-            <Button label="Open Settings" variant="primary" onPress={() => Linking.openSettings()} />
+            <Text style={[type.title, styles.light, styles.center]}>{t('scanner.noAccessTitle')}</Text>
+            <Text style={[type.body, styles.dim, styles.center]}>{t('scanner.noAccessBody')}</Text>
+            <Button label={t('scanner.openSettings')} variant="primary" onPress={() => Linking.openSettings()} />
           </View>
         ) : hasPermission && !device ? (
           <View style={styles.denied}>
             {noCamera ? (
-              <Text style={[type.body, styles.light, styles.center]}>No camera found on this device. Enter the code by hand instead.</Text>
+              <Text style={[type.body, styles.light, styles.center]}>{t('scanner.noCamera')}</Text>
             ) : (
               <>
                 <ActivityIndicator color="#FFFFFF" />
-                <Text style={[type.body, styles.dim, styles.center]}>Starting the camera…</Text>
+                <Text style={[type.body, styles.dim, styles.center]}>{t('scanner.starting')}</Text>
               </>
             )}
           </View>
@@ -110,13 +112,13 @@ function ScannerBody({ onScanned, onClose, onManual }: { onScanned: (link: PairL
           <View style={styles.middle}>
             <View style={styles.frame} />
             <Text style={[type.body, styles.light, styles.center]}>
-              {wrongCode ? 'That isn’t a Shapeshift code. Scan the one your computer shows.' : 'Point your camera at the code on your computer'}
+              {wrongCode ? t('scanner.wrongCode') : t('scanner.point')}
             </Text>
           </View>
         )}
 
         <Pressable onPress={onManual} style={styles.link} testID="scan-manual">
-          <Text style={[type.small, styles.dim, styles.center]}>Can’t scan? Enter the code by hand</Text>
+          <Text style={[type.small, styles.dim, styles.center]}>{t('welcome.manual')}</Text>
         </Pressable>
       </View>
     </View>

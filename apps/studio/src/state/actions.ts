@@ -2,6 +2,7 @@
 // or close the sheet.
 import { Alert } from 'react-native';
 import type { QuestionValue } from '@shapeshift/runtime';
+import { t } from '../i18n';
 import { getClient, resetPhone } from './connection';
 import { dismissToast, getState, nextId, pushItem, update, type Tab } from './store';
 
@@ -14,17 +15,17 @@ export const isCommand = (text: string) => text.trim().toLowerCase() === '/reset
 
 function runCommand() {
   Alert.alert(
-    'Reset this phone?',
-    'It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.',
+    t('reset.title'),
+    t('reset.body'),
     [
-      { text: 'Cancel', style: 'cancel' },
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Reset',
+        text: t('reset.confirm'),
         style: 'destructive',
         onPress: () => {
           resetPhone().catch((e: unknown) => {
             console.warn('[shapeshift] reset failed', e);
-            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: 'Resetting the phone failed: ' + String((e as Error)?.message ?? e), at: Date.now() });
+            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('reset.failed', { error: String((e as Error)?.message ?? e) }), at: Date.now() });
           });
         },
       },
@@ -39,7 +40,7 @@ export function sendMessage(text: string) {
   }
   const client = getClient();
   if (!client || !connected()) {
-    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: 'Not connected to your computer, so the message wasn’t sent.', at: Date.now() });
+    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('notice.notSent'), at: Date.now() });
     return false;
   }
   client.chat(text);

@@ -3,19 +3,18 @@ import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { DEFAULT_URL, pair, showPairing, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Brand, Button } from '../components';
 import { Scanner } from './Scanner';
 
-const REJECT_TEXT: Record<string, string> = {
-  auth: 'Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `2` (pair) in the menu on your computer.',
-  fingerprint: 'This Shapeshift app doesn’t match the project on your computer. Update one of them.',
-  protocol: 'This Shapeshift app and your computer speak different versions. Update one of them.',
-};
+const REJECT_REASONS = ['auth', 'fingerprint', 'protocol'] as const;
+const rejectKey = (reason: string) => (REJECT_REASONS as readonly string[]).includes(reason) ? (reason as (typeof REJECT_REASONS)[number]) : 'other';
 
 export function Welcome() {
   const s = useStudio();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [manual, setManual] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -28,22 +27,22 @@ export function Welcome() {
     <KeyboardAvoidingView style={styles.full} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20 }]} keyboardShouldPersistTaps="handled">
         <Brand />
-        <Text style={type.display}>Describe an app. Watch it appear on this phone.</Text>
+        <Text style={type.display}>{t('welcome.title')}</Text>
 
         {!manual ? (
           <Animated.View entering={FadeIn} style={styles.steps}>
-            {['Open Shapeshift on your computer', 'Tap Scan and point your phone at the code it shows', 'Say what you want to make'].map((t, i) => (
-              <View key={t} style={styles.stepRow}>
+            {[t('welcome.step1'), t('welcome.step2'), t('welcome.step3')].map((step, i) => (
+              <View key={i} style={styles.stepRow}>
                 <View style={styles.stepNum}>
                   <Text style={[type.caption, styles.stepNumText]}>{i + 1}</Text>
                 </View>
-                <Text style={[type.body, styles.flex]}>{t}</Text>
+                <Text style={[type.body, styles.flex]}>{step}</Text>
               </View>
             ))}
           </Animated.View>
         ) : (
           <Animated.View entering={FadeInDown.duration(200)} style={styles.form}>
-            <Text style={type.caption}>Computer address</Text>
+            <Text style={type.caption}>{t('welcome.address')}</Text>
             <TextInput
               style={[type.body, styles.field]}
               value={url}
@@ -55,14 +54,14 @@ export function Welcome() {
               placeholderTextColor={color.muted}
               testID="pair-url"
             />
-            <Text style={type.caption}>Code</Text>
+            <Text style={type.caption}>{t('welcome.code')}</Text>
             <TextInput
               style={[type.body, styles.field]}
               value={token}
-              onChangeText={(t) => setToken(t.trim())}
+              onChangeText={(v) => setToken(v.trim())}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="The code your computer shows"
+              placeholder={t('welcome.codePlaceholder')}
               placeholderTextColor={color.muted}
               testID="pair-token"
             />
@@ -73,19 +72,19 @@ export function Welcome() {
           <View style={styles.status} testID="pair-status">
             <ActivityIndicator size="small" color={color.accent} />
             <Text style={[type.small, styles.flex]} numberOfLines={2}>
-              Connecting to {s.pairingTo}…
+              {t('welcome.connectingTo', { url: s.pairingTo })}
             </Text>
           </View>
         ) : null}
 
-        {reason ? <Text style={[type.small, styles.error]}>{REJECT_TEXT[reason] ?? 'Your computer didn’t accept this phone.'}</Text> : null}
+        {reason ? <Text style={[type.small, styles.error]}>{t(`welcome.rejected.${rejectKey(reason)}`)}</Text> : null}
 
         <View style={styles.flex} />
 
         {manual ? (
           <>
             <Button
-              label={connecting ? 'Connecting…' : 'Connect'}
+              label={connecting ? t('welcome.connecting') : t('welcome.connect')}
               variant="primary"
               wide
               disabled={!(url && token) || connecting}
@@ -93,13 +92,13 @@ export function Welcome() {
               testID="pair-submit"
             />
             <Pressable onPress={() => setManual(false)} style={styles.link}>
-              <Text style={[type.small, styles.center]}>Back</Text>
+              <Text style={[type.small, styles.center]}>{t('common.back')}</Text>
             </Pressable>
           </>
         ) : (
           <>
             <Button
-              label={connecting ? 'Connecting…' : 'Scan the code'}
+              label={connecting ? t('welcome.connecting') : t('welcome.scan')}
               variant="primary"
               wide
               disabled={connecting}
@@ -107,11 +106,11 @@ export function Welcome() {
               testID="pair-scan"
             />
             <Pressable onPress={() => setManual(true)} style={styles.link} testID="pair-manual">
-              <Text style={[type.small, styles.center]}>Can’t scan? Enter the code by hand</Text>
+              <Text style={[type.small, styles.center]}>{t('welcome.manual')}</Text>
             </Pressable>
             {s.pairing ? (
               <Pressable onPress={() => showPairing(false)} style={styles.link}>
-                <Text style={[type.small, styles.center]}>Cancel</Text>
+                <Text style={[type.small, styles.center]}>{t('common.cancel')}</Text>
               </Pressable>
             ) : null}
           </>

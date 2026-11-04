@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { dismissToast, openSheet, undo, type StudioState } from '../../state';
 import { color, radius, shadow, space, type } from '../../theme';
 import { UndoArrow } from './icons';
@@ -9,12 +10,13 @@ import { UndoArrow } from './icons';
 /** The in-app notification after a change: what changed, in one line, with Undo. */
 export function Toast({ s }: { s: StudioState }) {
   const insets = useSafeAreaInsets();
-  const t = s.toast;
-  if (!t) return null;
-  const error = t.tone === 'error';
+  const { t } = useTranslation();
+  const toast = s.toast;
+  if (!toast) return null;
+  const error = toast.tone === 'error';
   return (
     <Animated.View
-      key={t.id}
+      key={toast.id}
       entering={FadeInUp.springify().damping(18)}
       exiting={FadeOutUp.duration(180)}
       style={[styles.toast, error && styles.error, { top: insets.top + 6 }]}
@@ -22,22 +24,22 @@ export function Toast({ s }: { s: StudioState }) {
       testID="toast">
       <Pressable style={styles.text} onPress={error ? undefined : () => openSheet('chat')}>
         <Text style={[type.smallStrong, error && styles.errorTitle]} numberOfLines={2}>
-          {t.title}
+          {toast.title}
         </Text>
-        {t.detail ? (
+        {toast.detail ? (
           <Text style={type.caption} numberOfLines={error ? 3 : 1}>
-            {t.detail}
+            {toast.detail}
           </Text>
         ) : null}
       </Pressable>
-      {t.undo ? (
+      {toast.undo ? (
         <Pressable onPress={undo} style={({ pressed }) => [styles.action, pressed && styles.pressed]} accessibilityRole="button" testID="toast-undo">
           <UndoArrow size={12} />
-          <Text style={type.smallStrong}>Undo</Text>
+          <Text style={type.smallStrong}>{t('common.undo')}</Text>
         </Pressable>
       ) : (
         <Pressable onPress={dismissToast} hitSlop={10} style={styles.action}>
-          <Text style={type.smallStrong}>OK</Text>
+          <Text style={type.smallStrong}>{t('common.ok')}</Text>
         </Pressable>
       )}
     </Animated.View>

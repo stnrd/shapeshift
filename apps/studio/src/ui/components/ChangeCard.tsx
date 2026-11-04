@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { canGoTo, undo, type Item, type StudioState } from '../../state';
 import { color, space, type } from '../../theme';
 import { when } from '../format';
@@ -10,6 +11,7 @@ import { Tick } from './Tick';
 
 /** A finished change in the chat: title, a short summary, its checkpoint, and Undo if it's the latest. */
 export function ChangeCard({ item, s }: { item: Extract<Item, { kind: 'change' }>; s: StudioState }) {
+  const { t } = useTranslation();
   const n = s.checkpoints.findIndex((c) => c.id === item.checkpointId);
   const isCurrent = s.currentId === item.checkpointId;
   const undoable = isCurrent && !!s.undoId && canGoTo(s.undoId);
@@ -31,12 +33,12 @@ export function ChangeCard({ item, s }: { item: Extract<Item, { kind: 'change' }
         ) : null}
         <View style={styles.foot}>
           <Text style={type.caption}>
-            Checkpoint {n + 1} · {when(item.at)}
+            {t('change.checkpoint', { n: n + 1, when: when(item.at) })}
           </Text>
           {undoable ? (
             <Pressable onPress={undo} hitSlop={8} style={styles.undo}>
               <UndoArrow size={12} color={color.accent} />
-              <Text style={[type.caption, styles.accent]}>Undo</Text>
+              <Text style={[type.caption, styles.accent]}>{t('common.undo')}</Text>
             </Pressable>
           ) : null}
         </View>

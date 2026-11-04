@@ -5,20 +5,23 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { openSheet, sendMessage, useStudio } from '../../state';
 import { color, space, type } from '../../theme';
 import { Brand, ChevronRight } from '../components';
 
-const STARTERS: { label: string; prompt?: string }[] = [
-  { label: 'A list I can tick off', prompt: 'Make me a simple list where I can add things and tick them off.' },
-  { label: 'A page for my club', prompt: 'Make a page for my club with a name, a short description and a list of members.' },
-  { label: 'A small game', prompt: 'Make a small, simple game I can play with one thumb.' },
-  { label: 'Something else…' },
-];
+// In the UI's language, prompts included: a Dutch starter makes a Dutch app.
+const STARTERS = [
+  { label: 'onboarding.list', prompt: 'onboarding.listPrompt' },
+  { label: 'onboarding.club', prompt: 'onboarding.clubPrompt' },
+  { label: 'onboarding.game', prompt: 'onboarding.gamePrompt' },
+  { label: 'onboarding.other' },
+] as const;
 
 export function Onboarding() {
   const s = useStudio();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const start = (prompt?: string) => {
     if (prompt) sendMessage(prompt);
     openSheet('chat');
@@ -27,17 +30,17 @@ export function Onboarding() {
   return (
     <View style={[styles.page, { paddingTop: insets.top + 28 }]} testID="onboarding">
       <Brand />
-      <Text style={type.display}>What do you want to make?</Text>
-      <Text style={type.small}>Tap one to start. You can change everything afterwards.</Text>
+      <Text style={type.display}>{t('onboarding.title')}</Text>
+      <Text style={type.small}>{t('onboarding.subtitle')}</Text>
       <View style={styles.options}>
         {STARTERS.map((o, i) => (
           <Animated.View key={o.label} entering={FadeInDown.delay(60 * i).duration(260)}>
             <Pressable
-              onPress={() => start(o.prompt)}
+              onPress={() => start('prompt' in o ? t(o.prompt) : undefined)}
               disabled={!!s.progress}
               style={({ pressed }) => [styles.option, pressed && styles.pressed, !!s.progress && styles.disabled]}
               accessibilityRole="button">
-              <Text style={[type.bodyStrong, styles.flex]}>{o.label}</Text>
+              <Text style={[type.bodyStrong, styles.flex]}>{t(o.label)}</Text>
               <ChevronRight />
             </Pressable>
           </Animated.View>

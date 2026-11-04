@@ -1,25 +1,27 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { setTab, type StudioState } from '../../state';
 import { color, radius, shadow, space, type } from '../../theme';
 import { ChevronDown } from './icons';
 
 /** The sheet's top bar: Chat / Checkpoints tabs and the close button. */
 export function SheetHeader({ s, onClose }: { s: StudioState; onClose: () => void }) {
+  const { t } = useTranslation();
   const tab = s.sheet.tab;
   return (
     <View style={styles.bar}>
       <View style={styles.tabs}>
-        <TabButton label="Chat" active={tab === 'chat'} onPress={() => setTab('chat')} testID="tab-chat" />
+        <TabButton label={t('sheet.chat')} active={tab === 'chat'} onPress={() => setTab('chat')} testID="tab-chat" />
         <TabButton
-          label="Checkpoints"
+          label={t('sheet.checkpoints')}
           count={s.checkpoints.length}
           active={tab === 'checkpoints'}
           onPress={() => setTab('checkpoints')}
           testID="tab-checkpoints"
         />
       </View>
-      <Pressable onPress={onClose} style={styles.close} accessibilityLabel="Close" hitSlop={6}>
+      <Pressable onPress={onClose} style={styles.close} accessibilityLabel={t('common.close')} hitSlop={6}>
         <ChevronDown />
       </Pressable>
     </View>

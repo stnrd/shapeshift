@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { openSheet, type StudioState } from '../../state';
 import { color, radius, shadow, type } from '../../theme';
 import { Spark } from './icons';
@@ -10,6 +11,7 @@ import { Spark } from './icons';
  *  and an amber dot when the phone isn't connected to the computer. */
 export function ChangeButton({ s }: { s: StudioState }) {
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const offline = s.link !== 'connected';
   const waiting = s.progress?.step === 'waiting';
   const working = !!s.progress && !waiting;
@@ -19,10 +21,10 @@ export function ChangeButton({ s }: { s: StudioState }) {
         onPress={() => openSheet('chat')}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel="Change your app"
+        accessibilityLabel={t('change.buttonLabel')}
         testID="change-button">
         {working ? <ActivityIndicator size="small" color={color.accent} /> : <Spark size={15} />}
-        <Text style={type.smallStrong}>{waiting ? 'Question for you' : working ? 'Working…' : 'Change'}</Text>
+        <Text style={type.smallStrong}>{waiting ? t('change.question') : working ? t('change.working') : t('change.button')}</Text>
         {offline ? <View style={styles.dot} /> : null}
       </Pressable>
     </Animated.View>

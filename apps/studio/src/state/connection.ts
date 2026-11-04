@@ -5,6 +5,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
 import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
+import { deviceLocale, t } from '../i18n';
 import { FINGERPRINT } from '../platform/fingerprint';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
@@ -46,7 +47,7 @@ function onStatus(s: DeviceStatus) {
       if (getState().toast?.tone === 'error') dismissToast();
     } else if (s.state === 'rejected') {
       endPairing();
-      showToast({ tone: 'error', title: 'Your computer didn’t accept this phone', detail: 'Get a new code with 2 (pair) in the menu on your computer.', undo: false });
+      showToast({ tone: 'error', title: t('pairing.rejectedTitle'), detail: t('pairing.rejectedDetail'), undo: false });
     } else if (s.state === 'disconnected') {
       pairingFailed();
     }
@@ -79,6 +80,7 @@ export function startStudio() {
       loader: runtime.loader,
       deviceId,
       fingerprint: FINGERPRINT,
+      locale: deviceLocale(),
       store: deviceStore,
       ...(url ? { url } : {}),
       connect: (u) => new WebSocket(u),
@@ -120,8 +122,8 @@ function pairingFailed() {
   const local = /\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
   showToast({
     tone: 'error',
-    title: 'Can’t reach your computer',
-    detail: local ? `${url} points at this phone. Start the host with --url ws://<your computer's IP>:8787.` : `${url}. Check the address, the Wi-Fi network and that Shapeshift is running.`,
+    title: t('pairing.unreachableTitle'),
+    detail: t(local ? 'pairing.unreachableLocal' : 'pairing.unreachable', { url }),
     undo: false,
   });
 }

@@ -1,6 +1,7 @@
 // Turning what the host tells the Studio into wrapper state: chat items, progress, change cards,
 // checkpoints and the notification.
 import type { History, QuestionField } from '@shapeshift/runtime';
+import { t } from '../i18n';
 import { getState, nextId, pushItem, showToast, update, ROOT_ID, type Item, type StudioState, type Step } from './store';
 import { summarize, type Summary } from './summary';
 
@@ -90,7 +91,7 @@ export function handleHostEvent(ev: HostEvent) {
       pushItem(item);
       if (!isReplay() && !state.sheet.open) {
         const ask = item.fields[0]?.description ?? item.fields[0]?.title;
-        showToast({ title: 'A question for you', ...(ask ? { detail: ask } : {}), undo: false });
+        showToast({ title: t('question.toast'), ...(ask ? { detail: ask } : {}), undo: false });
       }
       break;
     }
@@ -122,11 +123,11 @@ export function handleHostEvent(ev: HostEvent) {
       break;
 
     case 'rolled-back': {
-      const title = ev.current === ROOT_ID ? 'an empty app' : ev.title ? `“${ev.title}”` : 'the previous version';
+      const title = ev.current === ROOT_ID ? t('notice.emptyApp') : ev.title ? t('notice.quoted', { title: ev.title }) : t('notice.previousVersion');
       // Which checkpoint the app is on now comes with the host's history message.
       update({ progress: null, items: closeQuestions() });
-      pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: `Went back to ${title}. Your data is kept.`, at: Date.now() });
-      if (!isReplay()) showToast({ title: `Went back to ${title}`, detail: 'Your data is kept', undo: false });
+      pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('notice.wentBack', { title }), at: Date.now() });
+      if (!isReplay()) showToast({ title: t('notice.wentBackToast', { title }), detail: t('notice.dataKept'), undo: false });
       break;
     }
 
@@ -149,14 +150,14 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
   const at = Date.now();
 
   if (ev.outcome && ev.outcome !== 'succeeded') {
-    items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: 'I couldn’t finish that, so your app is unchanged.', ...retry, at });
+    items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('notice.failed'), ...retry, at });
     update(patch);
   } else if (failed.length) {
     items.push({
       kind: 'notice',
       id: nextId('n'),
       tone: 'kept',
-      text: 'That change didn’t work, so I kept your app as it was. Want me to try a simpler version?',
+      text: t('notice.kept'),
       ...retry,
       at,
     });

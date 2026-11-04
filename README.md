@@ -48,6 +48,7 @@ state/           the Studio's state and what can change it
   connection.ts  plugin runtime (Cordis) + device link to the host
   summary.ts     agent reply -> change title and details
 platform/        phone plumbing: storage, pairing link, binary fingerprint
+i18n/            texts in English (en.ts, the source) and Dutch (nl.ts); the phone's language picks one
 theme/           Pebble tokens: colours, type, spacing, radius, shadows
 ui/
   components/    building blocks (Button, Card, Sheet, Toast, ChangeCard, …)

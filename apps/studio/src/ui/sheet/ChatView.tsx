@@ -4,13 +4,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { useTranslation } from 'react-i18next';
 import { isCommand, sendMessage, type Item, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
 
-const STARTER_SUGGESTIONS = ['Change the colours', 'Add a new screen', 'Make the text bigger'];
-
 export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
   // While the agent waits on its question the input is open: what you type is the answer.
@@ -25,12 +25,12 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   }, [s.items, s.progress?.step]);
 
   const send = (text: string) => {
-    const t = text.trim();
-    if (!t || (busy && !isCommand(t))) return;
-    if (sendMessage(t)) setDraft('');
+    const msg = text.trim();
+    if (!msg || (busy && !isCommand(msg))) return;
+    if (sendMessage(msg)) setDraft('');
   };
 
-  const suggestions = s.items.length === 0 ? STARTER_SUGGESTIONS : s.suggestions;
+  const suggestions = s.items.length === 0 ? t('chat.suggestions', { returnObjects: true }) : s.suggestions;
   // Progress goes right under the message being worked on, above the agent's streamed reply.
   const progressAfter = s.progress && s.progress.step !== 'undoing' ? s.items.map((i) => i.kind).lastIndexOf('user') : -1;
   const progressCard = s.progress && !waiting ? <ProgressCard progress={s.progress} /> : null;
@@ -41,24 +41,24 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
         <Pressable onPress={onPair} style={styles.banner}>
           <ActivityIndicator size="small" color={color.warn} />
           <Text style={[type.small, styles.bannerText]}>
-            {s.everConnected ? 'Reconnecting to your computer…' : 'Connecting to your computer…'}
+            {s.everConnected ? t('chat.reconnecting') : t('chat.connecting')}
           </Text>
-          <Text style={[type.smallStrong, styles.pairAgain]}>Pair again</Text>
+          <Text style={[type.smallStrong, styles.pairAgain]}>{t('chat.pairAgain')}</Text>
         </Pressable>
       ) : null}
 
       <ScrollView ref={scroll} style={styles.list} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
         {s.items.length === 0 && !busy ? (
           <View style={styles.empty}>
-            <Text style={type.title}>Ask for any change</Text>
-            <Text style={[type.small, styles.center]}>Describe it in your own words. Your app keeps working while I make it.</Text>
+            <Text style={type.title}>{t('chat.emptyTitle')}</Text>
+            <Text style={[type.small, styles.center]}>{t('chat.emptyBody')}</Text>
           </View>
         ) : (
-          <Text style={[type.label, styles.day]}>Today</Text>
+          <Text style={[type.label, styles.day]}>{t('chat.today')}</Text>
         )}
         {s.items.map((item, i) => (
           <React.Fragment key={item.id}>
-            <ChatItem item={item} s={s} onRetry={(t) => send(`That didn’t work. Try a simpler version of: ${t}`)} />
+            <ChatItem item={item} s={s} onRetry={(text) => send(t('chat.retryPrompt', { text }))} />
             {i === progressAfter ? progressCard : null}
           </React.Fragment>
         ))}
@@ -68,8 +68,8 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
       <View style={styles.foot}>
         {suggestions.length && !s.progress ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
-            {suggestions.map((t) => (
-              <Chip key={t} label={t} icon={<Spark size={11} />} onPress={() => send(t)} />
+            {suggestions.map((text) => (
+              <Chip key={text} label={text} icon={<Spark size={11} />} onPress={() => send(text)} />
             ))}
           </ScrollView>
         ) : null}
@@ -78,7 +78,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             style={[type.body, styles.field]}
             value={draft}
             onChangeText={setDraft}
-            placeholder={busy ? 'Working on your change…' : waiting ? 'Type your answer…' : 'Ask for a change…'}
+            placeholder={busy ? t('chat.placeholderBusy') : waiting ? t('chat.placeholderAnswer') : t('chat.placeholder')}
             placeholderTextColor={color.muted}
             multiline
             editable={!busy}
@@ -88,7 +88,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             onPress={() => send(draft)}
             disabled={!canSend}
             style={[styles.send, !canSend && styles.sendOff]}
-            accessibilityLabel="Send"
+            accessibilityLabel={t('common.send')}
             testID="chat-send">
             <ArrowUp size={15} />
           </Pressable>
@@ -99,6 +99,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
 }
 
 function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (text: string) => void }) {
+  const { t } = useTranslation();
   switch (item.kind) {
     case 'user':
       return (
@@ -129,7 +130,7 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
             <Text style={type.body}>{item.text}</Text>
             {item.retry ? (
               <View style={styles.row}>
-                <Button label="Try simpler" variant="primary" onPress={() => onRetry(item.retry!)} disabled={!!s.progress} />
+                <Button label={t('chat.trySimpler')} variant="primary" onPress={() => onRetry(item.retry!)} disabled={!!s.progress} />
               </View>
             ) : null}
           </Card>

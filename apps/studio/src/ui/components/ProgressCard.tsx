@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useTranslation } from 'react-i18next';
 import type { Progress } from '../../state';
 import { color, space, type } from '../../theme';
 import { elapsed } from '../format';
@@ -8,11 +9,11 @@ import { AgentMessage } from './AgentMessage';
 import { Card } from './Card';
 import { Tick } from './Tick';
 
-const STEPS = ['Reading your request', 'Making the change', 'Checking it works', 'Putting it on your phone'];
 const STEP_INDEX = { reading: 0, changing: 1, checking: 2, fixing: 2, undoing: 0, waiting: 1 } as const;
 
 /** Live progress while a change is being made: the steps, the current one with a timer. */
 export function ProgressCard({ progress }: { progress: Progress }) {
+  const { t } = useTranslation();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -25,7 +26,7 @@ export function ProgressCard({ progress }: { progress: Progress }) {
       <AgentMessage>
         <Card style={styles.row}>
           <ActivityIndicator size="small" color={color.accent} />
-          <Text style={[type.smallStrong, styles.flex]}>Going back…</Text>
+          <Text style={[type.smallStrong, styles.flex]}>{t('progress.goingBack')}</Text>
         </Card>
       </AgentMessage>
     );
@@ -36,7 +37,7 @@ export function ProgressCard({ progress }: { progress: Progress }) {
     <AgentMessage>
       <Animated.View entering={FadeInDown.duration(220)}>
         <Card>
-          {STEPS.map((label, i) => (
+          {t('progress.steps', { returnObjects: true }).map((label, i) => (
             <View key={label} style={styles.step}>
               {i < at ? (
                 <Tick />
@@ -46,14 +47,14 @@ export function ProgressCard({ progress }: { progress: Progress }) {
                 <View style={styles.todo} />
               )}
               <Text style={[type.smallStrong, styles.flex, i > at && styles.muted]}>
-                {i === at && progress.step === 'fixing' ? 'Fixing a problem it found' : label}
+                {i === at && progress.step === 'fixing' ? t('progress.fixing') : label}
               </Text>
               {i === at ? <Text style={[type.caption, styles.tabular]}>{time}</Text> : null}
             </View>
           ))}
         </Card>
       </Animated.View>
-      <Text style={type.caption}>You can keep using your app while I work.</Text>
+      <Text style={type.caption}>{t('progress.keepUsing')}</Text>
     </AgentMessage>
   );
 }

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import type { QuestionField, QuestionValue } from '@shapeshift/runtime';
+import { t as tr } from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import { answerQuestion, type Item } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { AgentMessage } from './AgentMessage';
@@ -13,8 +15,8 @@ type QuestionItem = Extract<Item, { kind: 'question' }>;
 const optionsOf = (f: QuestionField) =>
   f.type === 'boolean'
     ? [
-        { value: 'true', label: 'Yes' },
-        { value: 'false', label: 'No' },
+        { value: 'true', label: tr('common.yes') },
+        { value: 'false', label: tr('common.no') },
       ]
     : (f.options ?? []);
 const isPick = (f: QuestionField) => (f.type === 'string' || f.type === 'boolean') && optionsOf(f).length > 0;
@@ -35,6 +37,7 @@ function valueOf(f: QuestionField, raw: string | string[] | undefined): Question
  * or a field in the card (several).
  */
 export function QuestionCard({ item }: { item: QuestionItem }) {
+  const { t } = useTranslation();
   const [raw, setRaw] = useState<Record<string, string | string[]>>({});
   const open = item.state === 'open';
   const fields = item.fields;
@@ -102,7 +105,7 @@ export function QuestionCard({ item }: { item: QuestionItem }) {
                     style={[type.body, styles.input]}
                     value={typeof chosen === 'string' && !options.some((o) => o.value === chosen) ? chosen : ''}
                     onChangeText={(t) => setRaw({ ...raw, [f.key]: t })}
-                    placeholder={f.placeholder ?? (options.length ? 'Or type your own' : 'Your answer')}
+                    placeholder={f.placeholder ?? (options.length ? t('question.orOwn') : t('question.yourAnswer'))}
                     placeholderTextColor={color.muted}
                     keyboardType={f.type === 'number' || f.type === 'integer' ? 'numeric' : 'default'}
                   />
@@ -111,11 +114,11 @@ export function QuestionCard({ item }: { item: QuestionItem }) {
             );
           })}
           {open && single && (single.custom || !optionsOf(single).length) ? (
-            <Text style={type.caption}>{optionsOf(single).length ? 'Or type your own answer below.' : 'Type your answer below.'}</Text>
+            <Text style={type.caption}>{optionsOf(single).length ? t('question.orOwnBelow') : t('question.answerBelow')}</Text>
           ) : null}
           {open && !tapToSend && (fields.length > 1 || single?.type === 'multiselect') ? (
             <View style={styles.row}>
-              <Button label="Send" variant="primary" disabled={!complete} onPress={() => answerQuestion(item.questionId, answer)} testID="question-send" />
+              <Button label={t('common.send')} variant="primary" disabled={!complete} onPress={() => answerQuestion(item.questionId, answer)} testID="question-send" />
             </View>
           ) : null}
         </Card>
