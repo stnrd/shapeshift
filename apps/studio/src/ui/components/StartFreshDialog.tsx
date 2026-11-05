@@ -12,15 +12,15 @@ export function StartFreshDialog({ onCancel, onConfirm }: { onCancel: () => void
   return (
     <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={styles.scrim}>
       <View style={styles.dialog}>
-        <Text style={type.title}>{t('startFresh.title')}</Text>
-        <Text style={type.body}>{t('startFresh.body')}</Text>
+        <Text style={type.title}>{t('Start fresh?')}</Text>
+        <Text style={type.body}>{t('Your app goes back to empty, so you can make something new.')}</Text>
         <View style={styles.keep}>
-          <Kept text={t('startFresh.keepsCheckpoints')} />
-          <Kept text={t('startFresh.keepsData')} />
+          <Kept text={t('Your checkpoints stay, so you can come back to this app.')} />
+          <Kept text={t('Data you entered stays saved.')} />
         </View>
         <View style={styles.buttons}>
-          <Button label={t('common.cancel')} onPress={onCancel} style={styles.flex} />
-          <Button label={t('startFresh.confirm')} variant="danger" onPress={onConfirm} style={styles.flex} />
+          <Button label={t('Cancel')} onPress={onCancel} style={styles.flex} />
+          <Button label={t('Start fresh')} variant="danger" onPress={onConfirm} style={styles.flex} />
         </View>
       </View>
     </Animated.View>

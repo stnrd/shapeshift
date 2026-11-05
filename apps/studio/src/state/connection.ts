@@ -47,7 +47,7 @@ function onStatus(s: DeviceStatus) {
       if (getState().toast?.tone === 'error') dismissToast();
     } else if (s.state === 'rejected') {
       endPairing();
-      showToast({ tone: 'error', title: t('pairing.rejectedTitle'), detail: t('pairing.rejectedDetail'), undo: false });
+      showToast({ tone: 'error', title: t('Your computer didn’t accept this phone'), detail: t('Get a new code with 2 (pair) in the menu on your computer.'), undo: false });
     } else if (s.state === 'disconnected') {
       pairingFailed();
     }
@@ -122,8 +122,10 @@ function pairingFailed() {
   const local = /\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
   showToast({
     tone: 'error',
-    title: t('pairing.unreachableTitle'),
-    detail: t(local ? 'pairing.unreachableLocal' : 'pairing.unreachable', { url }),
+    title: t('Can’t reach your computer'),
+    detail: local
+      ? t('{{url}} points at this phone. Start the host with --url ws://<your computer’s IP>:8787.', { url })
+      : t('{{url}}. Check the address, the Wi-Fi network and that Shapeshift is running.', { url }),
     undo: false,
   });
 }

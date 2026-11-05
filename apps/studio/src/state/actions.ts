@@ -15,17 +15,17 @@ export const isCommand = (text: string) => text.trim().toLowerCase() === '/reset
 
 function runCommand() {
   Alert.alert(
-    t('reset.title'),
-    t('reset.body'),
+    t('Reset this phone?'),
+    t('It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.'),
     [
-      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('Cancel'), style: 'cancel' },
       {
-        text: t('reset.confirm'),
+        text: t('Reset'),
         style: 'destructive',
         onPress: () => {
           resetPhone().catch((e: unknown) => {
             console.warn('[shapeshift] reset failed', e);
-            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('reset.failed', { error: String((e as Error)?.message ?? e) }), at: Date.now() });
+            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Resetting the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }), at: Date.now() });
           });
         },
       },
@@ -40,7 +40,7 @@ export function sendMessage(text: string) {
   }
   const client = getClient();
   if (!client || !connected()) {
-    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('notice.notSent'), at: Date.now() });
+    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so the message wasn’t sent.'), at: Date.now() });
     return false;
   }
   client.chat(text);

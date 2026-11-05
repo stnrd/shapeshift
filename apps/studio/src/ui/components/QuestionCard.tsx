@@ -15,8 +15,8 @@ type QuestionItem = Extract<Item, { kind: 'question' }>;
 const optionsOf = (f: QuestionField) =>
   f.type === 'boolean'
     ? [
-        { value: 'true', label: tr('common.yes') },
-        { value: 'false', label: tr('common.no') },
+        { value: 'true', label: tr('Yes') },
+        { value: 'false', label: tr('No') },
       ]
     : (f.options ?? []);
 const isPick = (f: QuestionField) => (f.type === 'string' || f.type === 'boolean') && optionsOf(f).length > 0;
@@ -105,7 +105,7 @@ export function QuestionCard({ item }: { item: QuestionItem }) {
                     style={[type.body, styles.input]}
                     value={typeof chosen === 'string' && !options.some((o) => o.value === chosen) ? chosen : ''}
                     onChangeText={(t) => setRaw({ ...raw, [f.key]: t })}
-                    placeholder={f.placeholder ?? (options.length ? t('question.orOwn') : t('question.yourAnswer'))}
+                    placeholder={f.placeholder ?? (options.length ? t('Or type your own') : t('Your answer'))}
                     placeholderTextColor={color.muted}
                     keyboardType={f.type === 'number' || f.type === 'integer' ? 'numeric' : 'default'}
                   />
@@ -114,11 +114,11 @@ export function QuestionCard({ item }: { item: QuestionItem }) {
             );
           })}
           {open && single && (single.custom || !optionsOf(single).length) ? (
-            <Text style={type.caption}>{optionsOf(single).length ? t('question.orOwnBelow') : t('question.answerBelow')}</Text>
+            <Text style={type.caption}>{optionsOf(single).length ? t('Or type your own answer below.') : t('Type your answer below.')}</Text>
           ) : null}
           {open && !tapToSend && (fields.length > 1 || single?.type === 'multiselect') ? (
             <View style={styles.row}>
-              <Button label={t('common.send')} variant="primary" disabled={!complete} onPress={() => answerQuestion(item.questionId, answer)} testID="question-send" />
+              <Button label={t('Send')} variant="primary" disabled={!complete} onPress={() => answerQuestion(item.questionId, answer)} testID="question-send" />
             </View>
           ) : null}
         </Card>

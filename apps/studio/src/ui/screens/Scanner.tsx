@@ -87,24 +87,24 @@ function ScannerBody({ onScanned, onClose, onManual }: { onScanned: (link: PairL
       <View style={[styles.overlay, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.xl }]}>
         <View style={styles.top}>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" testID="scan-close">
-            <Text style={[type.bodyStrong, styles.light]}>{t('common.close')}</Text>
+            <Text style={[type.bodyStrong, styles.light]}>{t('Close')}</Text>
           </Pressable>
         </View>
 
         {denied ? (
           <View style={styles.denied}>
-            <Text style={[type.title, styles.light, styles.center]}>{t('scanner.noAccessTitle')}</Text>
-            <Text style={[type.body, styles.dim, styles.center]}>{t('scanner.noAccessBody')}</Text>
-            <Button label={t('scanner.openSettings')} variant="primary" onPress={() => Linking.openSettings()} />
+            <Text style={[type.title, styles.light, styles.center]}>{t('Shapeshift can’t use the camera')}</Text>
+            <Text style={[type.body, styles.dim, styles.center]}>{t('Allow camera access in Settings to scan the code on your computer.')}</Text>
+            <Button label={t('Open Settings')} variant="primary" onPress={() => Linking.openSettings()} />
           </View>
         ) : hasPermission && !device ? (
           <View style={styles.denied}>
             {noCamera ? (
-              <Text style={[type.body, styles.light, styles.center]}>{t('scanner.noCamera')}</Text>
+              <Text style={[type.body, styles.light, styles.center]}>{t('No camera found on this device. Enter the code by hand instead.')}</Text>
             ) : (
               <>
                 <ActivityIndicator color="#FFFFFF" />
-                <Text style={[type.body, styles.dim, styles.center]}>{t('scanner.starting')}</Text>
+                <Text style={[type.body, styles.dim, styles.center]}>{t('Starting the camera…')}</Text>
               </>
             )}
           </View>
@@ -112,13 +112,13 @@ function ScannerBody({ onScanned, onClose, onManual }: { onScanned: (link: PairL
           <View style={styles.middle}>
             <View style={styles.frame} />
             <Text style={[type.body, styles.light, styles.center]}>
-              {wrongCode ? t('scanner.wrongCode') : t('scanner.point')}
+              {wrongCode ? t('That isn’t a Shapeshift code. Scan the one your computer shows.') : t('Point your camera at the code on your computer')}
             </Text>
           </View>
         )}
 
         <Pressable onPress={onManual} style={styles.link} testID="scan-manual">
-          <Text style={[type.small, styles.dim, styles.center]}>{t('welcome.manual')}</Text>
+          <Text style={[type.small, styles.dim, styles.center]}>{t('Can’t scan? Enter the code by hand')}</Text>
         </Pressable>
       </View>
     </View>

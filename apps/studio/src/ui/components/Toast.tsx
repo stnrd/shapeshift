@@ -35,11 +35,11 @@ export function Toast({ s }: { s: StudioState }) {
       {toast.undo ? (
         <Pressable onPress={undo} style={({ pressed }) => [styles.action, pressed && styles.pressed]} accessibilityRole="button" testID="toast-undo">
           <UndoArrow size={12} />
-          <Text style={type.smallStrong}>{t('common.undo')}</Text>
+          <Text style={type.smallStrong}>{t('Undo')}</Text>
         </Pressable>
       ) : (
         <Pressable onPress={dismissToast} hitSlop={10} style={styles.action}>
-          <Text style={type.smallStrong}>{t('common.ok')}</Text>
+          <Text style={type.smallStrong}>{t('OK')}</Text>
         </Pressable>
       )}
     </Animated.View>

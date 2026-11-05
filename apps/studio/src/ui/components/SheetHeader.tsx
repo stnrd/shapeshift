@@ -12,16 +12,16 @@ export function SheetHeader({ s, onClose }: { s: StudioState; onClose: () => voi
   return (
     <View style={styles.bar}>
       <View style={styles.tabs}>
-        <TabButton label={t('sheet.chat')} active={tab === 'chat'} onPress={() => setTab('chat')} testID="tab-chat" />
+        <TabButton label={t('Chat')} active={tab === 'chat'} onPress={() => setTab('chat')} testID="tab-chat" />
         <TabButton
-          label={t('sheet.checkpoints')}
+          label={t('Checkpoints')}
           count={s.checkpoints.length}
           active={tab === 'checkpoints'}
           onPress={() => setTab('checkpoints')}
           testID="tab-checkpoints"
         />
       </View>
-      <Pressable onPress={onClose} style={styles.close} accessibilityLabel={t('common.close')} hitSlop={6}>
+      <Pressable onPress={onClose} style={styles.close} accessibilityLabel={t('Close')} hitSlop={6}>
         <ChevronDown />
       </Pressable>
     </View>

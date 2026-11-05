@@ -63,7 +63,7 @@ export function Sheet({
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('common.close')} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('Close')} />
       </Animated.View>
       <Animated.View style={[styles.sheet, { top, paddingBottom: Math.max(insets.bottom, 10) }, sheetStyle]} testID="sheet">
         <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={top + KEYBOARD_GAP}>

@@ -10,18 +10,17 @@ import { openSheet, sendMessage, useStudio } from '../../state';
 import { color, space, type } from '../../theme';
 import { Brand, ChevronRight } from '../components';
 
-// In the UI's language, prompts included: a Dutch starter makes a Dutch app.
-const STARTERS = [
-  { label: 'onboarding.list', prompt: 'onboarding.listPrompt' },
-  { label: 'onboarding.club', prompt: 'onboarding.clubPrompt' },
-  { label: 'onboarding.game', prompt: 'onboarding.gamePrompt' },
-  { label: 'onboarding.other' },
-] as const;
-
 export function Onboarding() {
   const s = useStudio();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
+  // In the UI's language, prompts included: a Dutch starter makes a Dutch app.
+  const starters: { label: string; prompt?: string }[] = [
+    { label: t('A list I can tick off'), prompt: t('Make me a simple list where I can add things and tick them off.') },
+    { label: t('A page for my club'), prompt: t('Make a page for my club with a name, a short description and a list of members.') },
+    { label: t('A small game'), prompt: t('Make a small, simple game I can play with one thumb.') },
+    { label: t('Something else…') },
+  ];
   const start = (prompt?: string) => {
     if (prompt) sendMessage(prompt);
     openSheet('chat');
@@ -30,17 +29,17 @@ export function Onboarding() {
   return (
     <View style={[styles.page, { paddingTop: insets.top + 28 }]} testID="onboarding">
       <Brand />
-      <Text style={type.display}>{t('onboarding.title')}</Text>
-      <Text style={type.small}>{t('onboarding.subtitle')}</Text>
+      <Text style={type.display}>{t('What do you want to make?')}</Text>
+      <Text style={type.small}>{t('Tap one to start. You can change everything afterwards.')}</Text>
       <View style={styles.options}>
-        {STARTERS.map((o, i) => (
+        {starters.map((o, i) => (
           <Animated.View key={o.label} entering={FadeInDown.delay(60 * i).duration(260)}>
             <Pressable
-              onPress={() => start('prompt' in o ? t(o.prompt) : undefined)}
+              onPress={() => start(o.prompt)}
               disabled={!!s.progress}
               style={({ pressed }) => [styles.option, pressed && styles.pressed, !!s.progress && styles.disabled]}
               accessibilityRole="button">
-              <Text style={[type.bodyStrong, styles.flex]}>{t(o.label)}</Text>
+              <Text style={[type.bodyStrong, styles.flex]}>{o.label}</Text>
               <ChevronRight />
             </Pressable>
           </Animated.View>

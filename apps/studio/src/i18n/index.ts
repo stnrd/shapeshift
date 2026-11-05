@@ -3,6 +3,7 @@
 // it restarts the app on iOS; on Android it applies the next time the app starts.
 //
 // Components use useTranslation() from react-i18next; state code (alerts, notices, toasts) uses t().
+// Keys are the English text itself: t('Cancel'). en.ts holds only English plurals; nl.ts every text.
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { en } from './en';
@@ -25,6 +26,9 @@ i18n.use(initReactI18next).init({
   resources: { en: { translation: en }, nl: { translation: nl } },
   lng: languageOf(deviceLocale()),
   fallbackLng: 'en',
+  // English text is the key, so dots and colons in it are just text.
+  keySeparator: false,
+  nsSeparator: false,
   interpolation: { escapeValue: false }, // React escapes already
   initAsync: false, // resources are bundled, so t() works right after import
 });
@@ -38,9 +42,3 @@ export function uiLocale() {
 
 export default i18n;
 
-declare module 'i18next' {
-  interface CustomTypeOptions {
-    defaultNS: 'translation';
-    resources: { translation: typeof en };
-  }
-}

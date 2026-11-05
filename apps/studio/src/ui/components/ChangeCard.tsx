@@ -33,12 +33,12 @@ export function ChangeCard({ item, s }: { item: Extract<Item, { kind: 'change' }
         ) : null}
         <View style={styles.foot}>
           <Text style={type.caption}>
-            {t('change.checkpoint', { n: n + 1, when: when(item.at) })}
+            {t('Checkpoint {{n}} · {{when}}', { n: n + 1, when: when(item.at) })}
           </Text>
           {undoable ? (
             <Pressable onPress={undo} hitSlop={8} style={styles.undo}>
               <UndoArrow size={12} color={color.accent} />
-              <Text style={[type.caption, styles.accent]}>{t('common.undo')}</Text>
+              <Text style={[type.caption, styles.accent]}>{t('Undo')}</Text>
             </Pressable>
           ) : null}
         </View>

@@ -4,13 +4,26 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { DEFAULT_URL, pair, showPairing, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Brand, Button } from '../components';
 import { Scanner } from './Scanner';
 
-const REJECT_REASONS = ['auth', 'fingerprint', 'protocol'] as const;
-const rejectKey = (reason: string) => (REJECT_REASONS as readonly string[]).includes(reason) ? (reason as (typeof REJECT_REASONS)[number]) : 'other';
+
+// Why the computer refused this phone, in words; unknown reasons get the generic text.
+function rejectedText(t: TFunction, reason: string) {
+  switch (reason) {
+    case 'auth':
+      return t('Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `2` (pair) in the menu on your computer.');
+    case 'fingerprint':
+      return t('This Shapeshift app doesn’t match the project on your computer. Update one of them.');
+    case 'protocol':
+      return t('This Shapeshift app and your computer speak different versions. Update one of them.');
+    default:
+      return t('Your computer didn’t accept this phone.');
+  }
+}
 
 export function Welcome() {
   const s = useStudio();
@@ -27,11 +40,11 @@ export function Welcome() {
     <KeyboardAvoidingView style={styles.full} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20 }]} keyboardShouldPersistTaps="handled">
         <Brand />
-        <Text style={type.display}>{t('welcome.title')}</Text>
+        <Text style={type.display}>{t('Describe an app. Watch it appear on this phone.')}</Text>
 
         {!manual ? (
           <Animated.View entering={FadeIn} style={styles.steps}>
-            {[t('welcome.step1'), t('welcome.step2'), t('welcome.step3')].map((step, i) => (
+            {[t('Open Shapeshift on your computer'), t('Tap Scan and point your phone at the code it shows'), t('Say what you want to make')].map((step, i) => (
               <View key={i} style={styles.stepRow}>
                 <View style={styles.stepNum}>
                   <Text style={[type.caption, styles.stepNumText]}>{i + 1}</Text>
@@ -42,7 +55,7 @@ export function Welcome() {
           </Animated.View>
         ) : (
           <Animated.View entering={FadeInDown.duration(200)} style={styles.form}>
-            <Text style={type.caption}>{t('welcome.address')}</Text>
+            <Text style={type.caption}>{t('Computer address')}</Text>
             <TextInput
               style={[type.body, styles.field]}
               value={url}
@@ -54,14 +67,14 @@ export function Welcome() {
               placeholderTextColor={color.muted}
               testID="pair-url"
             />
-            <Text style={type.caption}>{t('welcome.code')}</Text>
+            <Text style={type.caption}>{t('Code')}</Text>
             <TextInput
               style={[type.body, styles.field]}
               value={token}
               onChangeText={(v) => setToken(v.trim())}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder={t('welcome.codePlaceholder')}
+              placeholder={t('The code your computer shows')}
               placeholderTextColor={color.muted}
               testID="pair-token"
             />
@@ -72,19 +85,19 @@ export function Welcome() {
           <View style={styles.status} testID="pair-status">
             <ActivityIndicator size="small" color={color.accent} />
             <Text style={[type.small, styles.flex]} numberOfLines={2}>
-              {t('welcome.connectingTo', { url: s.pairingTo })}
+              {t('Connecting to {{url}}…', { url: s.pairingTo })}
             </Text>
           </View>
         ) : null}
 
-        {reason ? <Text style={[type.small, styles.error]}>{t(`welcome.rejected.${rejectKey(reason)}`)}</Text> : null}
+        {reason ? <Text style={[type.small, styles.error]}>{rejectedText(t, reason)}</Text> : null}
 
         <View style={styles.flex} />
 
         {manual ? (
           <>
             <Button
-              label={connecting ? t('welcome.connecting') : t('welcome.connect')}
+              label={connecting ? t('Connecting…') : t('Connect')}
               variant="primary"
               wide
               disabled={!(url && token) || connecting}
@@ -92,13 +105,13 @@ export function Welcome() {
               testID="pair-submit"
             />
             <Pressable onPress={() => setManual(false)} style={styles.link}>
-              <Text style={[type.small, styles.center]}>{t('common.back')}</Text>
+              <Text style={[type.small, styles.center]}>{t('Back')}</Text>
             </Pressable>
           </>
         ) : (
           <>
             <Button
-              label={connecting ? t('welcome.connecting') : t('welcome.scan')}
+              label={connecting ? t('Connecting…') : t('Scan the code')}
               variant="primary"
               wide
               disabled={connecting}
@@ -106,11 +119,11 @@ export function Welcome() {
               testID="pair-scan"
             />
             <Pressable onPress={() => setManual(true)} style={styles.link} testID="pair-manual">
-              <Text style={[type.small, styles.center]}>{t('welcome.manual')}</Text>
+              <Text style={[type.small, styles.center]}>{t('Can’t scan? Enter the code by hand')}</Text>
             </Pressable>
             {s.pairing ? (
               <Pressable onPress={() => showPairing(false)} style={styles.link}>
-                <Text style={[type.small, styles.center]}>{t('common.cancel')}</Text>
+                <Text style={[type.small, styles.center]}>{t('Cancel')}</Text>
               </Pressable>
             ) : null}
           </>

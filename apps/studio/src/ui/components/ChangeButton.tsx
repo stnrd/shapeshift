@@ -21,10 +21,10 @@ export function ChangeButton({ s }: { s: StudioState }) {
         onPress={() => openSheet('chat')}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={t('change.buttonLabel')}
+        accessibilityLabel={t('Change your app')}
         testID="change-button">
         {working ? <ActivityIndicator size="small" color={color.accent} /> : <Spark size={15} />}
-        <Text style={type.smallStrong}>{waiting ? t('change.question') : working ? t('change.working') : t('change.button')}</Text>
+        <Text style={type.smallStrong}>{waiting ? t('Question for you') : working ? t('Working…') : t('Change')}</Text>
         {offline ? <View style={styles.dot} /> : null}
       </Pressable>
     </Animated.View>

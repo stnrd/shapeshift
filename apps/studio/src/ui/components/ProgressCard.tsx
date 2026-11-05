@@ -26,7 +26,7 @@ export function ProgressCard({ progress }: { progress: Progress }) {
       <AgentMessage>
         <Card style={styles.row}>
           <ActivityIndicator size="small" color={color.accent} />
-          <Text style={[type.smallStrong, styles.flex]}>{t('progress.goingBack')}</Text>
+          <Text style={[type.smallStrong, styles.flex]}>{t('Going back…')}</Text>
         </Card>
       </AgentMessage>
     );
@@ -37,7 +37,7 @@ export function ProgressCard({ progress }: { progress: Progress }) {
     <AgentMessage>
       <Animated.View entering={FadeInDown.duration(220)}>
         <Card>
-          {t('progress.steps', { returnObjects: true }).map((label, i) => (
+          {[t('Reading your request'), t('Making the change'), t('Checking it works'), t('Putting it on your phone')].map((label, i) => (
             <View key={label} style={styles.step}>
               {i < at ? (
                 <Tick />
@@ -47,14 +47,14 @@ export function ProgressCard({ progress }: { progress: Progress }) {
                 <View style={styles.todo} />
               )}
               <Text style={[type.smallStrong, styles.flex, i > at && styles.muted]}>
-                {i === at && progress.step === 'fixing' ? t('progress.fixing') : label}
+                {i === at && progress.step === 'fixing' ? t('Fixing a problem it found') : label}
               </Text>
               {i === at ? <Text style={[type.caption, styles.tabular]}>{time}</Text> : null}
             </View>
           ))}
         </Card>
       </Animated.View>
-      <Text style={type.caption}>{t('progress.keepUsing')}</Text>
+      <Text style={type.caption}>{t('You can keep using your app while I work.')}</Text>
     </AgentMessage>
   );
 }

@@ -91,7 +91,7 @@ export function handleHostEvent(ev: HostEvent) {
       pushItem(item);
       if (!isReplay() && !state.sheet.open) {
         const ask = item.fields[0]?.description ?? item.fields[0]?.title;
-        showToast({ title: t('question.toast'), ...(ask ? { detail: ask } : {}), undo: false });
+        showToast({ title: t('A question for you'), ...(ask ? { detail: ask } : {}), undo: false });
       }
       break;
     }
@@ -123,11 +123,11 @@ export function handleHostEvent(ev: HostEvent) {
       break;
 
     case 'rolled-back': {
-      const title = ev.current === ROOT_ID ? t('notice.emptyApp') : ev.title ? t('notice.quoted', { title: ev.title }) : t('notice.previousVersion');
+      const title = ev.current === ROOT_ID ? t('an empty app') : ev.title ? t('“{{title}}”', { title: ev.title }) : t('the previous version');
       // Which checkpoint the app is on now comes with the host's history message.
       update({ progress: null, items: closeQuestions() });
-      pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('notice.wentBack', { title }), at: Date.now() });
-      if (!isReplay()) showToast({ title: t('notice.wentBackToast', { title }), detail: t('notice.dataKept'), undo: false });
+      pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Went back to {{title}}. Your data is kept.', { title }), at: Date.now() });
+      if (!isReplay()) showToast({ title: t('Went back to {{title}}', { title }), detail: t('Your data is kept'), undo: false });
       break;
     }
 
@@ -150,14 +150,14 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
   const at = Date.now();
 
   if (ev.outcome && ev.outcome !== 'succeeded') {
-    items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('notice.failed'), ...retry, at });
+    items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('I couldn’t finish that, so your app is unchanged.'), ...retry, at });
     update(patch);
   } else if (failed.length) {
     items.push({
       kind: 'notice',
       id: nextId('n'),
       tone: 'kept',
-      text: t('notice.kept'),
+      text: t('That change didn’t work, so I kept your app as it was. Want me to try a simpler version?'),
       ...retry,
       at,
     });

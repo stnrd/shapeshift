@@ -31,7 +31,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
     if (sendMessage(msg)) setDraft('');
   };
 
-  const suggestions = s.items.length === 0 ? t('chat.suggestions', { returnObjects: true }) : s.suggestions;
+  const suggestions = s.items.length === 0 ? [t('Change the colours'), t('Add a new screen'), t('Make the text bigger')] : s.suggestions;
   // Progress goes right under the message being worked on, above the agent's streamed reply.
   const progressAfter = s.progress && s.progress.step !== 'undoing' ? s.items.map((i) => i.kind).lastIndexOf('user') : -1;
   const progressCard = s.progress && !waiting ? <ProgressCard progress={s.progress} /> : null;
@@ -42,24 +42,24 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
         <Pressable onPress={onPair} style={styles.banner}>
           <ActivityIndicator size="small" color={color.warn} />
           <Text style={[type.small, styles.bannerText]}>
-            {s.everConnected ? t('chat.reconnecting') : t('chat.connecting')}
+            {s.everConnected ? t('Reconnecting to your computer…') : t('Connecting to your computer…')}
           </Text>
-          <Text style={[type.smallStrong, styles.pairAgain]}>{t('chat.pairAgain')}</Text>
+          <Text style={[type.smallStrong, styles.pairAgain]}>{t('Pair again')}</Text>
         </Pressable>
       ) : null}
 
       <ScrollView ref={scroll} style={styles.list} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
         {s.items.length === 0 && !busy ? (
           <View style={styles.empty}>
-            <Text style={type.title}>{t('chat.emptyTitle')}</Text>
-            <Text style={[type.small, styles.center]}>{t('chat.emptyBody')}</Text>
+            <Text style={type.title}>{t('Ask for any change')}</Text>
+            <Text style={[type.small, styles.center]}>{t('Describe it in your own words. Your app keeps working while I make it.')}</Text>
           </View>
         ) : (
-          <Text style={[type.label, styles.day]}>{t('chat.today')}</Text>
+          <Text style={[type.label, styles.day]}>{t('Today')}</Text>
         )}
         {s.items.map((item, i) => (
           <React.Fragment key={item.id}>
-            <ChatItem item={item} s={s} onRetry={(text) => send(t('chat.retryPrompt', { text }))} />
+            <ChatItem item={item} s={s} onRetry={(text) => send(t('That didn’t work. Try a simpler version of: {{text}}', { text }))} />
             {i === progressAfter ? progressCard : null}
           </React.Fragment>
         ))}
@@ -79,7 +79,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             style={[type.body, styles.field]}
             value={draft}
             onChangeText={setDraft}
-            placeholder={busy ? t('chat.placeholderBusy') : waiting ? t('chat.placeholderAnswer') : t('chat.placeholder')}
+            placeholder={busy ? t('Working on your change…') : waiting ? t('Type your answer…') : t('Ask for a change…')}
             placeholderTextColor={color.muted}
             multiline
             editable={!busy}
@@ -89,7 +89,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             onPress={() => send(draft)}
             disabled={!canSend}
             style={[styles.send, !canSend && styles.sendOff]}
-            accessibilityLabel={t('common.send')}
+            accessibilityLabel={t('Send')}
             testID="chat-send">
             <ArrowUp size={15} />
           </Pressable>
@@ -131,7 +131,7 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
             <Text style={type.body}>{item.text}</Text>
             {item.retry ? (
               <View style={styles.row}>
-                <Button label={t('chat.trySimpler')} variant="primary" onPress={() => onRetry(item.retry!)} disabled={!!s.progress} />
+                <Button label={t('Try simpler')} variant="primary" onPress={() => onRetry(item.retry!)} disabled={!!s.progress} />
               </View>
             ) : null}
           </Card>

@@ -27,7 +27,7 @@ export function CheckpointsView({ s }: { s: StudioState }) {
   const rows: Row[] = useMemo(
     () =>
       [
-        { id: ROOT_ID, title: t('checkpoints.emptyApp'), summary: t('checkpoints.whereStarted'), at: null, skipped: false, order: 0 },
+        { id: ROOT_ID, title: t('Empty app'), summary: t('Where you started'), at: null, skipped: false, order: 0 },
         ...s.checkpoints.map((c, i) => ({ id: c.id, title: c.title, summary: c.summary ?? '', at: c.at, skipped: !!c.skipped, order: i + 1 })),
       ].reverse(),
     [s.checkpoints, t],
@@ -42,8 +42,8 @@ export function CheckpointsView({ s }: { s: StudioState }) {
   if (!s.checkpoints.length) {
     return (
       <View style={styles.empty}>
-        <Text style={type.title}>{t('checkpoints.noneTitle')}</Text>
-        <Text style={[type.small, styles.center]}>{t('checkpoints.noneBody')}</Text>
+        <Text style={type.title}>{t('No checkpoints yet')}</Text>
+        <Text style={[type.small, styles.center]}>{t('Every change you make shows up here, so you can always go back to it.')}</Text>
       </View>
     );
   }
@@ -79,9 +79,9 @@ export function CheckpointsView({ s }: { s: StudioState }) {
                   <Text style={[type.smallStrong, styles.flex, willUndo && styles.struck]} numberOfLines={2}>
                     {r.title}
                   </Text>
-                  {isNow ? <Pill label={t('checkpoints.now')} ghost={!!selected} /> : null}
-                  {isSel ? <Pill label={goingBack ? t('checkpoints.backToHere') : t('checkpoints.goToHere')} /> : null}
-                  {r.skipped && !isSel && !isNow ? <Pill label={t('checkpoints.skipped')} ghost /> : null}
+                  {isNow ? <Pill label={t('Now')} ghost={!!selected} /> : null}
+                  {isSel ? <Pill label={goingBack ? t('Back to here') : t('Go to here')} /> : null}
+                  {r.skipped && !isSel && !isNow ? <Pill label={t('Skipped')} ghost /> : null}
                 </View>
                 {r.summary ? <Text style={type.caption}>{r.summary}</Text> : null}
                 {r.at ? <Text style={[type.caption, styles.time]}>{when(r.at)}</Text> : null}
@@ -97,26 +97,26 @@ export function CheckpointsView({ s }: { s: StudioState }) {
             <Text style={[type.caption, styles.center]}>
               {!allowed
                 ? s.link !== 'connected'
-                  ? t('checkpoints.offline')
+                  ? t('Connect to your computer to go to a checkpoint.')
                   : s.progress
-                    ? t('checkpoints.wait')
-                    : t('checkpoints.needsNewer')
+                    ? t('Wait until the current change is done.')
+                    : t('This needs the newer Shapeshift on your computer. For now you can undo the latest change.')
                 : goingBack
-                  ? t('checkpoints.undoes', { count: cur - sel })
-                  : t('checkpoints.bringsBack', { count: sel - cur })}
+                  ? t('Undoes {{count}} change. Your data stays, and you can come back to “Now” any time.', { count: cur - sel })
+                  : t('Brings back {{count}} change. Your data stays.', { count: sel - cur })}
             </Text>
             <View style={styles.buttons}>
-              <Button label={t('common.cancel')} onPress={() => setSelected(null)} style={styles.flex} />
-              <Button label={goingBack ? t('checkpoints.goBackHere') : t('checkpoints.goToHere')} variant="primary" onPress={confirm} disabled={!allowed} style={styles.flex} />
+              <Button label={t('Cancel')} onPress={() => setSelected(null)} style={styles.flex} />
+              <Button label={goingBack ? t('Go back here') : t('Go to here')} variant="primary" onPress={confirm} disabled={!allowed} style={styles.flex} />
             </View>
           </>
         ) : (
           <>
-            <Button label={t('checkpoints.startFresh')} wide onPress={() => setConfirmFresh(true)} disabled={!canStartFresh()} />
+            <Button label={t('Start fresh')} wide onPress={() => setConfirmFresh(true)} disabled={!canStartFresh()} />
             <Text style={[type.caption, styles.center]}>
               {!canStartFresh()
-                ? t('checkpoints.hintNeedsNewer')
-                : t('checkpoints.hint')}
+                ? t('Tap a checkpoint to go back to it. Start fresh needs the newer Shapeshift on your computer.')
+                : t('Tap a checkpoint to go back to it.')}
             </Text>
           </>
         )}
