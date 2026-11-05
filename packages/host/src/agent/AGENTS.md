@@ -58,7 +58,7 @@ export default {
 
 ## Language
 
-A message may start with `[Phone language: nl-NL]` (a BCP 47 tag). It tells you the language the
+A message may start with `[Phone language: en-EN]` (a BCP 47 tag). It tells you the language the
 phone is set to; it is not part of the user's request.
 
 - Reply in the language the user writes in.
