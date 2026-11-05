@@ -503,19 +503,21 @@ export async function createHost({
       if (msg.t === 'hello') {
         if (msg.v !== PROTOCOL) return reject('protocol', { supported: [PROTOCOL] });
         const id = String(msg.deviceId);
-        let newSecret: string | undefined;
-        if (msg.auth?.pairToken && pairTokens.delete(msg.auth.pairToken)) {
-          newSecret = randomBytes(32).toString('hex');
-          devices[id] = { secret: newSecret, pairedAt: new Date().toISOString() };
-          writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
-        } else if (!(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) {
-          return reject('auth');
-        }
+        const pairing = typeof msg.auth?.pairToken === 'string' && pairTokens.has(msg.auth.pairToken);
+        if (!pairing && !(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) return reject('auth');
         // Item 6: the Studio binary must be the one this project was built against.
         const want = project.fingerprint;
         const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
         if (diff.length && checkFingerprint) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
         if (diff.length) log(`device ${id}: different Studio build (${diff.join(', ')}), accepted anyway: ${JSON.stringify(msg.fingerprint)}`);
+        // Only now store the pairing: a phone rejected above keeps its old secret (and its pairing).
+        let newSecret: string | undefined;
+        if (pairing) {
+          pairTokens.delete(msg.auth.pairToken);
+          newSecret = randomBytes(32).toString('hex');
+          devices[id] = { secret: newSecret, pairedAt: new Date().toISOString() };
+          writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
+        }
         deviceId = id;
         // Goes into the agent's prompt, so only a well-formed language tag is accepted.
         if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) host.locale = msg.locale;
