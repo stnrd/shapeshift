@@ -47,6 +47,7 @@ const HELP = `Usage: shapeshift [serve] [options]
                       otherwise opencode/glm-5.3-flash-free
   --opencode <path>   opencode binary (default: $OPENCODE_BIN, ~/.opencode/bin/opencode, PATH)
   --no-precheck       push without the type check + test render
+  --ignore-fingerprint  accept a phone with a different Studio build (logs it; for development)
   --no-qr             don't print the pairing QR code (also off when output isn't a terminal)
   --max-fixes <n>     automatic fix rounds per turn                default 2
   --verbose           log streamed agent text
@@ -71,6 +72,7 @@ export async function main(argv: string[]) {
       model: { type: 'string' },
       opencode: { type: 'string' },
       'no-precheck': { type: 'boolean', default: false },
+      'ignore-fingerprint': { type: 'boolean', default: false },
       'no-qr': { type: 'boolean', default: false },
       'max-fixes': { type: 'string', default: '2' },
       verbose: { type: 'boolean', default: false },
@@ -129,7 +131,7 @@ export async function main(argv: string[]) {
   const publicUrl = opt.url ?? `ws://localhost:${port}`;
   let host: Host;
   try {
-    host = await createHost({ dir, port, bind: opt.host, publicUrl, log });
+    host = await createHost({ dir, port, bind: opt.host, publicUrl, checkFingerprint: !opt['ignore-fingerprint'], log });
   } catch (e) {
     return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
   }

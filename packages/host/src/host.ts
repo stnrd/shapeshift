@@ -109,6 +109,8 @@ export interface HostOptions {
   heartbeatMs?: number;
   chatKeep?: number;
   compileOpts?: CompileOptions;
+  /** Reject a device whose Studio build differs from the project's (default). Off: only log it. */
+  checkFingerprint?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -127,6 +129,7 @@ export async function createHost({
   heartbeatMs = 10000,
   chatKeep = 500,
   compileOpts = {},
+  checkFingerprint = true,
   log = () => {},
 }: HostOptions) {
   const git = (...args: string[]) =>
@@ -480,6 +483,7 @@ export async function createHost({
     let deviceId: string | null = null;
     lastSeen.set(ws, Date.now());
     const reject = (reason: string, extra: Record<string, unknown> = {}) => {
+      log(`device rejected (${reason}) from ${req.socket.remoteAddress}${Object.keys(extra).length ? ' ' + JSON.stringify(extra) : ''}`);
       send(ws, { t: 'reject', reason, ...extra });
       ws.close();
     };
@@ -510,7 +514,8 @@ export async function createHost({
         // Item 6: the Studio binary must be the one this project was built against.
         const want = project.fingerprint;
         const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
-        if (diff.length) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
+        if (diff.length && checkFingerprint) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
+        if (diff.length) log(`device ${id}: different Studio build (${diff.join(', ')}), accepted anyway: ${JSON.stringify(msg.fingerprint)}`);
         deviceId = id;
         // Goes into the agent's prompt, so only a well-formed language tag is accepted.
         if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) host.locale = msg.locale;
