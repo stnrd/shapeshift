@@ -43,6 +43,9 @@ export async function typecheck(workspaceDir: string) {
             react: [join(TYPES_ROOT, '@types/react/index.d.ts')],
             'react/jsx-runtime': [join(TYPES_ROOT, '@types/react/jsx-runtime.d.ts')],
             cordis: [join(TYPES_ROOT, 'cordis/lib/index.d.ts')],
+            // Native modules in the Studio binary (NATIVE_MANIFEST in cli.ts).
+            'react-native-vision-camera': [join(TYPES_ROOT, 'react-native-vision-camera/lib/index.d.ts')],
+            'react-native-vision-camera-barcode-scanner': [join(TYPES_ROOT, 'react-native-vision-camera-barcode-scanner/lib/index.d.ts')],
           },
           incremental: true,
           tsBuildInfoFile: join(dir, 'tsbuildinfo'),

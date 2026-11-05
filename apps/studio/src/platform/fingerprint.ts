@@ -5,5 +5,6 @@ export const FINGERPRINT = {
   runtime: 'studio-0.1',
   rn: '0.88.1',
   hermes: '260318099.0.5',
-  native: '', // native modules beyond RN core that plugins may import (none yet)
+  // Native modules beyond RN core that plugins may import (NATIVE_MANIFEST in the host's cli.ts).
+  native: 'react-native-vision-camera@5.2.4,react-native-vision-camera-barcode-scanner@5.2.4',
 };

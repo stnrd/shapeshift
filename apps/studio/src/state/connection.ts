@@ -4,6 +4,8 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
+import * as visionCamera from 'react-native-vision-camera';
+import * as barcodeScanner from 'react-native-vision-camera-barcode-scanner';
 import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { deviceLocale, t } from '../i18n';
 import { FINGERPRINT } from '../platform/fingerprint';
@@ -24,11 +26,19 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
   onStatus?: (s: DeviceStatus) => void;
 };
 
-// The shared modules plugins get through require(): one React, one React Native, one Cordis.
+// The shared modules plugins get through require(): one React, one React Native, one Cordis, and
+// the native modules in this binary (FINGERPRINT.native). No per-plugin permission gate yet: any
+// plugin can use the camera once the OS allows it (docs/native-modules.md §4).
 export const runtime: Runtime = (hot.runtime ??= createRuntime({
   React,
   cordis,
-  modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': ReactNative },
+  modules: {
+    react: React,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': ReactNative,
+    'react-native-vision-camera': visionCamera,
+    'react-native-vision-camera-barcode-scanner': barcodeScanner,
+  },
   storage: dataBackend,
 }));
 

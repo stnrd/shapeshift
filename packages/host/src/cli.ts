@@ -16,8 +16,21 @@ import { createHost, type Host, type Project } from './host.ts';
 import { createMenu } from './menu.ts';
 import { terminalQr } from './qr.ts';
 
+/** Native modules in the Studio binary that plugins may import: name -> version (apps/studio/package.json). */
+export const NATIVE_MANIFEST: Record<string, string> = {
+  'react-native-vision-camera': '5.2.4',
+  'react-native-vision-camera-barcode-scanner': '5.2.4',
+};
+
 /** What the Studio app reports in `hello`; must match apps/studio/src/platform/fingerprint.ts. */
-export const STUDIO_FINGERPRINT = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: '' };
+export const STUDIO_FINGERPRINT = {
+  runtime: 'studio-0.1',
+  rn: '0.88.1',
+  hermes: '260318099.0.5',
+  native: Object.entries(NATIVE_MANIFEST)
+    .map(([name, version]) => `${name}@${version}`)
+    .join(','),
+};
 
 const HELP = `Usage: shapeshift [serve] [options]
 
@@ -76,10 +89,17 @@ export async function main(argv: string[]) {
   mkdirSync(join(dir, 'plugins'), { recursive: true });
   const projectFile = join(dir, 'shapeshift.json');
   if (!existsSync(projectFile)) {
-    writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint: STUDIO_FINGERPRINT, nativeManifest: {} }, null, 2) + '\n');
+    writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST }, null, 2) + '\n');
     log(`created workspace ${dir}`);
   }
   const project = JSON.parse(readFileSync(projectFile, 'utf8')) as Project;
+  // A workspace made for an older Studio build: move it to the current one. Its plugins only use
+  // what that build had, and the current build has at least that (native modules only get added).
+  if (JSON.stringify(project.fingerprint) !== JSON.stringify(STUDIO_FINGERPRINT) || JSON.stringify(project.nativeManifest ?? {}) !== JSON.stringify(NATIVE_MANIFEST)) {
+    Object.assign(project, { fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST });
+    writeFileSync(projectFile, JSON.stringify(project, null, 2) + '\n');
+    log(`updated workspace to the current Studio build (native: ${STUDIO_FINGERPRINT.native || 'none'})`);
+  }
 
   // ---------- agent backend ----------
   const findOpenCode = () =>

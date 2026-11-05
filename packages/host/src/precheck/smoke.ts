@@ -23,6 +23,8 @@ import TestRenderer, { type ReactTestInstance, type ReactTestRenderer, type Reac
 import { calls } from './native/modules.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { fatal } from './native/globals.js';
+// @ts-expect-error plain JS mocks (see native/)
+import { barcodeScanner, visionCamera } from './native/camera.js';
 import type { PrecheckProblem, SmokeResult } from './types.ts';
 
 const TEXT_HOSTS = new Set(['RCTText', 'RCTVirtualText', 'AndroidTextInput', 'RCTSinglelineTextInputView', 'RCTMultilineTextInputView']);
@@ -86,7 +88,17 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
   };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-  const rt = createRuntime({ React, cordis, modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': ReactNative } });
+  const rt = createRuntime({
+    React,
+    cordis,
+    modules: {
+      react: React,
+      'react/jsx-runtime': jsxRuntime,
+      'react-native': ReactNative,
+      'react-native-vision-camera': visionCamera,
+      'react-native-vision-camera-barcode-scanner': barcodeScanner,
+    },
+  });
   await new Promise<void>((r) => setTimeout(() => r(), 0)); // cordis starts services asynchronously
   const ui = rt.root.ui as unknown as { slots: Map<string, { fiber: { uid: number | null } }[]> };
   const pluginOf = (fiber: { uid: number | null } | undefined) => (fiber ? rt.loader.byFiber.get(fiber.uid) : undefined);

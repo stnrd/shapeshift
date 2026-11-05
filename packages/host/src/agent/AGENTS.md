@@ -39,8 +39,9 @@ export default {
 
 ## Rules
 
-- Allowed imports: `react`, `react-native`, `@shapeshift/runtime`, and `import type` from `cordis`.
-  Nothing else: no other npm packages, no Node built-ins, no `expo-*` modules.
+- Allowed imports: `react`, `react-native`, `@shapeshift/runtime`, `import type` from `cordis`, and
+  the camera: `react-native-vision-camera` and `react-native-vision-camera-barcode-scanner` (see
+  "Camera" below). Nothing else: no other npm packages, no Node built-ins, no `expo-*` modules.
 - Use React Native core components only: View, Text, Pressable, ScrollView, TextInput, Image, StyleSheet.
 - The user's data (anything they enter or would be upset to lose: workouts, notes, settings) goes in
   `useData('<plugin>.<key>', { version: 1, initial })`. It is saved on the phone and survives restarts.
@@ -55,6 +56,36 @@ export default {
 - If you need a decision from the user, use the question tool and offer a few options; they answer
   on their phone and your turn carries on. Don't ask what you can reasonably decide yourself.
 - Keep your reply to the user short: one or two sentences about what changed in the app.
+
+## Camera
+
+The Studio has VisionCamera **v5** (not v4: there is no `useCodeScanner` and no `photo` prop).
+Ask for permission when the camera screen opens, show the camera only once it is granted, and turn
+it off (`isActive={false}`) when it isn't visible. To scan barcodes / QR codes:
+
+```tsx
+import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera'
+import { useBarcodeScannerOutput, type Barcode, type TargetBarcodeFormat } from 'react-native-vision-camera-barcode-scanner'
+
+const FORMATS: TargetBarcodeFormat[] = ['qr-code', 'ean-13', 'ean-8', 'upc-a', 'code-128'] // module level, not inline
+
+function Scan() {
+  const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission()
+  const device = useCameraDevice('back')
+  useEffect(() => { if (!hasPermission && canRequestPermission) requestPermission() }, [hasPermission, canRequestPermission])
+  const scanner = useBarcodeScannerOutput({
+    barcodeFormats: FORMATS,
+    onBarcodeScanned: (codes: Barcode[]) => { /* codes[0].rawValue, codes[0].format */ },
+    onError: (e) => console.warn(e),
+  })
+  if (!hasPermission) return <Text>Camera access is off. Allow it in Settings.</Text>
+  if (!device) return <Text>Starting the camera…</Text>
+  return <Camera style={{ flex: 1 }} isActive device={device} outputs={[scanner]} />
+}
+```
+
+`onBarcodeScanned` fires many times a second while a code is in view: ignore repeats of the same
+value (keep the last one in a ref).
 
 ## Language
 
