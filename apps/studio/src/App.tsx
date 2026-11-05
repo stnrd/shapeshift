@@ -11,6 +11,7 @@ import { closeSheet, pair, showPairing, startStudio, useStudio, wake } from './s
 import { color } from './theme';
 import { ChatView } from './ui/sheet/ChatView';
 import { CheckpointsView } from './ui/sheet/CheckpointsView';
+import { DraftProvider } from './ui/sheet/DraftContext';
 import { AppNavigator } from './ui/AppNavigator';
 import { ChangeButton, Sheet, SheetHeader, Toast } from './ui/components';
 import { Welcome } from './ui/screens/Welcome';
@@ -72,7 +73,9 @@ export default function App() {
     <GestureHandlerRootView style={styles.fill}>
       <SafeAreaProvider>
         <StatusBar barStyle="dark-content" />
-        <Shell />
+        <DraftProvider>
+          <Shell />
+        </DraftProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

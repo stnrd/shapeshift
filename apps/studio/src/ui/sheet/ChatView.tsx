@@ -1,17 +1,18 @@
 // The Chat tab: what you asked, what changed (change cards), live progress while a change is
 // being made, the agent's questions, plain-language notices when something didn't work,
 // suggestions and the input.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { isCommand, sendMessage, type Item, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
+import { useDraft } from './DraftContext';
 import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
 
 export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useDraft();
   const scroll = useRef<ScrollViewInstance>(null);
   // While the agent waits on its question the input is open: what you type is the answer.
   const waiting = s.progress?.step === 'waiting';
