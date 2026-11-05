@@ -99,6 +99,7 @@ export const en = {
     goToHere: 'Go to here',
     skipped: 'Skipped',
     wait: 'Wait until the current change is done.',
+    offline: 'Connect to your computer to go to a checkpoint.',
     needsNewer: 'This needs the newer Shapeshift on your computer. For now you can undo the latest change.',
     undoes_one: 'Undoes {{count}} change. Your data stays, and you can come back to “Now” any time.',
     undoes_other: 'Undoes {{count}} changes. Your data stays, and you can come back to “Now” any time.',

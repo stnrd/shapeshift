@@ -96,9 +96,11 @@ export function CheckpointsView({ s }: { s: StudioState }) {
           <>
             <Text style={[type.caption, styles.center]}>
               {!allowed
-                ? s.progress
-                  ? t('checkpoints.wait')
-                  : t('checkpoints.needsNewer')
+                ? s.link !== 'connected'
+                  ? t('checkpoints.offline')
+                  : s.progress
+                    ? t('checkpoints.wait')
+                    : t('checkpoints.needsNewer')
                 : goingBack
                   ? t('checkpoints.undoes', { count: cur - sel })
                   : t('checkpoints.bringsBack', { count: sel - cur })}

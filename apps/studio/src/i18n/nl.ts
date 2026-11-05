@@ -100,6 +100,7 @@ export const nl: Messages = {
     goToHere: 'Naar hier',
     skipped: 'Overgeslagen',
     wait: 'Wacht tot de huidige verandering klaar is.',
+    offline: 'Verbind met je computer om naar een checkpoint te gaan.',
     needsNewer: 'Hiervoor is de nieuwere Shapeshift op je computer nodig. Voor nu kun je de laatste verandering ongedaan maken.',
     undoes_one: 'Maakt {{count}} verandering ongedaan. Je gegevens blijven, en je kunt altijd terug naar “Nu”.',
     undoes_other: 'Maakt {{count}} veranderingen ongedaan. Je gegevens blijven, en je kunt altijd terug naar “Nu”.',
