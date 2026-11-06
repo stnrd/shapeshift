@@ -121,9 +121,22 @@ export interface Summary {
   details: string[];
 }
 
-// The agent is told to answer in one or two sentences about what changed. The first sentence
-// becomes the title of the change, the rest its details. A bare "Done." is skipped.
+// After a change the agent replies with a title line and a few "- " bullets (AGENTS.md, "Your
+// reply"). A reply in another form falls back to sentences: the first one is the title, the next
+// two the details, and a bare "Done." is skipped.
 export function summarize(reply: string): Summary {
+  const clean = (s: string) =>
+    s
+      .replace(/\*\*|__|`/g, "")
+      .replace(/^\s*(#+|[-*•])\s*/, "")
+      .replace(/^title:\s*/i, "")
+      .replace(/[.!:]+$/, "")
+      .trim();
+  const lines = reply.split("\n").map((l) => l.trim()).filter(Boolean);
+  const bullets = lines.filter((l) => /^[-*•]\s/.test(l));
+  if (lines.length && bullets.length && !bullets.includes(lines[0]!)) {
+    return { title: clean(lines[0]!), details: bullets.slice(0, 2).map(clean).filter(Boolean) };
+  }
   const sentences = (reply.match(/[^.!?\n]+[.!?]*/g) ?? []).map((s) => s.trim()).filter(Boolean);
   while (sentences.length > 1 && /^(done|sure|ok(ay)?|all set)[.!]*$/i.test(sentences[0] ?? "")) sentences.shift();
   const strip = (s: string) => s.replace(/[.!]+$/, "");

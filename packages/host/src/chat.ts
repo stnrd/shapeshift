@@ -80,8 +80,16 @@ export function answerText(q: Question, answer: Record<string, QuestionValue>) {
 export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, log = () => {} }: ChatOptions) {
   const directory = host.dir;
   // Workspace instructions every coding agent reads (OpenCode, Claude Code and Codex all read AGENTS.md).
+  // The file is ours (the agent only changes plugins/): it's replaced when a new host ships new rules,
+  // and again after a rollback, which would otherwise bring back the version from that checkpoint.
   const instructions = readFileSync(INSTRUCTIONS, 'utf8');
-  if (!existsSync(join(directory, 'AGENTS.md'))) writeFileSync(join(directory, 'AGENTS.md'), instructions);
+  const workspaceInstructions = join(directory, 'AGENTS.md');
+  const writeInstructions = () => {
+    if (!existsSync(workspaceInstructions) || readFileSync(workspaceInstructions, 'utf8') !== instructions) {
+      writeFileSync(workspaceInstructions, instructions);
+    }
+  };
+  writeInstructions();
 
   // Anonymous crash feedback (feedback.ts): which instructions version produced which problems.
   if (feedback) {
@@ -283,7 +291,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
               problems.map((p) => '- ' + p).join('\n') +
               '\nFix it.',
           );
-          if (!summary.title || summary.title === summarize('').title) summary = summarize(end.reply);
+          // The fix reply summarizes the whole change again (AGENTS.md); a reply without bullets
+          // ("Fixed it.") only replaces a missing title.
+          if (/^\s*[-*•]\s/m.test(end.reply) || !summary.title || summary.title === summarize('').title) summary = summarize(end.reply);
           since = Date.now();
           cp = await checkAndCommit(`${text} (fix ${fixes})`);
         }
@@ -345,6 +355,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
      */
     async rollback(commit: string): Promise<RollbackResult & { sessionId: string | null }> {
       const r = await host.rollback(commit);
+      writeInstructions();
       const [backendName, sid] = (r.conversation.session ?? '').split(':');
       if (backendName === backend.name && sid) {
         const msgs = await backend.messages(sid);

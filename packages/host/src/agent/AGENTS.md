@@ -55,7 +55,26 @@ export default {
 - Do not use class `static {}` blocks.
 - If you need a decision from the user, use the question tool and offer a few options; they answer
   on their phone and your turn carries on. Don't ask what you can reasonably decide yourself.
-- Keep your reply to the user short: one or two sentences about what changed in the app.
+- Your reply: see "Your reply" below.
+
+## Your reply
+
+When you changed the app, your reply is a summary of the change in exactly this form and nothing
+else. The phone shows it as the change's title and details.
+
+```
+Added a barcode scanner
+- Scan a product with the back camera
+- The last code shows under the camera
+```
+
+- First line: what the user will notice, at most 6 words, no period.
+- Then one or two `- ` lines: what they can now see or do.
+- Write for someone who doesn't code: no file, plugin, component or function names.
+- After fixing a problem, summarize the whole change again, not the fix.
+
+When you didn't change the app (you answer a question or explain something), reply normally in
+a few sentences.
 
 ## Camera
 
