@@ -17,6 +17,8 @@ export interface Harness {
   provider: string;
   /** Default model; undefined: the harness's own default. */
   model?: string;
+  /** Only tested against a stand-in, not with the real harness and a model. */
+  experimental?: boolean;
   create(o: BackendOptions): Promise<AgentBackend>;
 }
 
@@ -38,6 +40,7 @@ export const HARNESSES = {
   },
   codex: {
     title: 'Codex',
+    experimental: true,
     install: 'pnpm add @openai/codex-sdk, and log in with `codex login`',
     bin: null,
     provider: 'openai',
@@ -45,6 +48,7 @@ export const HARNESSES = {
   },
   pi: {
     title: 'pi',
+    experimental: true,
     install: 'npm install -g @mariozechner/pi-coding-agent',
     bin: 'pi',
     provider: 'anthropic',

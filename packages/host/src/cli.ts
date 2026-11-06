@@ -128,6 +128,7 @@ export async function main(argv: string[]) {
   } catch (e) {
     return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
   }
+  if ('experimental' in harness) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
   log(`starting ${harness.title}${bin ? ` (${bin})` : ''}…`);
   let backend: AgentBackend;
   try {
