@@ -34,6 +34,8 @@ export interface AgentModel {
 export interface AgentBackend {
   readonly name: string;
   readonly model?: AgentModel;
+  /** Where this agent reads skills from, relative to the workspace (default `.claude/skills`). */
+  readonly skillsDir?: string;
   createSession(o: { directory: string; model?: AgentModel }): Promise<{ id: string }>;
   /** One turn. Ends with a `turn-end` event. */
   prompt(sessionId: string, text: string): AsyncIterable<AgentEvent>;

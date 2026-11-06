@@ -229,7 +229,8 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
             message:
               `"${name}" contains native code that is not in this Studio build. ` +
               `Available native modules: ${Object.keys(manifest).join(', ') || '(none)'}. ` +
-              `Use one of those, a pure-JS alternative, or request a Studio rebuild (tier 3).`,
+              `Use one of those (load its skill first: same name as the package), a pure-JS alternative, ` +
+              `or request a Studio rebuild (tier 3).`,
           });
           return { path: args.path, external: true };
         }

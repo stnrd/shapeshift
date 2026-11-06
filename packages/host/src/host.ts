@@ -244,6 +244,8 @@ export async function createHost({
 
   const host = {
     dir,
+    /** shapeshift.json as read at start. */
+    project,
     stats,
     deviceLog,
     devices,

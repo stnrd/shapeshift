@@ -29,8 +29,10 @@ export async function createOpenCodeBackend({
   // Own private server per host (in production: per user container). We choose the password, the
   // server only listens on loopback, and only the Shapeshift host talks to it.
   const password = randomBytes(24).toString('base64url');
+  // OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: don't load the skills in ~/.claude/skills (the person's own,
+  // for their own coding), only the workspace's .opencode/skills (the native modules, agent/skills.ts).
   const proc = spawn(bin, ['serve', '--hostname', '127.0.0.1', '--port', String(port || 40000 + Math.floor(Math.random() * 20000))], {
-    env: { ...process.env, ...env, OPENCODE_SERVER_PASSWORD: password },
+    env: { ...process.env, ...env, OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: '1', OPENCODE_SERVER_PASSWORD: password },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const base = await new Promise<string>((resolve, reject) => {
@@ -114,6 +116,7 @@ export async function createOpenCodeBackend({
   const backend: AgentBackend = {
     name: 'opencode',
     model,
+    skillsDir: '.opencode/skills',
 
     async createSession({ directory, model: m = model }) {
       const res = await api('POST', '/api/session', {

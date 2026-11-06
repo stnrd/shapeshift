@@ -1,0 +1,66 @@
+// Native modules as agent skills: one skill per module in the build, in the folder the agent reads
+// skills from (kept out of git), and a short list of them in the workspace's AGENTS.md.
+import { NATIVE_MODULES } from '@shapeshift/protocol';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { nativeModulesSection, skillsFor } from '../src/agent/skills.ts';
+import { createChat } from '../src/chat.ts';
+import { createHost, type Host } from '../src/host.ts';
+import { fakeBackend, makeWorkspace, removeWorkspaces } from './helpers.ts';
+
+let host: Host | undefined;
+afterEach(async () => {
+  await host?.close();
+  host = undefined;
+  removeWorkspaces();
+});
+
+it('ships a skill for every native module in the Studio build', () => {
+  expect(skillsFor(NATIVE_MODULES).map((s) => s.name)).toEqual(Object.keys(NATIVE_MODULES));
+  for (const s of skillsFor(NATIVE_MODULES)) {
+    expect(s.description.length).toBeGreaterThan(40);
+    expect(s.title).not.toMatch(/[()]/);
+  }
+});
+
+it('puts the skills in the workspace and lists them in AGENTS.md', async () => {
+  const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES, 'fake-haptics': '1.0.0' } });
+  host = await createHost({ dir: ws.dir });
+  mkdirSync(join(ws.dir, '.claude', 'skills', 'removed-module'), { recursive: true }); // from an older build
+  createChat({ host, backend: fakeBackend([]) });
+
+  const skills = join(ws.dir, '.claude', 'skills');
+  expect(readdirSync(skills).sort()).toEqual(Object.keys(NATIVE_MODULES).sort()); // no skill for fake-haptics, old one gone
+  expect(readFileSync(join(skills, 'react-native-vision-camera', 'SKILL.md'), 'utf8')).toMatch(/^---\nname: react-native-vision-camera\n/);
+
+  const agents = readFileSync(join(ws.dir, 'AGENTS.md'), 'utf8');
+  expect(agents).not.toContain('{{native-modules}}');
+  expect(agents).toContain('- Camera: `react-native-vision-camera` 5.2.4');
+  expect(agents).toContain('- Barcode and QR scanning: `react-native-vision-camera-barcode-scanner` 5.2.4');
+  expect(agents).not.toContain('useBarcodeScannerOutput'); // the API is in the skill, not in every prompt
+
+  // Not part of the checkpoints.
+  expect(execFileSync('git', ['status', '--porcelain', '--', '.claude'], { cwd: ws.dir, encoding: 'utf8' })).toBe('');
+});
+
+it('says there are no native modules when the build has none', async () => {
+  expect(nativeModulesSection([])).toMatch(/no native modules/);
+  const ws = makeWorkspace();
+  host = await createHost({ dir: ws.dir });
+  writeFileSync(join(ws.dir, 'AGENTS.md'), 'old instructions');
+  createChat({ host, backend: fakeBackend([]) });
+  expect(readdirSync(join(ws.dir, '.claude', 'skills'))).toEqual([]);
+  expect(readFileSync(join(ws.dir, 'AGENTS.md'), 'utf8')).toMatch(/no native modules/);
+  expect(existsSync(join(ws.dir, '.git', 'info', 'exclude'))).toBe(true);
+});
+
+it('uses the folder the backend reads skills from', async () => {
+  const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES } });
+  host = await createHost({ dir: ws.dir });
+  createChat({ host, backend: { ...fakeBackend([]), skillsDir: '.opencode/skills' } });
+  expect(readdirSync(join(ws.dir, '.opencode', 'skills')).sort()).toEqual(Object.keys(NATIVE_MODULES).sort());
+  expect(existsSync(join(ws.dir, '.claude'))).toBe(false);
+  expect(readFileSync(join(ws.dir, '.git', 'info', 'exclude'), 'utf8')).toContain('\n.opencode/\n');
+});

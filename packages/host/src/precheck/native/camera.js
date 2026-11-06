@@ -46,7 +46,11 @@ export const visionCamera = fallback({
   useCameraPermission: () => PERMISSION,
   useMicrophonePermission: () => PERMISSION,
   useLocationPermission: () => PERMISSION,
-  usePhotoOutput: () => ({ ...output('photo'), capturePhoto: resolved({ width: 1, height: 1, saveToTemporaryFileAsync: resolved('/tmp/precheck.jpg') }) }),
+  usePhotoOutput: () => ({
+    ...output('photo'),
+    capturePhoto: resolved({ width: 1, height: 1, saveToTemporaryFileAsync: resolved('/tmp/precheck.jpg'), dispose: noop }),
+    capturePhotoToFile: resolved({ filePath: '/tmp/precheck.jpg', width: 1, height: 1 }),
+  }),
   usePreviewOutput: () => output('preview'),
   useVideoOutput: () => output('video'),
   useFrameOutput: () => output('frame'),

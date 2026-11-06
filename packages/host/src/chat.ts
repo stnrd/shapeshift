@@ -18,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentBackend, TurnEnd } from './agent/backend.ts';
+import { nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
 import type { CheckpointResult, Host, HostEvent, RollbackResult } from './host.ts';
 import type { PrecheckProblem, PrecheckResult } from './precheck/types.ts';
@@ -82,7 +83,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   // Workspace instructions every coding agent reads (OpenCode, Claude Code and Codex all read AGENTS.md).
   // The file is ours (the agent only changes plugins/): it's replaced when a new host ships new rules,
   // and again after a rollback, which would otherwise bring back the version from that checkpoint.
-  const instructions = readFileSync(INSTRUCTIONS, 'utf8');
+  // Native modules: one skill each in the workspace, and a short list of them in AGENTS.md.
+  const skills = skillsFor(host.project.nativeManifest ?? {});
+  writeSkills(directory, skills, backend.skillsDir);
+  const instructions = readFileSync(INSTRUCTIONS, 'utf8').replace('{{native-modules}}', nativeModulesSection(skills));
   const workspaceInstructions = join(directory, 'AGENTS.md');
   const writeInstructions = () => {
     if (!existsSync(workspaceInstructions) || readFileSync(workspaceInstructions, 'utf8') !== instructions) {
