@@ -113,8 +113,12 @@ export const nl: Record<string, string> = {
   '{{url}} points at this phone. Start the host with --url ws://<your computer’s IP>:8787.': '{{url}} wijst naar deze telefoon. Start de host met --url ws://<IP van je computer>:8787.',
   '{{url}}. Check the address, the Wi-Fi network and that Shapeshift is running.': '{{url}}. Controleer het adres, het wifi-netwerk en of Shapeshift draait.',
   'It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.': 'De koppeling wordt vergeten en de app-gegevens op deze telefoon worden gewist. Je computer houdt de plugins en de geschiedenis; koppel opnieuw om ze terug te krijgen.',
+  'Reset': 'Resetten',
   'Unpair this phone?': 'Deze telefoon ontkoppelen?',
   'Unpair': 'Ontkoppelen',
   'Unpairing the phone failed: {{error}}': 'Ontkoppelen van de telefoon is mislukt: {{error}}',
+  'Not connected to your computer, so nothing was reset.': 'Niet verbonden met je computer, dus er is niets gereset.',
+  'Start from scratch?': 'Opnieuw beginnen?',
+  'All plugins are removed from the app and the next message starts a new conversation. Undo brings them back.': 'Alle plugins worden uit de app verwijderd en het volgende bericht begint een nieuw gesprek. Met ongedaan maken krijg je ze terug.',
   'Started from scratch: all plugins are removed. Undo brings them back.': 'Opnieuw begonnen: alle plugins zijn verwijderd. Met ongedaan maken krijg je ze terug.',
 };

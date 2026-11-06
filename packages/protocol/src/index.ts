@@ -14,6 +14,7 @@
 //   device -> host    chat      { text }           a message typed in the chat sheet
 //   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
+//   device -> host    reset     start from scratch: remove every plugin from the workspace (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   host   -> device  ping      heartbeat; device answers pong. hello.chatSeq = last chat seq seen (catch-up)
 //
@@ -289,6 +290,11 @@ export interface Undo {
   t: "undo";
 }
 
+/** Start from scratch: remove every plugin from the workspace. Undo brings them back. */
+export interface Reset {
+  t: "reset";
+}
+
 export interface Answer {
   t: "answer";
   /** The question's id (chat event 'question'). */
@@ -309,5 +315,6 @@ export type DeviceMessage =
   | DeviceEvent
   | ChatMessage
   | Undo
+  | Reset
   | Answer
   | Pong;

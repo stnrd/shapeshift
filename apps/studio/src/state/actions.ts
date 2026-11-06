@@ -11,10 +11,23 @@ const idle = () => connected() && !getState().progress;
 
 // Hidden commands for power users, typed in the chat bar and handled on the phone (never sent to
 // the agent as a message):
+//   /reset    remove every plugin from the workspace on the computer (undo brings them back)
 //   /unpair   forget the pairing and delete the app data on this phone (works offline)
-const COMMANDS: Record<string, () => void> = { '/unpair': unpair };
+const COMMANDS: Record<string, () => void> = { '/reset': resetWorkspace, '/unpair': unpair };
 const commandOf = (text: string) => COMMANDS[text.trim().toLowerCase()];
 export const isCommand = (text: string) => !!commandOf(text);
+
+function resetWorkspace() {
+  const client = getClient();
+  if (!client || !connected()) {
+    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so nothing was reset.'), at: Date.now() });
+    return;
+  }
+  Alert.alert(t('Start from scratch?'), t('All plugins are removed from the app and the next message starts a new conversation. Undo brings them back.'), [
+    { text: t('Cancel'), style: 'cancel' },
+    { text: t('Reset'), style: 'destructive', onPress: () => client.reset() },
+  ]);
+}
 
 function unpair() {
   Alert.alert(

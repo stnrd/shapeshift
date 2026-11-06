@@ -412,6 +412,15 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       host.onUndo = () => {
         chat.undo().catch((e) => log('undo failed: ' + e));
       };
+      host.onReset = () => {
+        try {
+          const r = chat.reset();
+          if (r) log(`workspace reset from the phone (commit ${r.commit.slice(0, 8)})`);
+        } catch (e) {
+          log('reset failed: ' + (e as Error).message);
+          emit({ type: 'error', message: 'Reset failed: ' + ((e as Error).message ?? e) });
+        }
+      };
       // Crashes while the user is just using the app (no agent turn running) are reported too.
       if (feedback) {
         host.on((e) => {

@@ -389,6 +389,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
     undo() {
       send({ t: 'undo' });
     },
+    /** Remove every plugin from the workspace on the computer (undoable). */
+    reset() {
+      send({ t: 'reset' });
+    },
     /** Answer the agent's open question (chat event 'question'): field key -> value. */
     answer(id: string, answer: Record<string, QuestionValue>) {
       send({ t: 'answer', id, answer });
