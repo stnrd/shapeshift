@@ -53,8 +53,7 @@ export default {
   `useShellState('<plugin>.<key>', initial)`. Plain `useState` is reset every time the plugin is replaced.
 - The main screen is `ctx.ui.screen('home', Component)`. Only one plugin should register it.
 - Do not use class `static {}` blocks.
-- If you need a decision from the user, use the question tool and offer a few options; they answer
-  on their phone and your turn carries on. Don't ask what you can reasonably decide yourself.
+- {{questions}}
 - Your reply: see "Your reply" below.
 
 ## Your reply

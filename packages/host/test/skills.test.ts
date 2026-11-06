@@ -59,8 +59,24 @@ it('says there are no native modules when the build has none', async () => {
 it('uses the folder the backend reads skills from', async () => {
   const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES } });
   host = await createHost({ dir: ws.dir });
-  createChat({ host, backend: { ...fakeBackend([]), skillsDir: '.opencode/skills' } });
+  createChat({ host, backend: { ...fakeBackend([]), files: { instructions: 'AGENTS.md', skills: '.opencode/skills' } } });
   expect(readdirSync(join(ws.dir, '.opencode', 'skills')).sort()).toEqual(Object.keys(NATIVE_MODULES).sort());
   expect(existsSync(join(ws.dir, '.claude'))).toBe(false);
   expect(readFileSync(join(ws.dir, '.git', 'info', 'exclude'), 'utf8')).toContain('\n.opencode/\n');
+});
+
+it('writes the instructions where the harness reads them, with its way of asking questions', async () => {
+  const ws = makeWorkspace();
+  host = await createHost({ dir: ws.dir });
+  const files = { instructions: 'CLAUDE.md', skills: '.claude/skills' };
+  createChat({ host, backend: { ...fakeBackend([]), files, answer: async () => {}, dismiss: async () => {} } });
+  const claude = readFileSync(join(ws.dir, 'CLAUDE.md'), 'utf8');
+  expect(claude).toContain('use the question tool');
+  expect(claude).not.toContain('{{');
+  expect(execFileSync('git', ['status', '--porcelain'], { cwd: ws.dir, encoding: 'utf8' })).not.toContain('CLAUDE.md');
+
+  createChat({ host, backend: fakeBackend([]) }); // no question tool
+  const agents = readFileSync(join(ws.dir, 'AGENTS.md'), 'utf8');
+  expect(agents).toContain('ask it as the last line of your reply');
+  expect(agents).not.toContain('question tool');
 });

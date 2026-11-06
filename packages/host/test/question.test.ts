@@ -53,6 +53,7 @@ let n = 0;
 
 const backend: AgentBackend = {
   name: 'fake',
+  files: { instructions: 'AGENTS.md', skills: '.claude/skills' },
   async createSession() {
     return { id: 'ses_q' };
   },
@@ -66,7 +67,7 @@ const backend: AgentBackend = {
     }
     if (step.write) ws.write('home', step.write(answer));
     yield { type: 'text', delta: 'ok' };
-    yield { type: 'turn-end', outcome: 'succeeded', userMessageId: 'u' + n, lastMessageId: 'm' + n };
+    yield { type: 'turn-end', outcome: 'succeeded', lastMessageId: 'm' + n };
   },
   async answer(_sid, id, answer) {
     answers.push({ id, answer });
@@ -75,9 +76,6 @@ const backend: AgentBackend = {
   async dismiss(_sid, id, message) {
     dismissed.push({ id, message });
     settle?.('');
-  },
-  async messages() {
-    return [];
   },
   async fork() {
     return { id: 'ses_q2' };

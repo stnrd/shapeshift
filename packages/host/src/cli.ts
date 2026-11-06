@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
-import { createOpenCodeBackend } from './agent/opencode.ts';
+import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
 import { createChat } from './chat.ts';
 import { createHost, type Host, type Project } from './host.ts';
 import { createMenu } from './menu.ts';
@@ -31,10 +31,13 @@ const HELP = `Usage: shapeshift [serve] [options]
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)
   --url <ws-url>      address the phone uses, put in the pairing code
                       default ws://localhost:<port>
-  --model <p/id>      agent model, e.g. mistral/zai-glm-5-3-flash
-                      default: mistral/zai-glm-5-3-flash if MISTRAL_API_KEY is set,
-                      otherwise opencode/glm-5.3-flash-free
-  --opencode <path>   opencode binary (default: $OPENCODE_BIN, ~/.opencode/bin/opencode, PATH)
+  --agent <name>      the coding agent: opencode, claude, codex or pi  default opencode
+  --model <p/id>      its model, provider/id (or just id for the agent's own provider)
+                      opencode default: mistral/zai-glm-5-3-flash if MISTRAL_API_KEY is set,
+                      otherwise opencode/glm-5.3-flash-free; others: the agent's default
+                      e.g. --agent pi --model deepseek/deepseek-chat
+  --agent-bin <path>  the agent's binary (default: found on PATH; opencode also
+                      $OPENCODE_BIN, ~/.opencode/bin/opencode). --opencode <path> still works
   --no-precheck       push without the type check + test render
   --ignore-fingerprint  accept a phone with a different Studio build (logs it; for development)
   --no-qr             don't print the pairing QR code (also off when output isn't a terminal)
@@ -58,7 +61,9 @@ export async function main(argv: string[]) {
       port: { type: 'string', default: '8787' },
       host: { type: 'string', default: '127.0.0.1' },
       url: { type: 'string' },
+      agent: { type: 'string', default: 'opencode' },
       model: { type: 'string' },
+      'agent-bin': { type: 'string' },
       opencode: { type: 'string' },
       'no-precheck': { type: 'boolean', default: false },
       'ignore-fingerprint': { type: 'boolean', default: false },
@@ -93,16 +98,15 @@ export async function main(argv: string[]) {
   }
 
   // ---------- agent backend ----------
-  const findOpenCode = () =>
-    [opt.opencode, process.env.OPENCODE_BIN, join(homedir(), '.opencode/bin/opencode'), ...(process.env.PATH ?? '').split(delimiter).map((p) => join(p, 'opencode'))].find(
-      (c): c is string => !!c && existsSync(c),
-    );
-  const bin = findOpenCode() ?? fail('opencode not found; install it or pass --opencode <path>');
-  const modelName = opt.model ?? (process.env.MISTRAL_API_KEY ? 'mistral/zai-glm-5-3-flash' : 'opencode/glm-5.3-flash-free');
-  const [providerID = '', ...rest] = modelName.split('/');
-  if (!rest.length) fail(`--model must look like provider/id, got "${modelName}"`);
-  if (providerID === 'mistral' && !process.env.MISTRAL_API_KEY) fail('model is mistral/* but MISTRAL_API_KEY is not set');
-  const model = { providerID, id: rest.join('/') };
+  const agent = opt.agent;
+  if (!isHarness(agent)) return fail(`unknown --agent "${agent}"; one of: ${Object.keys(HARNESSES).join(', ')}`);
+  const harness = HARNESSES[agent];
+  const onPath = (name: string) => (process.env.PATH ?? '').split(delimiter).map((p) => join(p, name));
+  const candidates = [opt['agent-bin'], ...(agent === 'opencode' ? [opt.opencode, process.env.OPENCODE_BIN, join(homedir(), '.opencode/bin/opencode')] : [])];
+  const bin = [...candidates, ...(harness.bin ? onPath(harness.bin) : [])].find((c): c is string => !!c && existsSync(c));
+  if (harness.bin && !bin) fail(`${harness.bin} not found; install ${harness.title} (${harness.install}) or pass --agent-bin <path>`);
+  const modelName = opt.model ?? (agent === 'opencode' && process.env.MISTRAL_API_KEY ? 'mistral/zai-glm-5-3-flash' : undefined);
+  if (modelName?.startsWith('mistral/') && agent === 'opencode' && !process.env.MISTRAL_API_KEY) fail('model is mistral/* but MISTRAL_API_KEY is not set');
 
   // ---------- pre-checks ----------
   let precheck: Parameters<typeof createChat>[0]['precheck'] = null;
@@ -124,8 +128,13 @@ export async function main(argv: string[]) {
   } catch (e) {
     return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
   }
-  log(`starting opencode (${bin}) with model ${providerID}/${model.id}…`);
-  const backend: AgentBackend = await createOpenCodeBackend({ bin, model, log });
+  log(`starting ${harness.title}${bin ? ` (${bin})` : ''}…`);
+  let backend: AgentBackend;
+  try {
+    backend = await createBackend(agent, { bin, model: modelName, workspace: dir, log });
+  } catch (e) {
+    return fail(`${harness.title} didn't start: ${(e as Error).message ?? e}\n  install: ${harness.install}`);
+  }
   const chat = createChat({ host, backend, precheck, maxFixes: Number(opt['max-fixes']), log });
   chat.attach();
 
@@ -208,7 +217,7 @@ export async function main(argv: string[]) {
   const banner = `
   shapeshift serve
     workspace:  ${dir}
-    agent:      opencode ${providerID}/${model.id}
+    agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
 
   /** Clear the terminal and show the banner, a fresh pairing code and the menu. */

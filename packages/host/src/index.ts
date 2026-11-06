@@ -17,6 +17,7 @@ export {
 } from './compiler.ts';
 export { contentHash, sign } from './crypto.ts';
 export { createFeedback, errorTemplate, rnApis, signatureOf, summarize, type Feedback, type FeedbackProblem, type FeedbackReport } from './feedback.ts';
-export type { AgentBackend, AgentEvent, AgentMessage, AgentModel, TurnEnd } from './agent/backend.ts';
+export type { AgentBackend, AgentEvent, AgentFiles, AgentModel, BackendOptions, TurnEnd } from './agent/backend.ts';
 export { createOpenCodeBackend } from './agent/opencode.ts';
+export { createBackend, HARNESSES, isHarness, parseModel, type Harness, type HarnessName } from './agent/registry.ts';
 export { NATIVE_MANIFEST, STUDIO_FINGERPRINT } from './cli.ts';

@@ -45,11 +45,15 @@ export function writeSkills(dir: string, skills: Skill[], skillsDir = DEFAULT_SK
     rmSync(join(target, s.name), { recursive: true, force: true });
     cpSync(join(SOURCE, s.name), join(target, s.name), { recursive: true });
   }
+  excludeFromGit(dir, top);
+}
+
+/** Keep a path of ours out of the workspace's git (and so out of checkpoints and rollbacks). */
+export function excludeFromGit(dir: string, path: string) {
   const exclude = join(dir, '.git', 'info', 'exclude');
-  if (existsSync(join(dir, '.git')) && !(existsSync(exclude) && readFileSync(exclude, 'utf8').split('\n').includes(top))) {
-    mkdirSync(join(dir, '.git', 'info'), { recursive: true });
-    appendFileSync(exclude, `\n${top}\n`);
-  }
+  if (!existsSync(join(dir, '.git')) || (existsSync(exclude) && readFileSync(exclude, 'utf8').split('\n').includes(path))) return;
+  mkdirSync(join(dir, '.git', 'info'), { recursive: true });
+  appendFileSync(exclude, `\n${path}\n`);
 }
 
 /** The "Native modules" part of AGENTS.md: what's in the build, and which skill to load first. */

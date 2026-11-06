@@ -1,22 +1,24 @@
-// Agent backend #1: OpenCode (v2 server API, verified against opencode 2.1.4). Implements
-// AgentBackend (./backend.ts).
+// Agent backend: OpenCode (v2 server API, verified against opencode 2.1.4). Implements
+// AgentBackend (./backend.ts). One private `opencode serve` per host, driven over HTTP + SSE.
+// Questions: OpenCode's question tool ("forms"). Rollback: OpenCode's own session fork.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentBackend, AgentEvent, AgentMessage, AgentModel } from './backend.ts';
+import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions } from './backend.ts';
+import { channel } from './stream.ts';
 
 interface ServerEvent {
   type: string;
   data?: Record<string, any>;
 }
 
-export interface OpenCodeOptions {
-  bin?: string;
+export interface OpenCodeOptions extends Partial<BackendOptions> {
   port?: number;
-  model?: AgentModel;
-  env?: Record<string, string>;
-  log?: (msg: string) => void;
+}
+
+interface Message {
+  id: string;
 }
 
 export async function createOpenCodeBackend({
@@ -99,13 +101,15 @@ export async function createOpenCodeBackend({
         return { type: 'text', delta: d.delta };
       case 'session.reasoning.delta':
         return { type: 'reasoning', delta: d.delta };
-      case 'session.tool.called':
-        return { type: 'tool', status: 'called', name, input: d.input };
+      case 'session.tool.called': {
+        const path = d.input?.filePath ?? d.input?.path;
+        return { type: 'tool', status: 'called', name: name ?? 'tool', edits: isEditTool(name), ...(typeof path === 'string' && { path }) };
+      }
       case 'session.tool.success':
-        return { type: 'tool', status: 'success', name };
+        return { type: 'tool', status: 'success', name: name ?? 'tool' };
       case 'session.tool.error':
       case 'session.tool.failed':
-        return { type: 'tool', status: 'error', name, error: d.error };
+        return { type: 'tool', status: 'error', name: name ?? 'tool', error: d.error };
       case 'session.usage.updated':
         return { type: 'usage', tokens: d.tokens, cost: d.cost };
       default:
@@ -113,15 +117,21 @@ export async function createOpenCodeBackend({
     }
   }
 
+  /** Oldest first. */
+  async function messages(sessionId: string): Promise<Message[]> {
+    const res = await api('GET', `/api/session/${sessionId}/message?limit=200`);
+    return (res.data as Message[]).slice().reverse();
+  }
+
   const backend: AgentBackend = {
     name: 'opencode',
     model,
-    skillsDir: '.opencode/skills',
+    files: { instructions: 'AGENTS.md', skills: '.opencode/skills' },
 
-    async createSession({ directory, model: m = model }) {
+    async createSession({ directory }) {
       const res = await api('POST', '/api/session', {
         location: { directory },
-        model: m,
+        model,
         // The agent works in its own workspace container; everything inside it is allowed.
         permissions: [{ action: '*', resource: '*', effect: 'allow' }],
       });
@@ -129,44 +139,29 @@ export async function createOpenCodeBackend({
     },
 
     async *prompt(sessionId, text) {
-      const queue: ServerEvent[] = [];
-      let wake: (() => void) | null = null;
-      let ended = false;
-      turns.set(sessionId, (ev) => {
-        queue.push(ev);
-        if (wake) {
-          wake();
-          wake = null;
-        }
-      });
+      const events = channel<ServerEvent>();
+      turns.set(sessionId, events.push);
       try {
-        const sent = await api('POST', `/api/session/${sessionId}/prompt`, { text });
-        const userMessageId: string = sent.data.id;
-        while (!ended) {
-          if (!queue.length) await new Promise<void>((r) => (wake = r));
-          while (queue.length) {
-            const ev = queue.shift()!;
-            if (ev.type === 'form.created' && ev.data?.form?.id) {
-              // The question tool (or any other form): the turn waits until answer() or dismiss().
-              const f = ev.data.form;
-              yield { type: 'question', question: { id: f.id, title: f.title ?? '', fields: (f.fields ?? []).filter((x: { hidden?: boolean }) => !x.hidden) } };
-              continue;
-            }
-            if (ev.type.startsWith('session.execution.') && ev.type !== 'session.execution.started') {
-              ended = true;
-              const msgs = await backend.messages(sessionId);
-              yield {
-                type: 'turn-end',
-                outcome: ev.type.split('.').pop()!,
-                error: ev.data?.error?.message,
-                userMessageId,
-                lastMessageId: msgs.at(-1)?.id,
-              };
-              break;
-            }
-            const mapped = mapEvent(ev);
-            if (mapped) yield mapped;
+        await api('POST', `/api/session/${sessionId}/prompt`, { text });
+        for await (const ev of events) {
+          if (ev.type === 'form.created' && ev.data?.form?.id) {
+            // The question tool (or any other form): the turn waits until answer() or dismiss().
+            const f = ev.data.form;
+            yield { type: 'question', question: { id: f.id, title: f.title ?? '', fields: (f.fields ?? []).filter((x: { hidden?: boolean }) => !x.hidden) } };
+            continue;
           }
+          if (ev.type.startsWith('session.execution.') && ev.type !== 'session.execution.started') {
+            const how = ev.type.split('.').pop();
+            yield {
+              type: 'turn-end',
+              outcome: how === 'succeeded' ? 'succeeded' : how === 'interrupted' || how === 'cancelled' ? 'interrupted' : 'failed',
+              error: ev.data?.error?.message,
+              lastMessageId: (await messages(sessionId)).at(-1)?.id,
+            };
+            return;
+          }
+          const mapped = mapEvent(ev);
+          if (mapped) yield mapped;
         }
       } finally {
         turns.delete(sessionId);
@@ -186,28 +181,13 @@ export async function createOpenCodeBackend({
       await api('DELETE', `/api/session/${sessionId}/form/${questionId}${q}`);
     },
 
-    async fork(sessionId, { before } = {}) {
-      const res = await api('POST', `/api/session/${sessionId}/fork`, before ? { before } : {});
+    async fork(sessionId, { upTo }) {
+      // OpenCode forks *before* a message: the one right after `upTo`.
+      const msgs = await messages(sessionId);
+      const next = msgs[msgs.findIndex((m) => m.id === upTo) + 1];
+      if (!msgs.some((m) => m.id === upTo) || !next) return { id: sessionId };
+      const res = await api('POST', `/api/session/${sessionId}/fork`, { before: next.id });
       return { id: res.data.id };
-    },
-
-    async messages(sessionId): Promise<AgentMessage[]> {
-      const res = await api('GET', `/api/session/${sessionId}/message?limit=200`);
-      return (res.data as any[])
-        .slice()
-        .reverse()
-        .map((m) => ({
-          id: m.id,
-          type: m.type,
-          text:
-            m.text ??
-            (Array.isArray(m.content)
-              ? m.content
-                  .filter((c: { type: string }) => c.type === 'text')
-                  .map((c: { text: string }) => c.text)
-                  .join('')
-              : undefined),
-        }));
     },
 
     async close() {

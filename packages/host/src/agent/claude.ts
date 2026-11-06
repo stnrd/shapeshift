@@ -1,0 +1,191 @@
+// Agent backend: Claude Code, through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk, an
+// optional dependency). Implements AgentBackend (./backend.ts).
+//
+// - Sessions are Claude Code sessions: the host picks the id up front, the first prompt creates it
+//   and later prompts resume it.
+// - Only the workspace's settings are loaded (settingSources: ['project']): its CLAUDE.md and
+//   .claude/skills, not the person's own ~/.claude. Of the skills, only the workspace's are enabled
+//   (not Claude Code's built-in ones).
+// - Questions: Claude Code's AskUserQuestion tool, caught in canUseTool. The tool call waits until
+//   the phone answers; the answer goes back as the tool's `answers`.
+// - Rollback: the SDK's forkSession, up to the last message of the turn to keep.
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Question, QuestionValue } from '@shapeshift/protocol';
+import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions } from './backend.ts';
+import { jsonState } from './state.ts';
+import { channel } from './stream.ts';
+
+const SKILLS = '.claude/skills';
+
+type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
+type SdkMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
+type PermissionResult = import('@anthropic-ai/claude-agent-sdk').PermissionResult;
+
+interface AskInput {
+  questions: { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }[];
+}
+
+/** AskUserQuestion's input as a Shapeshift question: one field per question, keyed by its text. */
+export function askToQuestion(id: string, input: AskInput): Question {
+  return {
+    id,
+    title: input.questions.length === 1 ? (input.questions[0]!.header ?? '') : 'Questions',
+    fields: input.questions.map((q) => ({
+      key: q.question,
+      type: q.multiSelect ? 'multiselect' : 'string',
+      ...(q.header && { title: q.header }),
+      description: q.question,
+      options: q.options.map((o) => ({ value: o.label, label: o.label, ...(o.description && { description: o.description }) })),
+      custom: true,
+    })),
+  };
+}
+
+/** A Shapeshift answer as AskUserQuestion's `answers`: question text -> label(s). */
+export const answersOf = (answer: Record<string, QuestionValue>) =>
+  Object.fromEntries(Object.entries(answer).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v)]));
+
+/** The file a Claude Code tool works on. */
+const pathOf = (input: Record<string, unknown>) => [input.file_path, input.notebook_path, input.path].find((p): p is string => typeof p === 'string');
+
+/** One SDK message as backend events (the text comes from the partial-message stream). */
+export function mapClaudeMessage(m: SdkMessage): AgentEvent[] {
+  if (m.type === 'stream_event' && !m.parent_tool_use_id) {
+    const e = m.event as { type: string; delta?: { type: string; text?: string; thinking?: string } };
+    if (e.type !== 'content_block_delta') return [];
+    if (e.delta?.type === 'text_delta' && e.delta.text) return [{ type: 'text', delta: e.delta.text }];
+    if (e.delta?.type === 'thinking_delta' && e.delta.thinking) return [{ type: 'reasoning', delta: e.delta.thinking }];
+    return [];
+  }
+  if (m.type === 'assistant' && !m.parent_tool_use_id) {
+    return (m.message.content as { type: string; name?: string; input?: Record<string, unknown> }[])
+      .filter((b) => b.type === 'tool_use' && b.name !== 'AskUserQuestion')
+      .map((b) => {
+        const path = pathOf(b.input ?? {});
+        return { type: 'tool', status: 'called', name: b.name!, edits: isEditTool(b.name), ...(path && { path }) };
+      });
+  }
+  if (m.type === 'result') {
+    return [{ type: 'usage', tokens: m.usage, cost: m.total_cost_usd }];
+  }
+  return [];
+}
+
+export async function createClaudeBackend({ bin, model, env, stateDir, log = () => {} }: BackendOptions): Promise<AgentBackend> {
+  let sdk: Sdk;
+  try {
+    sdk = await import('@anthropic-ai/claude-agent-sdk');
+  } catch {
+    throw new Error('the Claude backend needs @anthropic-ai/claude-agent-sdk: pnpm add @anthropic-ai/claude-agent-sdk');
+  }
+  const sessions = jsonState<{ directory: string; started: boolean }>(join(stateDir, 'sessions.json'));
+  const running = new Map<string, { interrupt(): Promise<unknown> }>();
+  // Open questions: question id -> how to finish the waiting tool call.
+  const open = new Map<string, (r: PermissionResult) => void>();
+
+  const session = (id: string) => {
+    const s = sessions.get(id);
+    if (!s) throw new Error(`unknown Claude session ${id} (sessions are known from createSession or fork)`);
+    return s;
+  };
+
+  const backend: AgentBackend = {
+    name: 'claude',
+    model,
+    files: { instructions: 'CLAUDE.md', skills: SKILLS },
+
+    async createSession({ directory }) {
+      const id = randomUUID();
+      sessions.set(id, { directory, started: false });
+      return { id };
+    },
+
+    async *prompt(sessionId, text) {
+      const s = session(sessionId);
+      const events = channel<AgentEvent>();
+      const q = sdk.query({
+        prompt: text,
+        options: {
+          cwd: s.directory,
+          ...(s.started ? { resume: sessionId } : { sessionId }),
+          ...(model && { model: model.id }),
+          ...(bin && { pathToClaudeCodeExecutable: bin }),
+          ...(env && { env: { ...process.env, ...env } }),
+          settingSources: ['project'],
+          skills: existsSync(join(s.directory, SKILLS)) ? readdirSync(join(s.directory, SKILLS)) : [],
+          permissionMode: 'default', // every tool goes through canUseTool
+          includePartialMessages: true,
+          // Everything in the workspace is allowed (as with OpenCode); AskUserQuestion becomes a question.
+          canUseTool: async (tool, input, { signal }) => {
+            if (tool !== 'AskUserQuestion') return { behavior: 'allow', updatedInput: input };
+            const id = randomUUID();
+            events.push({ type: 'question', question: askToQuestion(id, input as unknown as AskInput) });
+            return new Promise<PermissionResult>((resolve) => {
+              const finish = (r: PermissionResult) => {
+                open.delete(id);
+                resolve(r);
+              };
+              open.set(id, (r) => finish(r.behavior === 'allow' ? { ...r, updatedInput: { ...input, ...r.updatedInput } } : r));
+              signal.addEventListener('abort', () => finish({ behavior: 'deny', message: 'The turn was stopped.' }));
+            });
+          },
+          stderr: (line) => log('claude: ' + line.trimEnd()),
+        },
+      });
+      if (!s.started) sessions.set(sessionId, { ...s, started: true });
+      running.set(sessionId, q);
+      let last: string | undefined; // uuid of the last main-thread message: where a fork keeps up to
+      let end: AgentEvent | undefined;
+      void (async () => {
+        try {
+          for await (const m of q) {
+            if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && m.uuid) last = m.uuid;
+            for (const ev of mapClaudeMessage(m)) events.push(ev);
+            if (m.type === 'result') {
+              const failed = m.subtype !== 'success' || m.is_error;
+              const error = m.subtype === 'success' ? (m.is_error ? m.result : undefined) : m.errors?.join('; ') || m.subtype;
+              end = { type: 'turn-end', outcome: failed ? 'failed' : 'succeeded', error, lastMessageId: last };
+            }
+          }
+        } catch (e) {
+          end = { type: 'turn-end', outcome: /abort/i.test(String(e)) ? 'interrupted' : 'failed', error: String((e as Error).message ?? e), lastMessageId: last };
+        } finally {
+          events.push(end ?? { type: 'turn-end', outcome: 'interrupted', lastMessageId: last });
+          events.end();
+        }
+      })();
+      try {
+        for await (const ev of events) {
+          yield ev;
+          if (ev.type === 'turn-end') return;
+        }
+      } finally {
+        running.delete(sessionId);
+      }
+    },
+
+    async interrupt(sessionId) {
+      await running.get(sessionId)?.interrupt();
+    },
+
+    async answer(_sessionId, questionId, answer) {
+      const finish = open.get(questionId);
+      if (!finish) throw new Error('that question is no longer open');
+      finish({ behavior: 'allow', updatedInput: { answers: answersOf(answer) } });
+    },
+
+    async dismiss(_sessionId, questionId, message) {
+      open.get(questionId)?.({ behavior: 'deny', message: message ?? 'The user dismissed the question; decide yourself.' });
+    },
+
+    async fork(sessionId, { upTo }) {
+      const s = session(sessionId);
+      const r = await sdk.forkSession(sessionId, { dir: s.directory, upToMessageId: upTo });
+      sessions.set(r.sessionId, { directory: s.directory, started: true });
+      return { id: r.sessionId };
+    },
+  };
+  return backend;
+}
