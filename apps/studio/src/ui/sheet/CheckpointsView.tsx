@@ -113,11 +113,7 @@ export function CheckpointsView({ s }: { s: StudioState }) {
         ) : (
           <>
             <Button label={t('Start fresh')} wide onPress={() => setConfirmFresh(true)} disabled={!canStartFresh()} />
-            <Text style={[type.caption, styles.center]}>
-              {!canStartFresh()
-                ? t('Tap a checkpoint to go back to it. Start fresh needs the newer Shapeshift on your computer.')
-                : t('Tap a checkpoint to go back to it.')}
-            </Text>
+            <Text style={[type.caption, styles.center]}>{t('Tap a checkpoint to go back to it.')}</Text>
           </>
         )}
       </View>

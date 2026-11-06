@@ -83,9 +83,9 @@ export function undo() {
 }
 
 // ---------- checkpoints ----------
-// The host only takes "undo" from the phone (an undo right after an undo is a redo), and tells the
-// phone where that goes (undoId). Going anywhere else, and starting fresh, need `rollback { to }`
-// on the host (see the README).
+// The host takes "undo" from the phone (an undo right after an undo is a redo), and tells the
+// phone where that goes (undoId). Going anywhere else needs `rollback { to }` on the host (see
+// the README). Starting fresh is the host's reset, the same as /reset in the chat.
 export function canGoTo(id: string) {
   return idle() && id === getState().undoId;
 }
@@ -93,9 +93,11 @@ export function goTo(id: string) {
   if (canGoTo(id)) undo();
 }
 export function canStartFresh() {
-  return false;
+  return idle();
 }
-export function startFresh() {}
+export function startFresh() {
+  if (canStartFresh()) getClient()?.reset();
+}
 
 // ---------- sheet and screens ----------
 export function openSheet(tab: Tab = getState().sheet.tab) {

@@ -93,7 +93,6 @@ export const nl: Record<string, string> = {
   'Go back here': 'Ga hierheen terug',
   'Start fresh': 'Opnieuw beginnen',
   'Tap a checkpoint to go back to it.': 'Tik op een checkpoint om ernaar terug te gaan.',
-  'Tap a checkpoint to go back to it. Start fresh needs the newer Shapeshift on your computer.': 'Tik op een checkpoint om ernaar terug te gaan. Voor opnieuw beginnen is de nieuwere Shapeshift op je computer nodig.',
   'Start fresh?': 'Opnieuw beginnen?',
   'Your app goes back to empty, so you can make something new.': 'Je app wordt weer leeg, zodat je iets nieuws kunt maken.',
   'Your checkpoints stay, so you can come back to this app.': 'Je checkpoints blijven, zodat je terug kunt naar deze app.',
