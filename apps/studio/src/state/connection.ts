@@ -31,11 +31,10 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
 // plugin can use the camera once the OS allows it (docs/native-modules.md §4).
 export const runtime: Runtime = (hot.runtime ??= createRuntime({
   React,
+  jsxRuntime,
+  ReactNative,
   cordis,
-  modules: {
-    react: React,
-    'react/jsx-runtime': jsxRuntime,
-    'react-native': ReactNative,
+  native: {
     'react-native-vision-camera': visionCamera,
     'react-native-vision-camera-barcode-scanner': barcodeScanner,
   },

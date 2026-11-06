@@ -127,7 +127,7 @@ describe('connection', () => {
     let connections = 0;
     silent.on('connection', () => connections++);
     const lonely = createDeviceClient({
-      loader: createRuntime({ React, cordis, modules: {} }).loader,
+      loader: createRuntime({ React, cordis }).loader,
       deviceId: 'phone-2',
       fingerprint: { runtime: 'studio-0.1' },
       deadMs: 300,

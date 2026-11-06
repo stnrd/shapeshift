@@ -12,8 +12,8 @@
 //                   error boundary so a broken plugin component cannot take down the shell
 //   app data        useData(key, { version, initial, migrate }): persistent, versioned (data.ts)
 //
-// React and Cordis are passed in rather than imported, so plugins and the Studio share the
-// Studio's single copy of each.
+// React, React Native and Cordis are passed in rather than imported, so plugins and the Studio
+// share the Studio's single copy of each.
 
 import type { LoaderEvent } from '@shapeshift/protocol';
 import type * as CordisModule from 'cordis';
@@ -101,15 +101,30 @@ export interface Loader {
 
 export interface RuntimeOptions {
   React: typeof ReactModule;
+  /** react/jsx-runtime: what compiled plugin JSX calls. */
+  jsxRuntime?: object;
+  /** react-native. Tests pass a stand-in with just the components they render. */
+  ReactNative?: object;
   cordis: typeof CordisModule;
-  /** Modules plugins may require(), by id: react, react/jsx-runtime, react-native, ... */
-  modules?: Record<string, unknown>;
+  /**
+   * Native modules in the Studio binary, by package name. Callers check theirs against
+   * NATIVE_MODULES (`satisfies Record<NativeModuleId, unknown>`) so none is forgotten.
+   */
+  native?: Record<string, unknown>;
   storage?: DataBackend;
 }
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
-export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeOptions) {
+export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native = {}, storage }: RuntimeOptions) {
+  // What plugins may require() besides '@shapeshift/runtime' (the plugin API, see the loader).
+  const modules: Record<string, unknown> = {
+    ...native,
+    react: React,
+    cordis,
+    ...(jsxRuntime ? { 'react/jsx-runtime': jsxRuntime } : {}),
+    ...(ReactNative ? { 'react-native': ReactNative } : {}),
+  };
   const { Context, Service } = cordis;
   const h = React.createElement;
   const data = createData({ backend: storage, emit: (e) => loader.emit(e) });
@@ -251,7 +266,7 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
   // Shell-owned notice shown instead of a plugin whose data is newer than the plugin (after a
   // code rollback). Uses the Studio's own components; plugins cannot render or fake it.
   function DataNotice({ error, onRestored }: { error: NewerDataError; onRestored: () => void }) {
-    const RN = (modules['react-native'] ?? {}) as Record<string, ComponentType<any> | undefined>;
+    const RN = (ReactNative ?? {}) as Record<string, ComponentType<any> | undefined>;
     const View = RN.View ?? 'View';
     const Text = RN.Text ?? 'Text';
     const Pressable = RN.Pressable ?? 'Pressable';
@@ -366,7 +381,6 @@ export function createRuntime({ React, cordis, modules = {}, storage }: RuntimeO
   const pluginApi = { Slot, useShellState, useData, useNavigation, useParams };
   const requireShared = (id: string): unknown => {
     if (id === '@shapeshift/runtime') return pluginApi;
-    if (id === 'cordis') return cordis;
     if (id in modules) return modules[id];
     throw new Error(`module "${id}" is not available in this Studio build`);
   };

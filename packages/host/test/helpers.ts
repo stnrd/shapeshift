@@ -124,7 +124,7 @@ export function startPhone({
   locale,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
-  const rt = createRuntime({ React, cordis, modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': rn } });
+  const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis });
   const h = React.createElement;
   const r = TestRenderer.create(h(() => h('View', null, h(rt.Slot, { name: 'screen:home', fallback: h('Text', { testID: 'title' }, 'blank') }))));
   const chat: ChatEvent[] = [];

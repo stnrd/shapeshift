@@ -42,8 +42,9 @@ module.exports = { name: 'detail', inject: ['ui'], apply(ctx) { ctx.ui.screen('d
 async function boot() {
   const rt = createRuntime({
     React,
+    jsxRuntime,
+    ReactNative: { View: 'View', Text: 'Text', Pressable: 'Pressable' },
     cordis,
-    modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable' } },
   });
   await rt.data.ready;
   await new Promise((res) => setTimeout(res, 0)); // cordis starts the ui service asynchronously
@@ -154,7 +155,7 @@ describe('navigation', () => {
   });
 
   it('works without a navigator: params are empty, navigate is validated but does nothing', async () => {
-    const rt = createRuntime({ React, cordis, modules: { react: React, 'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable' } } });
+    const rt = createRuntime({ React, ReactNative: { View: 'View', Text: 'Text', Pressable: 'Pressable' }, cordis });
     await rt.data.ready;
     await new Promise((res) => setTimeout(res, 0));
     await act(async () => {

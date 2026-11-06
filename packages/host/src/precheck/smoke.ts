@@ -90,11 +90,10 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
 
   const rt = createRuntime({
     React,
+    jsxRuntime,
+    ReactNative,
     cordis,
-    modules: {
-      react: React,
-      'react/jsx-runtime': jsxRuntime,
-      'react-native': ReactNative,
+    native: {
       'react-native-vision-camera': visionCamera,
       'react-native-vision-camera-barcode-scanner': barcodeScanner,
     },
