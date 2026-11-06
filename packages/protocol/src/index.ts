@@ -26,6 +26,28 @@ export const PROTOCOL = 1;
 /** What this Studio binary is, so the host can refuse plugins built for another one. */
 export type Fingerprint = Record<string, string>;
 
+/**
+ * Native modules in the Studio binary that plugins may import: name -> version
+ * (apps/studio/package.json). The one list: the fingerprint, the host's nativeManifest, the
+ * Studio's module map and the pre-check mocks are all derived from or checked against it.
+ */
+export const NATIVE_MODULES = {
+  "react-native-vision-camera": "5.2.4",
+  "react-native-vision-camera-barcode-scanner": "5.2.4",
+} as const satisfies Record<string, string>;
+
+export type NativeModuleId = keyof typeof NATIVE_MODULES;
+
+/** What the current Studio build reports in `hello`. */
+export const STUDIO_FINGERPRINT: Fingerprint = {
+  runtime: "studio-0.1",
+  rn: "0.88.1",
+  hermes: "260318099.0.5",
+  native: Object.entries(NATIVE_MODULES)
+    .map(([name, version]) => `${name}@${version}`)
+    .join(","),
+};
+
 /** Plugin name -> content hash of its compiled code. */
 export type PluginSet = Record<string, string>;
 

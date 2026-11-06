@@ -42,13 +42,16 @@ export {
   type Socket,
 } from './device';
 export {
+  NATIVE_MODULES,
   PROTOCOL,
   ROOT,
+  STUDIO_FINGERPRINT,
   summarize,
   type CheckpointInfo,
   type ChatEvent,
   type History,
   type LoaderEvent,
+  type NativeModuleId,
   type Summary,
   type Question,
   type QuestionField,

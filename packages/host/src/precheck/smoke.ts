@@ -13,6 +13,7 @@
 //   nav           navigate() to a screen no plugin registers
 //
 // This file is bundled (build.ts) and runs inside a worker, not imported by the host directly.
+import type { NativeModuleId } from '@shapeshift/protocol';
 import { createRuntime } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
 import React from 'react';
@@ -26,6 +27,12 @@ import { fatal } from './native/globals.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { barcodeScanner, visionCamera } from './native/camera.js';
 import type { PrecheckProblem, SmokeResult } from './types.ts';
+
+// Every native module in the Studio binary, mocked (native/). Missing one is a type error.
+const NATIVE_MOCKS = {
+  'react-native-vision-camera': visionCamera,
+  'react-native-vision-camera-barcode-scanner': barcodeScanner,
+} satisfies Record<NativeModuleId, unknown>;
 
 const TEXT_HOSTS = new Set(['RCTText', 'RCTVirtualText', 'AndroidTextInput', 'RCTSinglelineTextInputView', 'RCTMultilineTextInputView']);
 const REACT_WARNINGS: [RegExp, string | null][] = [
@@ -88,16 +95,7 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
   };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-  const rt = createRuntime({
-    React,
-    jsxRuntime,
-    ReactNative,
-    cordis,
-    native: {
-      'react-native-vision-camera': visionCamera,
-      'react-native-vision-camera-barcode-scanner': barcodeScanner,
-    },
-  });
+  const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis, native: NATIVE_MOCKS });
   await new Promise<void>((r) => setTimeout(() => r(), 0)); // cordis starts services asynchronously
   const ui = rt.root.ui as unknown as { slots: Map<string, { fiber: { uid: number | null } }[]> };
   const pluginOf = (fiber: { uid: number | null } | undefined) => (fiber ? rt.loader.byFiber.get(fiber.uid) : undefined);

@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
+import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
 import { createOpenCodeBackend } from './agent/opencode.ts';
 import { createChat } from './chat.ts';
@@ -16,21 +17,9 @@ import { createHost, type Host, type Project } from './host.ts';
 import { createMenu } from './menu.ts';
 import { terminalQr } from './qr.ts';
 
-/** Native modules in the Studio binary that plugins may import: name -> version (apps/studio/package.json). */
-export const NATIVE_MANIFEST: Record<string, string> = {
-  'react-native-vision-camera': '5.2.4',
-  'react-native-vision-camera-barcode-scanner': '5.2.4',
-};
-
-/** What the Studio app reports in `hello`; must match apps/studio/src/platform/fingerprint.ts. */
-export const STUDIO_FINGERPRINT = {
-  runtime: 'studio-0.1',
-  rn: '0.88.1',
-  hermes: '260318099.0.5',
-  native: Object.entries(NATIVE_MANIFEST)
-    .map(([name, version]) => `${name}@${version}`)
-    .join(','),
-};
+/** Native modules in the Studio binary that plugins may import: name -> version. */
+export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
+export { STUDIO_FINGERPRINT };
 
 const HELP = `Usage: shapeshift [serve] [options]
 

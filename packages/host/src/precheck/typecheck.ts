@@ -3,10 +3,11 @@
 // Uses TypeScript 7 (the native tsc). Settings aim at real bugs, not style: strict null checks on,
 // implicit any allowed (agents write `ctx: any` a lot).
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NATIVE_MODULES } from '@shapeshift/protocol';
 import type { PrecheckProblem } from './types.ts';
 
 const require = createRequire(import.meta.url);
@@ -14,6 +15,16 @@ const TSC = join(dirname(require.resolve('typescript/package.json')), 'bin/tsc')
 const ENV = fileURLToPath(new URL('./plugin-env.d.ts', import.meta.url));
 // Types resolve from the host's own node_modules, not the workspace (the workspace has none).
 const TYPES_ROOT = dirname(dirname(require.resolve('react-native/package.json')));
+
+// Native modules in the Studio binary (NATIVE_MODULES), mapped to the declarations their
+// package.json points at.
+const NATIVE_PATHS = Object.fromEntries(
+  Object.keys(NATIVE_MODULES).map((name) => {
+    const dir = join(TYPES_ROOT, name);
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { types?: string; typings?: string };
+    return [name, [join(dir, pkg.types ?? pkg.typings ?? 'index.d.ts')]];
+  }),
+);
 
 export async function typecheck(workspaceDir: string) {
   const workspace = resolve(workspaceDir);
@@ -43,9 +54,7 @@ export async function typecheck(workspaceDir: string) {
             react: [join(TYPES_ROOT, '@types/react/index.d.ts')],
             'react/jsx-runtime': [join(TYPES_ROOT, '@types/react/jsx-runtime.d.ts')],
             cordis: [join(TYPES_ROOT, 'cordis/lib/index.d.ts')],
-            // Native modules in the Studio binary (NATIVE_MANIFEST in cli.ts).
-            'react-native-vision-camera': [join(TYPES_ROOT, 'react-native-vision-camera/lib/index.d.ts')],
-            'react-native-vision-camera-barcode-scanner': [join(TYPES_ROOT, 'react-native-vision-camera-barcode-scanner/lib/index.d.ts')],
+            ...NATIVE_PATHS,
           },
           incremental: true,
           tsBuildInfoFile: join(dir, 'tsbuildinfo'),

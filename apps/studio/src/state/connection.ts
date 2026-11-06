@@ -4,11 +4,9 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
-import * as visionCamera from 'react-native-vision-camera';
-import * as barcodeScanner from 'react-native-vision-camera-barcode-scanner';
-import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
+import { createDeviceClient, createRuntime, STUDIO_FINGERPRINT, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { deviceLocale, t } from '../i18n';
-import { FINGERPRINT } from '../platform/fingerprint';
+import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
 import { dismissToast, getState, resetState, showToast, update } from './store';
@@ -27,17 +25,13 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
 };
 
 // The shared modules plugins get through require(): one React, one React Native, one Cordis, and
-// the native modules in this binary (FINGERPRINT.native). No per-plugin permission gate yet: any
-// plugin can use the camera once the OS allows it (docs/native-modules.md §4).
+// the native modules in this binary (platform/native.ts).
 export const runtime: Runtime = (hot.runtime ??= createRuntime({
   React,
   jsxRuntime,
   ReactNative,
   cordis,
-  native: {
-    'react-native-vision-camera': visionCamera,
-    'react-native-vision-camera-barcode-scanner': barcodeScanner,
-  },
+  native: nativeModules,
   storage: dataBackend,
 }));
 
@@ -88,7 +82,7 @@ export function startStudio() {
     const client: DeviceClient = (hot.client = createDeviceClient({
       loader: runtime.loader,
       deviceId,
-      fingerprint: FINGERPRINT,
+      fingerprint: STUDIO_FINGERPRINT,
       locale: deviceLocale(),
       store: deviceStore,
       ...(url ? { url } : {}),
