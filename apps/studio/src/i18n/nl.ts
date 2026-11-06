@@ -116,4 +116,5 @@ export const nl: Record<string, string> = {
   'Unpair this phone?': 'Deze telefoon ontkoppelen?',
   'Unpair': 'Ontkoppelen',
   'Unpairing the phone failed: {{error}}': 'Ontkoppelen van de telefoon is mislukt: {{error}}',
+  'Started from scratch: all plugins are removed. Undo brings them back.': 'Opnieuw begonnen: alle plugins zijn verwijderd. Met ongedaan maken krijg je ze terug.',
 };

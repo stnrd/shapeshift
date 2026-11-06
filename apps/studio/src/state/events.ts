@@ -67,6 +67,12 @@ export function handleHostEvent(ev: HostEvent) {
       break;
 
     case 'status': {
+      // A reset is done when it is announced: no turn follows, so don't show progress.
+      if (ev.phase === 'reset') {
+        update({ progress: null, items: closeQuestions() });
+        pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Started from scratch: all plugins are removed. Undo brings them back.'), at: Date.now() });
+        break;
+      }
       const step = PHASE_STEP[ev.phase] ?? 'changing';
       const turn = ev.turn ?? state.progress?.turn ?? null;
       // "working" starts with reading the request; it becomes "changing" once the reply streams.
