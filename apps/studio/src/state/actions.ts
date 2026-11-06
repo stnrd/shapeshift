@@ -3,29 +3,32 @@
 import { Alert } from 'react-native';
 import type { QuestionValue } from '@shapeshift/runtime';
 import { t } from '../i18n';
-import { getClient, resetPhone } from './connection';
+import { getClient, unpairPhone } from './connection';
 import { dismissToast, getState, nextId, pushItem, update, type Tab } from './store';
 
 const connected = () => getState().link === 'connected';
 const idle = () => connected() && !getState().progress;
 
 // Hidden commands for power users, typed in the chat bar and handled on the phone (never sent to
-// the agent). They also work when the phone isn't connected.
-export const isCommand = (text: string) => text.trim().toLowerCase() === '/reset';
+// the agent as a message):
+//   /unpair   forget the pairing and delete the app data on this phone (works offline)
+const COMMANDS: Record<string, () => void> = { '/unpair': unpair };
+const commandOf = (text: string) => COMMANDS[text.trim().toLowerCase()];
+export const isCommand = (text: string) => !!commandOf(text);
 
-function runCommand() {
+function unpair() {
   Alert.alert(
-    t('Reset this phone?'),
+    t('Unpair this phone?'),
     t('It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.'),
     [
       { text: t('Cancel'), style: 'cancel' },
       {
-        text: t('Reset'),
+        text: t('Unpair'),
         style: 'destructive',
         onPress: () => {
-          resetPhone().catch((e: unknown) => {
-            console.warn('[shapeshift] reset failed', e);
-            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Resetting the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }), at: Date.now() });
+          unpairPhone().catch((e: unknown) => {
+            console.warn('[shapeshift] unpair failed', e);
+            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Unpairing the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }), at: Date.now() });
           });
         },
       },
@@ -34,8 +37,9 @@ function runCommand() {
 }
 
 export function sendMessage(text: string) {
-  if (isCommand(text)) {
-    runCommand();
+  const command = commandOf(text);
+  if (command) {
+    command();
     return true;
   }
   const client = getClient();

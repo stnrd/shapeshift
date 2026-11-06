@@ -134,11 +134,11 @@ function pairingFailed() {
 }
 
 /**
- * Reset the phone (/reset in the chat): forget the pairing, delete the plugin code cache and the
+ * Unpair the phone (/unpair in the chat): forget the pairing, delete the plugin code cache and the
  * app data on this phone, unload the plugins and go back to the Welcome screen. The computer's
  * workspace (plugins, history) is untouched; pairing again with it brings the plugins back.
  */
-export async function resetPhone() {
+export async function unpairPhone() {
   await startStudio().catch(() => {});
   hot.client?.close();
   hot.client = undefined;
