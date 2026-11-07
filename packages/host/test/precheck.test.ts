@@ -1,6 +1,7 @@
 // Pre-checks on Node: type check + render/interaction smoke test with the real React Native JS,
 // over plugins that are each broken in one specific way, plus a large plugin that must pass (no
 // false alarms). Ported from the spike's test/precheck.mjs.
+import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ensureBundle, precheckWorkspace, type PrecheckResult } from '../src/precheck/index.ts';
 import { makeWorkspace, removeWorkspaces } from './helpers.ts';
@@ -80,5 +81,45 @@ export default { name: 'nav', inject: ['ui'], apply(ctx: Context) {
     expect(r.problems.filter((p) => p.kind === 'type'), show(r)).toEqual([]);
     expect(has(r, 'nav', /"settings"/), show(r)).toBe(true);
     expect(has(r, 'nav', /"detail"/)).toBe(false);
+  });
+
+  it('passes a plugin with a WebView like the skill example, rendered with the mock', async () => {
+    const ws = makeWorkspace();
+    ws.write(
+      'docs',
+      `import { useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { WebView } from 'react-native-webview'
+import type { Context } from 'cordis'
+const html = '<button onclick="window.ReactNativeWebView.postMessage(JSON.stringify({ type: \\'tap\\' }))">Tap</button>'
+const htmlSource = { html }
+function Home() {
+  const ref = useRef<WebView>(null)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [canGoBack, setCanGoBack] = useState(false)
+  const [taps, setTaps] = useState(0)
+  const source = useMemo(() => ({ uri: 'https://example.com' }), [])
+  return <View style={{ flex: 1 }}>
+    <WebView ref={ref} source={source} style={{ flex: 1 }} originWhitelist={['https://example.com']}
+      mediaCapturePermissionGrantType="deny" geolocationEnabled={false}
+      onLoadStart={() => { setLoading(true); setFailed(false) }} onLoadEnd={() => setLoading(false)}
+      onError={() => setFailed(true)} onHttpError={(e) => { if (e.nativeEvent.statusCode >= 400) setFailed(true) }}
+      onNavigationStateChange={(s) => setCanGoBack(s.canGoBack)} />
+    {loading && !failed && <ActivityIndicator />}
+    <Text>{loading ? 'Loading' : 'Loaded'}</Text>
+    {canGoBack && <Pressable onPress={() => ref.current?.goBack()}><Text>Back</Text></Pressable>}
+    <Pressable onPress={() => ref.current?.reload()}><Text>Reload</Text></Pressable>
+    <WebView source={htmlSource} style={{ height: 80 }} onMessage={(e) => {
+      try { if (JSON.parse(e.nativeEvent.data)?.type === 'tap') setTaps((n) => n + 1) } catch {}
+    }} />
+    <Text>{taps} taps</Text>
+  </View>
+}
+export default { name: 'docs', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`,
+    );
+    const r = await precheckWorkspace(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    expect(r.ok, show(r)).toBe(true);
+    expect(r.screens['screen:home']).toMatch(/Loaded/);
   });
 });

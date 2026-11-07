@@ -26,12 +26,15 @@ import { calls } from './native/modules.js';
 import { fatal } from './native/globals.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { barcodeScanner, visionCamera } from './native/camera.js';
+// @ts-expect-error plain JS mocks (see native/)
+import { webview } from './native/webview.js';
 import type { PrecheckProblem, SmokeResult } from './types.ts';
 
 // Every native module in the Studio binary, mocked (native/). Missing one is a type error.
 const NATIVE_MOCKS = {
   'react-native-vision-camera': visionCamera,
   'react-native-vision-camera-barcode-scanner': barcodeScanner,
+  'react-native-webview': webview,
 } satisfies Record<NativeModuleId, unknown>;
 
 const TEXT_HOSTS = new Set(['RCTText', 'RCTVirtualText', 'AndroidTextInput', 'RCTSinglelineTextInputView', 'RCTMultilineTextInputView']);

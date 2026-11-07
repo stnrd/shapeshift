@@ -5,8 +5,10 @@
 import type { NativeModuleId } from '@shapeshift/runtime';
 import * as visionCamera from 'react-native-vision-camera';
 import * as barcodeScanner from 'react-native-vision-camera-barcode-scanner';
+import * as webview from 'react-native-webview';
 
 export const nativeModules = {
   'react-native-vision-camera': visionCamera,
   'react-native-vision-camera-barcode-scanner': barcodeScanner,
+  'react-native-webview': webview,
 } satisfies Record<NativeModuleId, unknown>;
