@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
-import i18n, { languageOf } from '../src/i18n';
+import i18n, { languageOf, uiLocale } from '../src/i18n';
 import { en } from '../src/i18n/en';
 import { nl } from '../src/i18n/nl';
 
@@ -32,6 +32,16 @@ it('picks Dutch for any Dutch locale and English for everything else', () => {
   expect(languageOf('en-GB')).toBe('en');
   expect(languageOf('de-DE')).toBe('en');
   expect(languageOf('nn-NO')).toBe('en');
+  expect(languageOf('nla-CM')).toBe('en'); // Ngombale, not Dutch
+});
+
+it('formats dates for the phone locale, unless the UI fell back to another language', async () => {
+  const intl = jest.spyOn(Intl, 'DateTimeFormat').mockReturnValue({ resolvedOptions: () => ({ locale: 'nl-BE' }) } as never);
+  await i18n.changeLanguage('nl');
+  expect(uiLocale()).toBe('nl-BE');
+  await i18n.changeLanguage('en');
+  expect(uiLocale()).toBe('en');
+  intl.mockRestore();
 });
 
 it('translates with plurals and placeholders', async () => {
