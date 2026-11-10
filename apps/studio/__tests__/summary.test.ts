@@ -36,4 +36,8 @@ describe('summarize a title and bullets', () => {
   it('keeps at most two bullets', () => {
     expect(summarize('New list\n- a\n- b\n- c').details).toEqual(['a', 'b']);
   });
+
+  it('uses the first bullet as the title when there are only bullets', () => {
+    expect(summarize('- Added a list\n- Tap to add\n- Swipe to delete\n- Drag to sort')).toEqual({ title: 'Added a list', details: ['Tap to add', 'Swipe to delete'] });
+  });
 });
