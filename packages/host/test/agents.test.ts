@@ -156,6 +156,10 @@ describe('pi over RPC (fake pi)', () => {
       const { argv, cwd } = JSON.parse(readFileSync(log, 'utf8').split('\n')[0]!);
       expect(cwd).toBe(ws);
       expect(argv).toEqual(expect.arrayContaining(['--mode', 'rpc', '--no-skills', '--provider', 'deepseek', '--model', 'deepseek-chat']));
+
+      const other = tmp();
+      await backend.createSession({ directory: other }); // pi restarts there
+      expect(JSON.parse(readFileSync(log, 'utf8').trim().split('\n').at(-1)!).cwd).toBe(other);
     } finally {
       await backend.close?.();
     }

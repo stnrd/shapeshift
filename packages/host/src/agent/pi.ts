@@ -64,10 +64,12 @@ export async function createPiBackend({ bin = 'pi', model, env, workspace, state
     const skills = existsSync(join(dir, SKILLS)) ? readdirSync(join(dir, SKILLS)).map((s) => join(dir, SKILLS, s)) : [];
     const args = ['--mode', 'rpc', '--session-dir', join(stateDir, 'sessions'), '--no-skills', ...skills.flatMap((s) => ['--skill', s])];
     if (model) args.push('--provider', model.providerID, '--model', model.id);
-    proc = spawn(bin, args, { cwd: dir, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, { cwd: dir, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    proc = child;
     proc.on('error', (e) => log('pi: ' + e.message));
     proc.on('exit', (code) => {
       log(`pi exited (${code})`);
+      if (proc !== child) return; // replaced (createSession in another directory): the new one's requests aren't ours
       for (const p of pending.values()) p.reject(new Error(`pi exited (${code})`));
       pending.clear();
       onEvent?.({ type: 'agent_end', messages: [{ role: 'assistant', stopReason: 'error', errorMessage: `pi exited (${code})` }] });
