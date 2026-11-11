@@ -114,8 +114,15 @@ function subscribe(l: () => void) {
   };
 }
 
-export function useStudio(): StudioState {
-  return useSyncExternalStore(subscribe, getState);
+/**
+ * The whole state, or one slice of it: with a selector the component only re-renders when that
+ * slice changes. Use one where the whole state isn't needed: a streamed reply updates the store
+ * for every few words. The selector must return a stable value (a field, not a new object).
+ */
+export function useStudio(): StudioState;
+export function useStudio<T>(select: (s: StudioState) => T): T;
+export function useStudio<T>(select?: (s: StudioState) => T): StudioState | T {
+  return useSyncExternalStore<StudioState | T>(subscribe, select ? () => select(hot.state) : getState);
 }
 
 // ---------- helpers shared by events and actions ----------
