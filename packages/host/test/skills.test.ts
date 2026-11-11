@@ -27,19 +27,20 @@ it('ships a skill for every native module in the Studio build', () => {
 });
 
 it('puts the skills in the workspace and lists them in AGENTS.md', async () => {
-  const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES, 'fake-haptics': '1.0.0' } });
+  const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES, 'fake-module': '1.0.0' } });
   host = await createHost({ dir: ws.dir });
   mkdirSync(join(ws.dir, '.claude', 'skills', 'removed-module'), { recursive: true }); // from an older build
   createChat({ host, backend: fakeBackend([]) });
 
   const skills = join(ws.dir, '.claude', 'skills');
-  expect(readdirSync(skills).sort()).toEqual(Object.keys(NATIVE_MODULES).sort()); // no skill for fake-haptics, old one gone
+  expect(readdirSync(skills).sort()).toEqual(Object.keys(NATIVE_MODULES).sort()); // no skill for fake-module, old one gone
   expect(readFileSync(join(skills, 'react-native-vision-camera', 'SKILL.md'), 'utf8')).toMatch(/^---\nname: react-native-vision-camera\n/);
 
   const agents = readFileSync(join(ws.dir, 'AGENTS.md'), 'utf8');
   expect(agents).not.toContain('{{native-modules}}');
   expect(agents).toContain('- Camera: `react-native-vision-camera` 5.2.4');
   expect(agents).toContain('- Barcode and QR scanning: `react-native-vision-camera-barcode-scanner` 5.2.4');
+  expect(agents).toContain('- Haptics: `react-native-haptic-feedback` 3.0.0');
   expect(agents).not.toContain('useBarcodeScannerOutput'); // the API is in the skill, not in every prompt
 
   // Not part of the checkpoints.

@@ -122,4 +122,47 @@ export default { name: 'docs', inject: ['ui'], apply(ctx: Context) { ctx.ui.scre
     expect(r.ok, show(r)).toBe(true);
     expect(r.screens['screen:home']).toMatch(/Loaded/);
   });
+
+  it('passes a plugin with haptics like the skill examples, pressed with the mock', async () => {
+    const ws = makeWorkspace();
+    ws.write(
+      'buzz',
+      `import { useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { Patterns, TouchableHaptic, impact, pattern, trigger, triggerPattern } from 'react-native-haptic-feedback'
+import type { Context } from 'cordis'
+const LEVEL_UP = pattern('oO.O')
+function Home() {
+  const [count, setCount] = useState(0)
+  return <View>
+    <Pressable onPress={() => trigger(count % 2 ? 'notificationSuccess' : 'notificationError')}><Text>Save</Text></Pressable>
+    <TouchableHaptic hapticType="impactMedium" onPress={() => setCount((n) => n + 1)}><Text>Add one</Text></TouchableHaptic>
+    <Pressable onPress={() => { impact('impactHeavy', 0.3); triggerPattern(LEVEL_UP); triggerPattern(Patterns.heartbeat) }}><Text>Level up</Text></Pressable>
+    <Text>{count} taps, {LEVEL_UP.length} pulses</Text>
+  </View>
+}
+export default { name: 'buzz', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`,
+    );
+    const r = await precheckWorkspace(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    expect(r.ok, show(r)).toBe(true);
+    expect(r.screens['screen:home']).toMatch(/3 pulses/);
+  });
+
+  it('fails a haptic pattern with a character pattern() does not know', async () => {
+    const ws = makeWorkspace();
+    ws.write(
+      'buzz',
+      `import { Pressable, Text } from 'react-native'
+import { pattern, triggerPattern } from 'react-native-haptic-feedback'
+import type { Context } from 'cordis'
+const notation: string = 'oXo'
+function Home() {
+  return <Pressable onPress={() => triggerPattern(pattern(notation))}><Text>Buzz</Text></Pressable>
+}
+export default { name: 'buzz', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`,
+    );
+    const r = await precheckWorkspace(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    expect(r.ok).toBe(false);
+    expect(show(r)).toMatch(/invalid character "X"/);
+  });
 });

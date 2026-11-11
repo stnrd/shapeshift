@@ -36,6 +36,7 @@ export const NATIVE_MODULES = {
   "react-native-vision-camera": "5.2.4",
   "react-native-vision-camera-barcode-scanner": "5.2.4",
   "react-native-webview": "17.1.0",
+  "react-native-haptic-feedback": "3.0.0",
 } as const satisfies Record<string, string>;
 
 export type NativeModuleId = keyof typeof NATIVE_MODULES;
