@@ -18,6 +18,7 @@ const ws = makeWorkspace();
 const steps: Step[] = [];
 const backend: AgentBackend = {
   name: 'fake',
+  files: { instructions: 'AGENTS.md', skills: '.claude/skills' },
   async createSession() {
     return { id: 'ses_h' };
   },
@@ -25,10 +26,7 @@ const backend: AgentBackend = {
     const step = steps.shift()!;
     if (step.write !== undefined) ws.write('home', step.write);
     yield { type: 'text', delta: step.reply };
-    yield { type: 'turn-end', outcome: 'succeeded', userMessageId: 'u', lastMessageId: 'm' };
-  },
-  async messages() {
-    return [];
+    yield { type: 'turn-end', outcome: 'succeeded', lastMessageId: 'm' };
   },
   async fork() {
     return { id: 'ses_h2' };

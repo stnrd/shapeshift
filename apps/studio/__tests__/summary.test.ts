@@ -20,3 +20,20 @@ describe('summarize', () => {
     expect(summarize('')).toEqual({ title: 'Changed your app', details: [] });
   });
 });
+
+describe('summarize a title and bullets', () => {
+  it('uses the first line as the title and the bullets as details', () => {
+    expect(summarize('Added a barcode scanner\n- Scan a product with the back camera\n- The last code shows under the camera')).toEqual({
+      title: 'Added a barcode scanner',
+      details: ['Scan a product with the back camera', 'The last code shows under the camera'],
+    });
+  });
+
+  it('drops markdown and a "Title:" label', () => {
+    expect(summarize('**Title: Darker buttons.**\n\n* The buttons are dark blue now.')).toEqual({ title: 'Darker buttons', details: ['The buttons are dark blue now'] });
+  });
+
+  it('keeps at most two bullets', () => {
+    expect(summarize('New list\n- a\n- b\n- c').details).toEqual(['a', 'b']);
+  });
+});

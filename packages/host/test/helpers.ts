@@ -71,6 +71,7 @@ export function fakeBackend(steps: (() => void)[], o: { tool?: boolean } = {}) {
   let n = 0;
   const backend: AgentBackend & { prompts: string[] } = {
     name: 'fake',
+    files: { instructions: 'AGENTS.md', skills: '.claude/skills' },
     model: { providerID: 'test', id: 'scripted' },
     prompts,
     async createSession() {
@@ -79,12 +80,9 @@ export function fakeBackend(steps: (() => void)[], o: { tool?: boolean } = {}) {
     async *prompt(_sid, text): AsyncIterable<AgentEvent> {
       prompts.push(text);
       steps[n++]?.();
-      if (o.tool) yield { type: 'tool', status: 'called', name: 'write', input: { path: 'plugins/home/index.tsx' } };
+      if (o.tool) yield { type: 'tool', status: 'called', name: 'write', edits: true, path: 'plugins/home/index.tsx' };
       yield { type: 'text', delta: 'done' };
-      yield { type: 'turn-end', outcome: 'succeeded', userMessageId: 'u' + n, lastMessageId: 'm' + n };
-    },
-    async messages() {
-      return [];
+      yield { type: 'turn-end', outcome: 'succeeded', lastMessageId: 'm' + n };
     },
     async fork() {
       return { id: 'ses_fork' };
@@ -124,7 +122,7 @@ export function startPhone({
   locale,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
-  const rt = createRuntime({ React, cordis, modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': rn } });
+  const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis });
   const h = React.createElement;
   const r = TestRenderer.create(h(() => h('View', null, h(rt.Slot, { name: 'screen:home', fallback: h('Text', { testID: 'title' }, 'blank') }))));
   const chat: ChatEvent[] = [];

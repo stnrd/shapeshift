@@ -18,11 +18,20 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentBackend, TurnEnd } from './agent/backend.ts';
+import { excludeFromGit, nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
 import type { CheckpointResult, Host, HostEvent, RollbackResult } from './host.ts';
 import type { PrecheckProblem, PrecheckResult } from './precheck/types.ts';
 
 const INSTRUCTIONS = fileURLToPath(new URL('./agent/AGENTS.md', import.meta.url));
+// AGENTS.md's rule about asking the user, for harnesses with and without a question tool.
+const QUESTIONS_TOOL =
+  'If you need a decision from the user, use the question tool and offer a few options; they answer\n' +
+  "  on their phone and your turn carries on. Don't ask what you can reasonably decide yourself.";
+const QUESTIONS_REPLY =
+  'If you need a decision from the user, ask it as the last line of your reply (with a few options)\n' +
+  "  and don't change the app in that reply; they answer in their next message. Don't ask what you can\n" +
+  '  reasonably decide yourself.';
 
 /** What the chat sheet shows: a protocol chat event, before the host numbers and sends it. */
 export type ChatEmit = ChatEventBody;
@@ -79,9 +88,23 @@ export function answerText(q: Question, answer: Record<string, QuestionValue>) {
 
 export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, log = () => {} }: ChatOptions) {
   const directory = host.dir;
-  // Workspace instructions every coding agent reads (OpenCode, Claude Code and Codex all read AGENTS.md).
-  const instructions = readFileSync(INSTRUCTIONS, 'utf8');
-  if (!existsSync(join(directory, 'AGENTS.md'))) writeFileSync(join(directory, 'AGENTS.md'), instructions);
+  // Workspace instructions (agent/AGENTS.md), in the file the harness reads: AGENTS.md, or CLAUDE.md
+  // for Claude Code. The file is ours (the agent only changes plugins/): it's replaced when a new host
+  // ships new rules, and again after a rollback, which would otherwise bring back the version from
+  // that checkpoint. Native modules: one skill each in the workspace, and a short list of them here.
+  const skills = skillsFor(host.project.nativeManifest ?? {});
+  writeSkills(directory, skills, backend.files.skills);
+  const instructions = readFileSync(INSTRUCTIONS, 'utf8')
+    .replace('{{native-modules}}', nativeModulesSection(skills))
+    .replace('{{questions}}', backend.answer ? QUESTIONS_TOOL : QUESTIONS_REPLY);
+  const workspaceInstructions = join(directory, backend.files.instructions);
+  if (backend.files.instructions !== 'AGENTS.md') excludeFromGit(directory, backend.files.instructions);
+  const writeInstructions = () => {
+    if (!existsSync(workspaceInstructions) || readFileSync(workspaceInstructions, 'utf8') !== instructions) {
+      writeFileSync(workspaceInstructions, instructions);
+    }
+  };
+  writeInstructions();
 
   // Anonymous crash feedback (feedback.ts): which instructions version produced which problems.
   if (feedback) {
@@ -143,8 +166,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         reply += ev.delta;
         emit({ type: 'text', turn, delta: ev.delta });
       } else if (ev.type === 'tool' && ev.status === 'called') {
-        const path = ev.input?.path ?? ev.input?.filePath;
-        emit({ type: 'tool', turn, ...(ev.name !== undefined && { name: ev.name }), ...(typeof path === 'string' && { path }) });
+        emit({ type: 'tool', turn, name: ev.name, ...(ev.path && { path: ev.path }) });
       } else if (ev.type === 'question') {
         if (!backend.answer) {
           // A backend that can ask but not take answers would hang the turn.
@@ -283,7 +305,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
               problems.map((p) => '- ' + p).join('\n') +
               '\nFix it.',
           );
-          if (!summary.title || summary.title === summarize('').title) summary = summarize(end.reply);
+          // The fix reply summarizes the whole change again (AGENTS.md); a reply without bullets
+          // ("Fixed it.") only replaces a missing title.
+          if (/^\s*[-*•]\s/m.test(end.reply) || !summary.title || summary.title === summarize('').title) summary = summarize(end.reply);
           since = Date.now();
           cp = await checkAndCommit(`${text} (fix ${fixes})`);
         }
@@ -345,12 +369,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
      */
     async rollback(commit: string): Promise<RollbackResult & { sessionId: string | null }> {
       const r = await host.rollback(commit);
-      const [backendName, sid] = (r.conversation.session ?? '').split(':');
+      writeInstructions();
+      // Stored as "<backend>:<session id>"; a session of another harness can't be continued.
+      const session = r.conversation.session ?? '';
+      const backendName = session.slice(0, session.indexOf(':'));
+      const sid = session.slice(session.indexOf(':') + 1);
       if (backendName === backend.name && sid) {
-        const msgs = await backend.messages(sid);
-        const i = msgs.findIndex((m) => m.id === r.conversation.message);
-        const next = i >= 0 ? msgs[i + 1] : undefined;
-        sessionId = next ? (await backend.fork(sid, { before: next.id })).id : sid;
+        const upTo = r.conversation.message;
+        sessionId = upTo ? (await backend.fork(sid, { upTo })).id : sid;
         toldLocale = null;
       }
       // Where the app is now, as the phone's checkpoint list names it.
@@ -411,6 +437,15 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       };
       host.onUndo = () => {
         chat.undo().catch((e) => log('undo failed: ' + e));
+      };
+      host.onReset = () => {
+        try {
+          const r = chat.reset();
+          if (r) log(`workspace reset from the phone (commit ${r.commit.slice(0, 8)})`);
+        } catch (e) {
+          log('reset failed: ' + (e as Error).message);
+          emit({ type: 'error', message: 'Reset failed: ' + ((e as Error).message ?? e) });
+        }
       };
       // Crashes while the user is just using the app (no agent turn running) are reported too.
       if (feedback) {

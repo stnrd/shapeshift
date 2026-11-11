@@ -1,4 +1,4 @@
-// Resetting the phone (/reset in the Studio): plugins, shell state and app data are gone without
+// Unpairing the phone (/unpair in the Studio): plugins, shell state and app data are gone without
 // restarting the app, and loading the same plugin again starts from empty data.
 import { describe, expect, it } from 'vitest';
 import { act } from 'react-test-renderer';

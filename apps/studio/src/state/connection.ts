@@ -4,9 +4,9 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
-import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
+import { createDeviceClient, createRuntime, STUDIO_FINGERPRINT, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
 import { deviceLocale, t } from '../i18n';
-import { FINGERPRINT } from '../platform/fingerprint';
+import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
 import { dismissToast, getState, resetState, showToast, update } from './store';
@@ -24,11 +24,14 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
   onStatus?: (s: DeviceStatus) => void;
 };
 
-// The shared modules plugins get through require(): one React, one React Native, one Cordis.
+// The shared modules plugins get through require(): one React, one React Native, one Cordis, and
+// the native modules in this binary (platform/native.ts).
 export const runtime: Runtime = (hot.runtime ??= createRuntime({
   React,
+  jsxRuntime,
+  ReactNative,
   cordis,
-  modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': ReactNative },
+  native: nativeModules,
   storage: dataBackend,
 }));
 
@@ -79,7 +82,7 @@ export function startStudio() {
     const client: DeviceClient = (hot.client = createDeviceClient({
       loader: runtime.loader,
       deviceId,
-      fingerprint: FINGERPRINT,
+      fingerprint: STUDIO_FINGERPRINT,
       locale: deviceLocale(),
       store: deviceStore,
       ...(url ? { url } : {}),
@@ -131,11 +134,11 @@ function pairingFailed() {
 }
 
 /**
- * Reset the phone (/reset in the chat): forget the pairing, delete the plugin code cache and the
+ * Unpair the phone (/unpair in the chat): forget the pairing, delete the plugin code cache and the
  * app data on this phone, unload the plugins and go back to the Welcome screen. The computer's
  * workspace (plugins, history) is untouched; pairing again with it brings the plugins back.
  */
-export async function resetPhone() {
+export async function unpairPhone() {
   await startStudio().catch(() => {});
   hot.client?.close();
   hot.client = undefined;

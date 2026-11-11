@@ -20,8 +20,10 @@ it('a question pauses the turn and its answer shows as your message; the reply c
 
   handleHostEvent({ type: 'answered', turn: 1, id: 'frm_1', text: 'Red' });
   handleHostEvent({ type: 'status', turn: 1, phase: 'working' });
+  expect(getState().progress?.step).toBe('thinking');
+  handleHostEvent({ type: 'tool', turn: 1, name: 'edit', path: 'plugins/home/index.tsx' });
   handleHostEvent({ type: 'text', turn: 1, delta: 'Made it red.' });
-  expect(getState().progress?.step).toBe('changing');
+  expect(getState().progress).toMatchObject({ step: 'writing', plugins: ['home'] });
   expect(kinds()).toEqual(['user', 'reply', 'question:closed', 'user', 'reply']);
 
   handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'succeeded', commit: 'abc123', changed: true });
@@ -42,4 +44,22 @@ it('an open question is closed when the turn ends without an answer', () => {
   expect(closeQuestions().map((i) => i.kind === 'question' && i.state)).toEqual(['closed']);
   handleHostEvent({ type: 'turn-end', turn: 3, outcome: 'interrupted' });
   expect(kinds()).toEqual(['question:closed', 'notice']);
+});
+
+it('progress shows only writing code and fixing an error', () => {
+  handleHostEvent({ type: 'user', turn: 7, text: 'add a scanner' });
+  handleHostEvent({ type: 'status', turn: 7, phase: 'working' });
+  handleHostEvent({ type: 'tool', turn: 7, name: 'read', path: 'plugins/home/index.tsx' });
+  expect(getState().progress?.step).toBe('thinking');
+
+  handleHostEvent({ type: 'tool', turn: 7, name: 'write', path: 'plugins/scanner/index.tsx' });
+  handleHostEvent({ type: 'tool', turn: 7, name: 'edit', path: 'plugins/home/index.tsx' });
+  handleHostEvent({ type: 'tool', turn: 7, name: 'edit', path: 'plugins/scanner/index.tsx' });
+  handleHostEvent({ type: 'status', turn: 7, phase: 'checking' });
+  expect(getState().progress).toMatchObject({ step: 'writing', plugins: ['scanner', 'home'] });
+
+  handleHostEvent({ type: 'status', turn: 7, phase: 'fixing' });
+  handleHostEvent({ type: 'tool', turn: 7, name: 'edit', path: 'plugins/scanner/index.tsx' });
+  handleHostEvent({ type: 'status', turn: 7, phase: 'checking' });
+  expect(getState().progress?.step).toBe('fixing');
 });

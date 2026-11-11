@@ -109,6 +109,8 @@ export interface HostOptions {
   heartbeatMs?: number;
   chatKeep?: number;
   compileOpts?: CompileOptions;
+  /** Reject a device whose Studio build differs from the project's (default). Off: only log it. */
+  checkFingerprint?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -127,6 +129,7 @@ export async function createHost({
   heartbeatMs = 10000,
   chatKeep = 500,
   compileOpts = {},
+  checkFingerprint = true,
   log = () => {},
 }: HostOptions) {
   const git = (...args: string[]) =>
@@ -241,6 +244,8 @@ export async function createHost({
 
   const host = {
     dir,
+    /** shapeshift.json as read at start. */
+    project,
     stats,
     deviceLog,
     devices,
@@ -255,6 +260,8 @@ export async function createHost({
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
+    /** Set by the chat bridge: the phone asked to start from scratch (/reset). */
+    onReset: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the user answered the agent's question. */
     onAnswer: null as ((deviceId: string, id: string, answer: Record<string, QuestionValue>) => void) | null,
     connected: () => [...sessions.keys()],
@@ -480,6 +487,7 @@ export async function createHost({
     let deviceId: string | null = null;
     lastSeen.set(ws, Date.now());
     const reject = (reason: string, extra: Record<string, unknown> = {}) => {
+      log(`device rejected (${reason}) from ${req.socket.remoteAddress}${Object.keys(extra).length ? ' ' + JSON.stringify(extra) : ''}`);
       send(ws, { t: 'reject', reason, ...extra });
       ws.close();
     };
@@ -499,18 +507,21 @@ export async function createHost({
       if (msg.t === 'hello') {
         if (msg.v !== PROTOCOL) return reject('protocol', { supported: [PROTOCOL] });
         const id = String(msg.deviceId);
-        let newSecret: string | undefined;
-        if (msg.auth?.pairToken && pairTokens.delete(msg.auth.pairToken)) {
-          newSecret = randomBytes(32).toString('hex');
-          devices[id] = { secret: newSecret, pairedAt: new Date().toISOString() };
-          writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
-        } else if (!(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) {
-          return reject('auth');
-        }
+        const pairing = typeof msg.auth?.pairToken === 'string' && pairTokens.has(msg.auth.pairToken);
+        if (!pairing && !(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) return reject('auth');
         // Item 6: the Studio binary must be the one this project was built against.
         const want = project.fingerprint;
         const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
-        if (diff.length) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
+        if (diff.length && checkFingerprint) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
+        if (diff.length) log(`device ${id}: different Studio build (${diff.join(', ')}), accepted anyway: ${JSON.stringify(msg.fingerprint)}`);
+        // Only now store the pairing: a phone rejected above keeps its old secret (and its pairing).
+        let newSecret: string | undefined;
+        if (pairing) {
+          pairTokens.delete(msg.auth.pairToken);
+          newSecret = randomBytes(32).toString('hex');
+          devices[id] = { secret: newSecret, pairedAt: new Date().toISOString() };
+          writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
+        }
         deviceId = id;
         // Goes into the agent's prompt, so only a well-formed language tag is accepted.
         if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) host.locale = msg.locale;
@@ -543,6 +554,8 @@ export async function createHost({
         host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {
         host.onUndo?.(deviceId);
+      } else if (msg.t === 'reset') {
+        host.onReset?.(deviceId);
       } else if (msg.t === 'applied' || msg.t === 'event') {
         const entry = { deviceId, at: Date.now(), ...msg } as HostEvent;
         deviceLog.push(entry);

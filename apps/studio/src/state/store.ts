@@ -3,12 +3,18 @@
 import { useSyncExternalStore } from 'react';
 import { ROOT, type CheckpointInfo, type DeviceStatus, type QuestionField } from '@shapeshift/runtime';
 
-/** 'waiting': the agent asked a question and waits for the answer (the input is open). */
-export type Step = 'reading' | 'changing' | 'checking' | 'fixing' | 'undoing' | 'waiting';
+/**
+ * 'thinking': the agent hasn't written code yet. 'writing': it edits plugins. 'fixing': a check or
+ * the phone found an error and the agent fixes it. 'waiting': the agent asked a question and waits
+ * for the answer (the input is open).
+ */
+export type Step = 'thinking' | 'writing' | 'fixing' | 'undoing' | 'waiting';
 export interface Progress {
   turn: number | null;
   step: Step;
   startedAt: number;
+  /** The plugins the agent wrote to in this turn, in order. */
+  plugins?: string[];
 }
 
 /** A change the user can go back to. The list comes from the host (its git history). */

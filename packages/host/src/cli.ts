@@ -9,15 +9,17 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
+import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
-import { createOpenCodeBackend } from './agent/opencode.ts';
+import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
 import { createChat } from './chat.ts';
 import { createHost, type Host, type Project } from './host.ts';
 import { createMenu } from './menu.ts';
 import { terminalQr } from './qr.ts';
 
-/** What the Studio app reports in `hello`; must match apps/studio/src/platform/fingerprint.ts. */
-export const STUDIO_FINGERPRINT = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: '' };
+/** Native modules in the Studio binary that plugins may import: name -> version. */
+export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
+export { STUDIO_FINGERPRINT };
 
 const HELP = `Usage: shapeshift [serve] [options]
 
@@ -29,11 +31,15 @@ const HELP = `Usage: shapeshift [serve] [options]
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)
   --url <ws-url>      address the phone uses, put in the pairing code
                       default ws://localhost:<port>
-  --model <p/id>      agent model, e.g. mistral/zai-glm-5-3-flash
-                      default: mistral/zai-glm-5-3-flash if MISTRAL_API_KEY is set,
-                      otherwise opencode/glm-5.3-flash-free
-  --opencode <path>   opencode binary (default: $OPENCODE_BIN, ~/.opencode/bin/opencode, PATH)
+  --agent <name>      the coding agent: opencode, claude, codex or pi  default opencode
+  --model <p/id>      its model, provider/id (or just id for the agent's own provider)
+                      opencode default: mistral/zai-glm-5-3-flash if MISTRAL_API_KEY is set,
+                      otherwise opencode/glm-5.3-flash-free; others: the agent's default
+                      e.g. --agent pi --model deepseek/deepseek-chat
+  --agent-bin <path>  the agent's binary (default: found on PATH; opencode also
+                      $OPENCODE_BIN, ~/.opencode/bin/opencode). --opencode <path> still works
   --no-precheck       push without the type check + test render
+  --ignore-fingerprint  accept a phone with a different Studio build (logs it; for development)
   --no-qr             don't print the pairing QR code (also off when output isn't a terminal)
   --max-fixes <n>     automatic fix rounds per turn                default 2
   --verbose           log streamed agent text
@@ -55,9 +61,12 @@ export async function main(argv: string[]) {
       port: { type: 'string', default: '8787' },
       host: { type: 'string', default: '127.0.0.1' },
       url: { type: 'string' },
+      agent: { type: 'string', default: 'opencode' },
       model: { type: 'string' },
+      'agent-bin': { type: 'string' },
       opencode: { type: 'string' },
       'no-precheck': { type: 'boolean', default: false },
+      'ignore-fingerprint': { type: 'boolean', default: false },
       'no-qr': { type: 'boolean', default: false },
       'max-fixes': { type: 'string', default: '2' },
       verbose: { type: 'boolean', default: false },
@@ -76,22 +85,28 @@ export async function main(argv: string[]) {
   mkdirSync(join(dir, 'plugins'), { recursive: true });
   const projectFile = join(dir, 'shapeshift.json');
   if (!existsSync(projectFile)) {
-    writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint: STUDIO_FINGERPRINT, nativeManifest: {} }, null, 2) + '\n');
+    writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST }, null, 2) + '\n');
     log(`created workspace ${dir}`);
   }
   const project = JSON.parse(readFileSync(projectFile, 'utf8')) as Project;
+  // A workspace made for an older Studio build: move it to the current one. Its plugins only use
+  // what that build had, and the current build has at least that (native modules only get added).
+  if (JSON.stringify(project.fingerprint) !== JSON.stringify(STUDIO_FINGERPRINT) || JSON.stringify(project.nativeManifest ?? {}) !== JSON.stringify(NATIVE_MANIFEST)) {
+    Object.assign(project, { fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST });
+    writeFileSync(projectFile, JSON.stringify(project, null, 2) + '\n');
+    log(`updated workspace to the current Studio build (native: ${STUDIO_FINGERPRINT.native || 'none'})`);
+  }
 
   // ---------- agent backend ----------
-  const findOpenCode = () =>
-    [opt.opencode, process.env.OPENCODE_BIN, join(homedir(), '.opencode/bin/opencode'), ...(process.env.PATH ?? '').split(delimiter).map((p) => join(p, 'opencode'))].find(
-      (c): c is string => !!c && existsSync(c),
-    );
-  const bin = findOpenCode() ?? fail('opencode not found; install it or pass --opencode <path>');
-  const modelName = opt.model ?? (process.env.MISTRAL_API_KEY ? 'mistral/zai-glm-5-3-flash' : 'opencode/glm-5.3-flash-free');
-  const [providerID = '', ...rest] = modelName.split('/');
-  if (!rest.length) fail(`--model must look like provider/id, got "${modelName}"`);
-  if (providerID === 'mistral' && !process.env.MISTRAL_API_KEY) fail('model is mistral/* but MISTRAL_API_KEY is not set');
-  const model = { providerID, id: rest.join('/') };
+  const agent = opt.agent;
+  if (!isHarness(agent)) return fail(`unknown --agent "${agent}"; one of: ${Object.keys(HARNESSES).join(', ')}`);
+  const harness = HARNESSES[agent];
+  const onPath = (name: string) => (process.env.PATH ?? '').split(delimiter).map((p) => join(p, name));
+  const candidates = [opt['agent-bin'], ...(agent === 'opencode' ? [opt.opencode, process.env.OPENCODE_BIN, join(homedir(), '.opencode/bin/opencode')] : [])];
+  const bin = [...candidates, ...(harness.bin ? onPath(harness.bin) : [])].find((c): c is string => !!c && existsSync(c));
+  if (harness.bin && !bin) fail(`${harness.bin} not found; install ${harness.title} (${harness.install}) or pass --agent-bin <path>`);
+  const modelName = opt.model ?? (agent === 'opencode' && process.env.MISTRAL_API_KEY ? 'mistral/zai-glm-5-3-flash' : undefined);
+  if (modelName?.startsWith('mistral/') && agent === 'opencode' && !process.env.MISTRAL_API_KEY) fail('model is mistral/* but MISTRAL_API_KEY is not set');
 
   // ---------- pre-checks ----------
   let precheck: Parameters<typeof createChat>[0]['precheck'] = null;
@@ -109,12 +124,18 @@ export async function main(argv: string[]) {
   const publicUrl = opt.url ?? `ws://localhost:${port}`;
   let host: Host;
   try {
-    host = await createHost({ dir, port, bind: opt.host, publicUrl, log });
+    host = await createHost({ dir, port, bind: opt.host, publicUrl, checkFingerprint: !opt['ignore-fingerprint'], log });
   } catch (e) {
     return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
   }
-  log(`starting opencode (${bin}) with model ${providerID}/${model.id}…`);
-  const backend: AgentBackend = await createOpenCodeBackend({ bin, model, log });
+  if ('experimental' in harness) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
+  log(`starting ${harness.title}${bin ? ` (${bin})` : ''}…`);
+  let backend: AgentBackend;
+  try {
+    backend = await createBackend(agent, { bin, model: modelName, workspace: dir, log });
+  } catch (e) {
+    return fail(`${harness.title} didn't start: ${(e as Error).message ?? e}\n  install: ${harness.install}`);
+  }
   const chat = createChat({ host, backend, precheck, maxFixes: Number(opt['max-fixes']), log });
   chat.attach();
 
@@ -197,7 +218,7 @@ export async function main(argv: string[]) {
   const banner = `
   shapeshift serve
     workspace:  ${dir}
-    agent:      opencode ${providerID}/${model.id}
+    agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
 
   /** Clear the terminal and show the banner, a fresh pairing code and the menu. */

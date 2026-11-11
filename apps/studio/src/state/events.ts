@@ -11,6 +11,8 @@ export type HostEvent =
   | { type: 'user'; turn: number; text: string }
   | { type: 'status'; turn?: number; phase: string }
   | { type: 'text'; turn: number; delta: string }
+  /** The agent called a tool; `path` is the file it works on, if any. */
+  | { type: 'tool'; turn?: number; name?: string; path?: string }
   | {
       type: 'turn-end';
       turn: number;
@@ -29,7 +31,11 @@ export type HostEvent =
   | { type: 'question'; turn?: number; id: string; title: string; fields: QuestionField[] }
   | { type: 'answered'; turn?: number; id: string; text?: string; cancelled?: boolean };
 
-const PHASE_STEP: Record<string, Step> = { working: 'changing', checking: 'checking', fixing: 'fixing', undoing: 'undoing', waiting: 'waiting' };
+// Only writing code and fixing an error are shown; the host's other phases (working, checking)
+// keep whatever the loader shows. A tool that writes a file means the agent is writing code.
+const PHASE_STEP: Record<string, Step> = { fixing: 'fixing', undoing: 'undoing', waiting: 'waiting' };
+const WRITES = /write|edit|patch/i;
+const pluginOf = (path: string | undefined) => path?.match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
 
 // The host replays its recent chat when the phone connects. Those events rebuild the chat and
 // the checkpoints, but must not pop up a notification or close the sheet.
@@ -63,17 +69,32 @@ export function handleHostEvent(ev: HostEvent) {
   switch (ev.type) {
     case 'user':
       pushItem({ kind: 'user', id: nextId('u'), text: ev.text, at: Date.now() });
-      update({ progress: { turn: ev.turn, step: 'reading', startedAt: Date.now() }, suggestions: [] });
+      update({ progress: { turn: ev.turn, step: 'thinking', startedAt: Date.now() }, suggestions: [] });
       break;
 
     case 'status': {
-      const step = PHASE_STEP[ev.phase] ?? 'changing';
-      const turn = ev.turn ?? state.progress?.turn ?? null;
-      // "working" starts with reading the request; it becomes "changing" once the reply streams.
-      const replying = state.items.some((i) => i.kind === 'reply' && i.turn === turn);
+      // A reset is done when it is announced: no turn follows, so don't show progress.
+      if (ev.phase === 'reset') {
+        update({ progress: null, items: closeQuestions() });
+        pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Started from scratch: all plugins are removed. Undo brings them back.'), at: Date.now() });
+        break;
+      }
+      const p = state.progress;
+      const turn = ev.turn ?? p?.turn ?? null;
+      // Back from a question: writing again if code was written before it, else still thinking.
+      const carryOn: Step = p?.step === 'fixing' ? 'fixing' : p?.plugins?.length ? 'writing' : 'thinking';
       update({
-        progress: { turn, step: step === 'changing' && !replying ? 'reading' : step, startedAt: state.progress?.startedAt ?? Date.now() },
+        progress: { ...p, turn, step: PHASE_STEP[ev.phase] ?? (p?.step === 'waiting' ? carryOn : (p?.step ?? 'thinking')), startedAt: p?.startedAt ?? Date.now() },
       });
+      break;
+    }
+
+    case 'tool': {
+      const p = state.progress;
+      if (!p || p.step === 'undoing' || !WRITES.test(ev.name ?? '')) break;
+      const plugin = pluginOf(ev.path);
+      const plugins = plugin && !p.plugins?.includes(plugin) ? [...(p.plugins ?? []), plugin] : p.plugins;
+      update({ progress: { ...p, step: p.step === 'fixing' ? 'fixing' : 'writing', ...(plugins && { plugins }) } });
       break;
     }
 
@@ -113,8 +134,6 @@ export function handleHostEvent(ev: HostEvent) {
         items[i] = { ...it, text: it.text + ev.delta };
         update({ items });
       }
-      const progress = getState().progress;
-      if (progress?.step === 'reading') update({ progress: { ...progress, step: 'changing' } });
       break;
     }
 

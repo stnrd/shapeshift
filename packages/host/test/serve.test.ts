@@ -94,10 +94,10 @@ describe('chat turns from the phone', () => {
     expect(await waitFor(() => /v2/.test(phone.text()))).toBe(true);
   });
 
-  it('reset removes every plugin from the workspace and the phone; undo brings them back', async () => {
+  it('/reset on the phone removes every plugin from the workspace and the phone; undo brings them back', async () => {
     await sleep(200);
-    const r = chat.reset();
-    expect(r).not.toBeNull();
+    phone.client.reset();
+    expect(await waitFor(() => host.checkpoints()[0]?.reset === 'true')).toBe(true);
     expect(existsSync(join(ws.dir, 'plugins', 'home'))).toBe(false);
     expect(JSON.parse(readFileSync(join(ws.dir, 'plugins.lock.json'), 'utf8'))).toEqual({});
     expect(host.checkpoints()[0]!.reset).toBe('true');
@@ -127,7 +127,7 @@ describe('connection', () => {
     let connections = 0;
     silent.on('connection', () => connections++);
     const lonely = createDeviceClient({
-      loader: createRuntime({ React, cordis, modules: {} }).loader,
+      loader: createRuntime({ React, cordis }).loader,
       deviceId: 'phone-2',
       fingerprint: { runtime: 'studio-0.1' },
       deadMs: 300,

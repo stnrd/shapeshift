@@ -13,8 +13,9 @@ const rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' };
 export async function boot(storage?: DataBackend) {
   const rt = createRuntime({
     React,
+    jsxRuntime,
+    ReactNative: rn,
     cordis,
-    modules: { react: React, 'react/jsx-runtime': jsxRuntime, 'react-native': rn },
     ...(storage ? { storage } : {}),
   });
   await rt.data.ready;

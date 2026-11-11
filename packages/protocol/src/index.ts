@@ -14,6 +14,7 @@
 //   device -> host    chat      { text }           a message typed in the chat sheet
 //   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
+//   device -> host    reset     start from scratch: remove every plugin from the workspace (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   host   -> device  ping      heartbeat; device answers pong. hello.chatSeq = last chat seq seen (catch-up)
 //
@@ -25,6 +26,28 @@ export const PROTOCOL = 1;
 
 /** What this Studio binary is, so the host can refuse plugins built for another one. */
 export type Fingerprint = Record<string, string>;
+
+/**
+ * Native modules in the Studio binary that plugins may import: name -> version
+ * (apps/studio/package.json). The one list: the fingerprint, the host's nativeManifest, the
+ * Studio's module map and the pre-check mocks are all derived from or checked against it.
+ */
+export const NATIVE_MODULES = {
+  "react-native-vision-camera": "5.2.4",
+  "react-native-vision-camera-barcode-scanner": "5.2.4",
+} as const satisfies Record<string, string>;
+
+export type NativeModuleId = keyof typeof NATIVE_MODULES;
+
+/** What the current Studio build reports in `hello`. */
+export const STUDIO_FINGERPRINT: Fingerprint = {
+  runtime: "studio-0.1",
+  rn: "0.88.1",
+  hermes: "260318099.0.5",
+  native: Object.entries(NATIVE_MODULES)
+    .map(([name, version]) => `${name}@${version}`)
+    .join(","),
+};
 
 /** Plugin name -> content hash of its compiled code. */
 export type PluginSet = Record<string, string>;
@@ -98,9 +121,22 @@ export interface Summary {
   details: string[];
 }
 
-// The agent is told to answer in one or two sentences about what changed. The first sentence
-// becomes the title of the change, the rest its details. A bare "Done." is skipped.
+// After a change the agent replies with a title line and a few "- " bullets (AGENTS.md, "Your
+// reply"). A reply in another form falls back to sentences: the first one is the title, the next
+// two the details, and a bare "Done." is skipped.
 export function summarize(reply: string): Summary {
+  const clean = (s: string) =>
+    s
+      .replace(/\*\*|__|`/g, "")
+      .replace(/^\s*(#+|[-*•])\s*/, "")
+      .replace(/^title:\s*/i, "")
+      .replace(/[.!:]+$/, "")
+      .trim();
+  const lines = reply.split("\n").map((l) => l.trim()).filter(Boolean);
+  const bullets = lines.filter((l) => /^[-*•]\s/.test(l));
+  if (lines.length && bullets.length && !bullets.includes(lines[0]!)) {
+    return { title: clean(lines[0]!), details: bullets.slice(0, 2).map(clean).filter(Boolean) };
+  }
   const sentences = (reply.match(/[^.!?\n]+[.!?]*/g) ?? []).map((s) => s.trim()).filter(Boolean);
   while (sentences.length > 1 && /^(done|sure|ok(ay)?|all set)[.!]*$/i.test(sentences[0] ?? "")) sentences.shift();
   const strip = (s: string) => s.replace(/[.!]+$/, "");
@@ -267,6 +303,11 @@ export interface Undo {
   t: "undo";
 }
 
+/** Start from scratch: remove every plugin from the workspace. Undo brings them back. */
+export interface Reset {
+  t: "reset";
+}
+
 export interface Answer {
   t: "answer";
   /** The question's id (chat event 'question'). */
@@ -287,5 +328,6 @@ export type DeviceMessage =
   | DeviceEvent
   | ChatMessage
   | Undo
+  | Reset
   | Answer
   | Pong;
