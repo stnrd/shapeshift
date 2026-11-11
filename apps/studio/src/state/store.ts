@@ -15,6 +15,8 @@ export interface Progress {
   startedAt: number;
   /** The plugins the agent wrote to in this turn, in order. */
   plugins?: string[];
+  /** The step before the last question: where 'waiting' carries on after the answer. */
+  asked?: Step;
 }
 
 /** A change the user can go back to. The list comes from the host (its git history). */

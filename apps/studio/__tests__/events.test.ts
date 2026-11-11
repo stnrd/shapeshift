@@ -1,0 +1,196 @@
+// The host's chat events turned into the Studio's chat, progress, toast and sheet.
+import { handleHostEvent, markConnected } from '../src/state/events';
+import { getState, update, type Item } from '../src/state/store';
+
+jest.useFakeTimers();
+
+const field = { key: 'q0', type: 'string', description: 'Which colour?', options: [], custom: true };
+const kinds = () => getState().items.map((i) => (i.kind === 'question' ? `question:${i.state}` : i.kind));
+const last = () => getState().items.at(-1) as Item & Record<string, unknown>;
+const questionStates = () => getState().items.flatMap((i) => (i.kind === 'question' ? [`${i.questionId}:${i.state}`] : []));
+
+beforeEach(() => {
+  jest.advanceTimersByTime(10_000); // out of the replay window of an earlier markConnected()
+  update({ items: [], progress: null, checkpoints: [], currentId: null, undoId: null, suggestions: [], toast: null, sheet: { open: true, tab: 'checkpoints' } });
+});
+
+describe('replies', () => {
+  it('joins the deltas of a turn into one reply, also when it is the first item', () => {
+    handleHostEvent({ type: 'text', turn: 1, delta: 'Hello ' });
+    handleHostEvent({ type: 'text', turn: 1, delta: 'world.' });
+    expect(getState().items).toMatchObject([{ kind: 'reply', text: 'Hello world.' }]);
+  });
+
+  it('starts a new reply for a new turn', () => {
+    handleHostEvent({ type: 'text', turn: 1, delta: 'One.' });
+    handleHostEvent({ type: 'text', turn: 2, delta: 'Two.' });
+    expect(getState().items.map((i) => i.kind === 'reply' && i.text)).toEqual(['One.', 'Two.']);
+  });
+
+  it('carries on below a cancelled question, and below an answer to a question the phone never saw', () => {
+    handleHostEvent({ type: 'text', turn: 1, delta: 'Let me ask.' });
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    handleHostEvent({ type: 'answered', turn: 1, id: 'q1', cancelled: true });
+    handleHostEvent({ type: 'text', turn: 1, delta: 'Then I pick.' });
+    expect(kinds()).toEqual(['reply', 'question:closed', 'reply']);
+
+    handleHostEvent({ type: 'answered', turn: 1, id: 'gone', text: 'Blue' });
+    handleHostEvent({ type: 'text', turn: 1, delta: 'Blue it is.' });
+    expect(kinds()).toEqual(['reply', 'question:closed', 'reply', 'user', 'reply']);
+  });
+});
+
+describe('questions', () => {
+  it('an answer closes only its own question', () => {
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    handleHostEvent({ type: 'question', turn: 1, id: 'q2', title: 'Questions', fields: [field] });
+    handleHostEvent({ type: 'answered', turn: 1, id: 'q2', text: 'Red' });
+    expect(questionStates()).toEqual(['q1:open', 'q2:closed']);
+  });
+
+  it('a question shows a toast with what it asks only while the sheet is closed', () => {
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    expect(getState().toast).toBeNull();
+    update({ sheet: { open: false, tab: 'chat' } });
+    handleHostEvent({ type: 'question', turn: 1, id: 'q2', title: 'Questions', fields: [field] });
+    expect(getState().toast).toMatchObject({ title: 'A question for you', detail: 'Which colour?', undo: false });
+  });
+
+  it('shows no toast for the chat the host replays right after connecting', () => {
+    update({ sheet: { open: false, tab: 'chat' } });
+    markConnected();
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    expect(getState().toast).toBeNull();
+    jest.advanceTimersByTime(2000);
+    handleHostEvent({ type: 'question', turn: 1, id: 'q2', title: 'Questions', fields: [field] });
+    expect(getState().toast).toMatchObject({ title: 'A question for you' });
+  });
+
+  it('a cancelled answer adds no message', () => {
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    handleHostEvent({ type: 'answered', turn: 1, id: 'q1', cancelled: true });
+    expect(kinds()).toEqual(['question:closed']);
+  });
+
+  it('back from a question asked while fixing, it is still fixing', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'fix it' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'fixing' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'waiting' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'waiting' }); // a second question
+    handleHostEvent({ type: 'status', turn: 1, phase: 'working' });
+    expect(getState().progress?.step).toBe('fixing');
+  });
+});
+
+describe('progress', () => {
+  it('keeps when the turn started', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'go' });
+    const startedAt = getState().progress?.startedAt;
+    jest.advanceTimersByTime(5000);
+    handleHostEvent({ type: 'status', turn: 1, phase: 'checking' });
+    expect(getState().progress?.startedAt).toBe(startedAt);
+  });
+
+  it('counts a patch as writing, and finds the plugin in an absolute path', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'go' });
+    handleHostEvent({ type: 'tool', turn: 1, name: 'apply_patch', path: '/Users/me/app/plugins/home/index.tsx' });
+    expect(getState().progress).toMatchObject({ step: 'writing', plugins: ['home'] });
+  });
+
+  it('an undo stays an undo while the agent writes files', () => {
+    update({ progress: { turn: null, step: 'undoing', startedAt: 0 } });
+    handleHostEvent({ type: 'tool', name: 'write', path: 'plugins/home/index.tsx' });
+    expect(getState().progress).toEqual({ turn: null, step: 'undoing', startedAt: 0 });
+  });
+
+  it('a reset ends the progress, closes questions and says so', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: '/reset' });
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    handleHostEvent({ type: 'status', phase: 'reset' });
+    expect(getState().progress).toBeNull();
+    expect(kinds()).toEqual(['user', 'question:closed', 'notice']);
+    expect(last()).toMatchObject({ tone: 'info', text: 'Started from scratch: all plugins are removed. Undo brings them back.' });
+  });
+});
+
+describe('errors', () => {
+  it('an error while waiting on a question keeps waiting; otherwise it ends the progress', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'go' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'waiting' });
+    handleHostEvent({ type: 'error', message: 'That question is already answered.' });
+    expect(getState().progress?.step).toBe('waiting');
+    expect(last()).toMatchObject({ kind: 'notice', tone: 'error', text: 'That question is already answered.' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'working' });
+    handleHostEvent({ type: 'error', message: 'boom' });
+    expect(getState().progress).toBeNull();
+  });
+});
+
+describe('rolling back', () => {
+  it('ends the progress, closes questions and shows a toast', () => {
+    update({ sheet: { open: false, tab: 'chat' }, progress: { turn: null, step: 'undoing', startedAt: 0 } });
+    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    handleHostEvent({ type: 'rolled-back', to: 'abc' });
+    expect(getState().progress).toBeNull();
+    expect(kinds()).toEqual(['question:closed', 'notice']);
+    expect(getState().toast).toMatchObject({ title: 'Went back to the previous version', detail: 'Your data is kept' });
+  });
+});
+
+describe('the end of a turn', () => {
+  it('a change closes the sheet and shows a toast that can undo it', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'turn-end', turn: 1, commit: 'c1', changed: true, summary: { title: 'Added a list', details: ['Tap to add'] }, suggestions: ['Sort it'] });
+    expect(last()).toMatchObject({ kind: 'change', title: 'Added a list' });
+    expect(getState().sheet).toEqual({ open: false, tab: 'checkpoints' });
+    expect(getState().toast).toMatchObject({ title: 'Added a list', detail: 'Tap to add', undo: true });
+    expect(getState().suggestions).toEqual(['Sort it']);
+    handleHostEvent({ type: 'user', turn: 2, text: 'sort it' });
+    expect(getState().suggestions).toEqual([]);
+  });
+
+  it('a toast goes away by itself, an error toast stays', () => {
+    handleHostEvent({ type: 'turn-end', turn: 1, commit: 'c1', changed: true, summary: { title: 'Added a list', details: [] } });
+    expect(getState().toast).not.toHaveProperty('detail');
+    jest.advanceTimersByTime(6000);
+    expect(getState().toast).toBeNull();
+    // the same timer is used by every toast: an error toast must not be hidden by it
+    const { showToast } = require('../src/state/store');
+    showToast({ title: 'No connection', undo: false, tone: 'error' });
+    jest.advanceTimersByTime(60_000);
+    expect(getState().toast).toMatchObject({ title: 'No connection' });
+  });
+
+  it('a change replayed after connecting leaves the sheet and toast alone', () => {
+    markConnected();
+    handleHostEvent({ type: 'turn-end', turn: 1, commit: 'c1', changed: true, summary: { title: 'Added a list', details: [] } });
+    expect(getState().sheet.open).toBe(true);
+    expect(getState().toast).toBeNull();
+    jest.advanceTimersByTime(2000);
+  });
+
+  it('a turn without an outcome that made a commit is a change', () => {
+    handleHostEvent({ type: 'turn-end', turn: 1, commit: 'c1', summary: { title: 'Added a list', details: [] } });
+    expect(kinds()).toEqual(['change']);
+  });
+
+  it('a failed turn offers to retry the last message', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'failed', error: 'model down' });
+    expect(last()).toMatchObject({ kind: 'notice', tone: 'error', retry: 'add a list' });
+  });
+
+  it('a change with errors is kept back, and offers to retry', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'text', turn: 1, delta: 'Added a list.' });
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'succeeded', commit: 'c1', changed: true, errors: { list: ['TypeError'] } });
+    expect(kinds()).toEqual(['user', 'notice']);
+    expect(last()).toMatchObject({ tone: 'kept', retry: 'add a list' });
+  });
+
+  it('a turn with no reply and no change adds nothing', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'hm' });
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'succeeded', changed: false });
+    expect(kinds()).toEqual(['user']);
+  });
+});

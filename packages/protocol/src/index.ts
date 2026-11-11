@@ -35,6 +35,7 @@ export type Fingerprint = Record<string, string>;
 export const NATIVE_MODULES = {
   "react-native-vision-camera": "5.2.4",
   "react-native-vision-camera-barcode-scanner": "5.2.4",
+  "react-native-webview": "17.1.0",
 } as const satisfies Record<string, string>;
 
 export type NativeModuleId = keyof typeof NATIVE_MODULES;
@@ -134,8 +135,10 @@ export function summarize(reply: string): Summary {
       .trim();
   const lines = reply.split("\n").map((l) => l.trim()).filter(Boolean);
   const bullets = lines.filter((l) => /^[-*•]\s/.test(l));
-  if (lines.length && bullets.length && !bullets.includes(lines[0]!)) {
-    return { title: clean(lines[0]!), details: bullets.slice(0, 2).map(clean).filter(Boolean) };
+  if (bullets.length) {
+    // A title line and bullets, or only bullets: then the first bullet is the title.
+    const [title, ...details] = lines[0] === bullets[0] ? bullets : [lines[0]!, ...bullets];
+    return { title: clean(title!), details: details.slice(0, 2).map(clean).filter(Boolean) };
   }
   const sentences = (reply.match(/[^.!?\n]+[.!?]*/g) ?? []).map((s) => s.trim()).filter(Boolean);
   while (sentences.length > 1 && /^(done|sure|ok(ay)?|all set)[.!]*$/i.test(sentences[0] ?? "")) sentences.shift();

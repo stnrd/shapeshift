@@ -42,7 +42,8 @@ export default {
 - Allowed imports: `react`, `react-native`, `@shapeshift/runtime`, `import type` from `cordis`, and
   the native modules under "Native modules" below. Nothing else: no other npm packages, no Node
   built-ins, no `expo-*` modules.
-- Use React Native core components only: View, Text, Pressable, ScrollView, TextInput, Image, StyleSheet.
+- Use React Native core components only: View, Text, Pressable, ScrollView, TextInput, Image, StyleSheet,
+  plus the components of the native modules below.
 - The user's data (anything they enter or would be upset to lose: workouts, notes, settings) goes in
   `useData('<plugin>.<key>', { version: 1, initial })`. It is saved on the phone and survives restarts.
   - When you change the **shape** of that data (rename or add a field, change a type), raise `version`

@@ -10,6 +10,11 @@ describe('summarize', () => {
 
   it('skips a bare "Done." at the start', () => {
     expect(summarize('Done. The buttons are green now.')).toEqual({ title: 'The buttons are green now', details: [] });
+    expect(summarize('Sure! Okay. All set. The list is sorted.')).toEqual({ title: 'The list is sorted', details: [] });
+  });
+
+  it('keeps a bare "Done." when nothing else was said', () => {
+    expect(summarize('Done.')).toEqual({ title: 'Done', details: [] });
   });
 
   it('keeps at most two details', () => {
@@ -35,5 +40,13 @@ describe('summarize a title and bullets', () => {
 
   it('keeps at most two bullets', () => {
     expect(summarize('New list\n- a\n- b\n- c').details).toEqual(['a', 'b']);
+  });
+
+  it('uses the first bullet as the title when there are only bullets', () => {
+    expect(summarize('- Added a list\n- Tap to add\n- Swipe to delete\n- Drag to sort')).toEqual({ title: 'Added a list', details: ['Tap to add', 'Swipe to delete'] });
+  });
+
+  it('drops a bullet that is only markdown', () => {
+    expect(summarize('New list\n- **\n- Tap to add')).toEqual({ title: 'New list', details: ['Tap to add'] });
   });
 });

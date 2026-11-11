@@ -2,10 +2,11 @@
 // skills from (kept out of git), and a short list of them in the workspace's AGENTS.md.
 import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { nativeModulesSection, skillsFor } from '../src/agent/skills.ts';
+import { excludeFromGit, nativeModulesSection, skillsFor } from '../src/agent/skills.ts';
 import { createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
 import { fakeBackend, makeWorkspace, removeWorkspaces } from './helpers.ts';
@@ -43,6 +44,22 @@ it('puts the skills in the workspace and lists them in AGENTS.md', async () => {
 
   // Not part of the checkpoints.
   expect(execFileSync('git', ['status', '--porcelain', '--', '.claude'], { cwd: ws.dir, encoding: 'utf8' })).toBe('');
+
+  // A skill is replaced as a whole: files an older version had don't linger.
+  writeFileSync(join(skills, 'react-native-vision-camera', 'OLD.md'), 'v4 API');
+  createChat({ host, backend: fakeBackend([]) });
+  expect(existsSync(join(skills, 'react-native-vision-camera', 'OLD.md'))).toBe(false);
+  expect(readFileSync(join(ws.dir, '.git', 'info', 'exclude'), 'utf8').split('\n').filter((l) => l === '.claude/')).toHaveLength(1); // once
+});
+
+it('leaves a folder that is not a git repository alone', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shapeshift-nogit-'));
+  try {
+    excludeFromGit(dir, '.claude/');
+    expect(existsSync(join(dir, '.git'))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it('says there are no native modules when the build has none', async () => {

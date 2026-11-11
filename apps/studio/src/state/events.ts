@@ -81,11 +81,11 @@ export function handleHostEvent(ev: HostEvent) {
       }
       const p = state.progress;
       const turn = ev.turn ?? p?.turn ?? null;
-      // Back from a question: writing again if code was written before it, else still thinking.
-      const carryOn: Step = p?.step === 'fixing' ? 'fixing' : p?.plugins?.length ? 'writing' : 'thinking';
-      update({
-        progress: { ...p, turn, step: PHASE_STEP[ev.phase] ?? (p?.step === 'waiting' ? carryOn : (p?.step ?? 'thinking')), startedAt: p?.startedAt ?? Date.now() },
-      });
+      // Back from a question: carry on fixing or writing as before it, else still thinking.
+      const carryOn: Step = p?.asked === 'fixing' ? 'fixing' : p?.plugins?.length ? 'writing' : 'thinking';
+      const step = PHASE_STEP[ev.phase] ?? (p?.step === 'waiting' ? carryOn : (p?.step ?? 'thinking'));
+      const asked = p?.step === 'waiting' ? p.asked : p?.step;
+      update({ progress: { ...p, turn, step, ...(asked && { asked }), startedAt: p?.startedAt ?? Date.now() } });
       break;
     }
 
