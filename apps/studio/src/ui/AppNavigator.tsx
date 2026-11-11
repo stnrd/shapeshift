@@ -25,7 +25,7 @@ const showsHeader = (name: string, options?: ScreenOptions) => options?.header ?
 
 function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
   const insets = useSafeAreaInsets();
-  const { appEmpty } = useStudio();
+  const appEmpty = useStudio((s) => s.appEmpty);
   const options = useScreens().find((s) => s.name === route.name)?.options;
   const nav = useMemo<Navigation>(
     () => ({
@@ -49,33 +49,39 @@ function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
   );
 }
 
-export function AppNavigator() {
-  const { appEmpty } = useStudio();
+// Memoized and subscribed to appEmpty only: re-rendering on every store update (each streamed
+// word of a reply) gives every Stack.Screen new options, and React Navigation answers new options
+// with an update from an effect. Under a fast stream those pile up until React stops with
+// "Maximum update depth exceeded".
+export const AppNavigator = React.memo(function AppNavigator() {
+  const appEmpty = useStudio((s) => s.appEmpty);
   const screens = useScreens();
   const home = screens.find((s) => s.name === 'home');
   // The app is empty (onboarding shows) until a plugin registers the home screen.
   const hasHome = !!home;
   useEffect(() => setAppEmpty(!hasHome), [hasHome]);
-  const routes = [{ name: 'home', options: home?.options }, ...screens.filter((s) => s.name !== 'home')];
+  const routes = useMemo(
+    () =>
+      [{ name: 'home', options: home?.options }, ...screens.filter((s) => s.name !== 'home')].map((s) => ({
+        name: s.name,
+        options: {
+          headerShown: showsHeader(s.name, s.options),
+          title: s.options?.title ?? s.name,
+          contentStyle: { backgroundColor: s.name === 'home' && appEmpty ? color.bg : '#FFFFFF' },
+        },
+      })),
+    [screens, home, appEmpty],
+  );
   return (
     <NavigationContainer>
       <Stack.Navigator initialRouteName="home">
-        {routes.map((s) => (
-          <Stack.Screen
-            key={s.name}
-            name={s.name}
-            component={PluginScreen}
-            options={{
-              headerShown: showsHeader(s.name, s.options),
-              title: s.options?.title ?? s.name,
-              contentStyle: { backgroundColor: s.name === 'home' && appEmpty ? color.bg : '#FFFFFF' },
-            }}
-          />
+        {routes.map((r) => (
+          <Stack.Screen key={r.name} name={r.name} component={PluginScreen} options={r.options} />
         ))}
       </Stack.Navigator>
     </NavigationContainer>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
