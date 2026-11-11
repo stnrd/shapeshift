@@ -80,6 +80,30 @@ export async function lowerForHermes(code: string) {
   return out!.code!;
 }
 
+/**
+ * The per-file pipeline lowers each source file, but not the helpers esbuild puts above them
+ * (__toESM, __copyProps, ...). __copyProps makes one getter per export in a `for (let key ...)`
+ * loop, so on Hermes every getter read the last key: after `import React from 'react'`,
+ * `useState` was React.version ("19.3.0 is not a function"). Lowers just that prelude, on the
+ * same lines, so the source map of the files below stays valid.
+ */
+export async function lowerHelpersForHermes(js: string) {
+  const start = js.search(/^\/\/ /m); // esbuild's "// <path>" comment above the first file
+  if (start <= 0) return js;
+  const prelude = js.slice(0, start);
+  const out = await transformAsync(prelude, {
+    babelrc: false,
+    configFile: false,
+    sourceType: 'script',
+    retainLines: true,
+    plugins: [blockScoping],
+  });
+  const lowered = out!.code!.replace(/\n*$/, '\n');
+  const extra = prelude.split('\n').length - lowered.split('\n').length;
+  if (extra < 0) throw new Error('lowerHelpersForHermes: the lowered helpers take more lines than before');
+  return lowered + '\n'.repeat(extra) + js.slice(start);
+}
+
 // Same Babel preset Metro runs over every file of the Studio app (RN 0.88.1, release, Hermes
 // profile). Helpers are inlined because @babel/runtime/helpers/* are not guaranteed to be in the
 // Studio bundle. NOTE: an Expo Studio uses babel-preset-expo (which wraps this preset); the
@@ -274,7 +298,7 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
   const js = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text;
   const map = perFile ? result.outputFiles.find((f) => f.path.endsWith('.map'))!.text : null;
   const code = perFile
-    ? js.replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n')
+    ? await lowerHelpersForHermes(js.replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n'))
     : pipeline === 'rn-preset-bundle'
       ? await lowerWithRnPreset(js)
       : await lowerForHermes(js);

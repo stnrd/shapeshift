@@ -49,6 +49,26 @@ describe('compilePlugin', () => {
     expect(err.message).toMatch(/"fake-camera" contains native code.*Available native modules: fake-haptics/);
   });
 
+  // esbuild's __copyProps made its getters in a `for (let key ...)` loop. Hermes doesn't give `let` a
+  // fresh binding per iteration, so on the phone every React export read the last one: after
+  // `import React from 'react'`, useState was "19.3.0". Node is correct here, so check the code.
+  it('lowers the esbuild helpers for Hermes (default import of react)', async () => {
+    ws.write('default-react', `
+      import React, { useState } from 'react'
+      export const tag = 'x'
+      export default { name: 'default-react', apply() { return [React.version, typeof useState] } }
+    `);
+    const out = await compilePlugin(join(ws.dir, 'plugins', 'default-react', 'index.tsx'), { nativeManifest });
+    const helpers = out.code.slice(0, out.code.search(/^\/\/ /m));
+    expect(helpers).toContain('__copyProps');
+    expect(helpers).not.toMatch(/for \((let|const) /);
+    const react = { version: '19.3.0', useState: () => {} };
+    const module = { exports: {} as { default: { apply(): unknown }; tag: string } };
+    new Function('module', 'exports', 'require', out.code)(module, module.exports, () => react);
+    expect(module.exports.default.apply()).toEqual(['19.3.0', 'function']);
+    expect(module.exports.tag).toBe('x');
+  });
+
   it('rejects syntax Metro rejects (class static blocks)', async () => {
     await expect(compile('metro-rejects')).rejects.toBeInstanceOf(CompileError);
   });

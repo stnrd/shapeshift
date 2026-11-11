@@ -385,6 +385,11 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     throw new Error(`module "${id}" is not available in this Studio build`);
   };
 
+  // A new version renders while load() still awaits its fiber (the screen it registers updates a
+  // useSyncExternalStore, which React flushes in a microtask). A crash then belongs to that version:
+  // fiber uid -> { name, hash, crashed } until load() has settled.
+  const loading = new Map<number | null, { name: string; hash: string; crashed: boolean }>();
+
   const loader: Loader = {
     current: new Map(),
     lastGood: new Map(),
@@ -411,11 +416,22 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
       try {
         const plugin = this.evaluate(code);
         fiber = root.plugin(plugin as any);
+        loading.set(fiber.uid, { name, hash, crashed: false });
         await fiber;
       } catch (error) {
-        if (fiber) await fiber.dispose();
+        if (fiber) {
+          loading.delete(fiber.uid);
+          await fiber.dispose();
+        }
         this.emit({ type: 'load-failed', name, hash, error: String(error) });
         return { ok: false, error };
+      }
+      const crashed = loading.get(fiber.uid)?.crashed;
+      loading.delete(fiber.uid);
+      if (crashed) {
+        // Already reported as a render-error; the previous version (still loaded) stays.
+        await fiber.dispose();
+        return { ok: false, error: new Error(`plugin "${name}" crashed on its first render`) };
       }
       this.byFiber.set(fiber.uid, name);
       this.current.set(name, { fiber, code, hash });
@@ -442,8 +458,15 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     },
 
     reportError(fiber, error) {
-      const name = fiber ? this.byFiber.get(fiber.uid) : undefined;
       const message = String((error as Error | null)?.message || error);
+      const starting = fiber ? loading.get(fiber.uid) : undefined;
+      if (starting) {
+        // load() hasn't finished: it drops this version itself once it has.
+        if (!starting.crashed) this.emit({ type: 'render-error', name: starting.name, hash: starting.hash, error: message });
+        starting.crashed = true;
+        return;
+      }
+      const name = fiber ? this.byFiber.get(fiber.uid) : undefined;
       this.emit({ type: 'render-error', name, hash: name ? this.current.get(name)?.hash : undefined, error: message });
       if (name) this.pendingRollback = this.rollback(name);
     },

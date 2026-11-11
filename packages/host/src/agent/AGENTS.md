@@ -42,6 +42,9 @@ export default {
 - Allowed imports: `react`, `react-native`, `@shapeshift/runtime`, `import type` from `cordis`, and
   the native modules under "Native modules" below. Nothing else: no other npm packages, no Node
   built-ins, no `expo-*` modules.
+- Import from `react` by name only: `import { useState, useEffect, Fragment } from 'react'`. Don't
+  write `import React from 'react'` or `import * as React from 'react'`; JSX works without them.
+  (A default React import once crashed on the phone with "19.3.0 is not a function".)
 - Use React Native core components only: View, Text, Pressable, ScrollView, TextInput, Image, StyleSheet,
   plus the components of the native modules below.
 - The user's data (anything they enter or would be upset to lose: workouts, notes, settings) goes in
