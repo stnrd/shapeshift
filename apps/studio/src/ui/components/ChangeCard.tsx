@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { canGoTo, undo, type Item, type StudioState } from '../../state';
 import { color, space, type } from '../../theme';
 import { when } from '../format';
+import { MarkdownText } from '../markdown/Markdown';
 import { AgentMessage } from './AgentMessage';
 import { Card } from './Card';
 import { UndoArrow } from './icons';
@@ -20,14 +21,12 @@ export function ChangeCard({ item, s }: { item: Extract<Item, { kind: 'change' }
       <Card>
         <View style={styles.title}>
           <Tick />
-          <Text style={[type.bodyStrong, styles.flex]}>{item.title}</Text>
+          <MarkdownText text={item.title} style={[type.bodyStrong, styles.flex]} />
         </View>
         {item.details.length ? (
           <View style={styles.details}>
             {item.details.map((d) => (
-              <Text key={d} style={type.small}>
-                •  {d}
-              </Text>
+              <MarkdownText key={d} text={`•  ${d}`} style={type.small} />
             ))}
           </View>
         ) : null}

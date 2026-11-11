@@ -7,6 +7,7 @@ import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { isCommand, sendMessage, type Item, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
+import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
 import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
 
@@ -111,7 +112,7 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
     case 'reply':
       return (
         <AgentMessage>
-          <Text style={type.body}>{item.text}</Text>
+          <Markdown text={item.text} />
         </AgentMessage>
       );
     case 'change':
@@ -128,7 +129,7 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
       return (
         <AgentMessage>
           <Card tone="warn">
-            <Text style={type.body}>{item.text}</Text>
+            <Markdown text={item.text} />
             {item.retry ? (
               <View style={styles.row}>
                 <Button label={t('Try simpler')} variant="primary" onPress={() => onRetry(item.retry!)} disabled={!!s.progress} />
