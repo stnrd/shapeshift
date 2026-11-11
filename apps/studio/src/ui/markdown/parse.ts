@@ -79,7 +79,7 @@ export function parse(md: string): Block[] {
       blocks.push({ type: 'rule' });
       continue;
     }
-    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]!) && lines[i + 1]!.includes('-')) {
+    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]!)) {
       flush();
       const head = cells(line);
       const rows: Span[][][] = [];
@@ -125,8 +125,10 @@ export function parse(md: string): Block[] {
 
 type Style = Omit<Span, 'text'>;
 
-// Order matters: code first (nothing inside it is markup), then links, then the emphasis markers.
+// Order matters: an escaped character (\*) and code first (nothing inside them is markup), then
+// links, then the emphasis markers.
 const INLINE = [
+  { re: /\\([\\`*_{}[\]()#+\-.!~|>])/, literal: true },
   { re: /`([^`\n]+)`/, style: { code: true } },
   { re: /\[([^\]\n]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/, link: true },
   { re: /<?\b(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*_])>?/, bare: true },
@@ -144,20 +146,25 @@ export function inline(text: string, style: Style = {}): Span[] {
     const m = rule.re.exec(text);
     if (!m || (best && m.index >= best.index)) continue;
     let spans: Span[];
-    if ('link' in rule) spans = inline(m[1]!, { ...style, link: m[2]! });
+    if ('literal' in rule) spans = [{ ...style, text: m[1]! }];
+    else if ('link' in rule) spans = inline(m[1]!, { ...style, link: m[2]! });
     else if ('bare' in rule) spans = [{ ...style, text: m[1]!, link: m[1]! }];
     else if ('code' in rule.style) spans = [{ ...style, code: true, text: m[1]! }];
     else spans = inline(m[1]!, { ...style, ...rule.style });
     best = { index: m.index, length: m[0].length, spans };
   }
-  if (!best) return text ? [{ ...style, text: unescape(text) }] : [];
+  if (!best) return text ? [{ ...style, text }] : [];
   const before = text.slice(0, best.index);
-  return [
-    ...(before ? [{ ...style, text: unescape(before) }] : []),
-    ...best.spans,
-    ...inline(text.slice(best.index + best.length), style),
-  ];
+  return merge([...(before ? [{ ...style, text: before }] : []), ...best.spans, ...inline(text.slice(best.index + best.length), style)]);
 }
 
-const unescape = (s: string) => s.replace(/\\([\\`*_{}[\]()#+\-.!~|>])/g, '$1');
+// Neighbours with the same style become one span ("a \* b" is one piece of text, not three).
+const sameStyle = (a: Span, b: Span) => a.bold === b.bold && a.italic === b.italic && a.code === b.code && a.strike === b.strike && a.link === b.link;
+const merge = (spans: Span[]) =>
+  spans.reduce<Span[]>((out, s) => {
+    const last = out[out.length - 1];
+    if (last && sameStyle(last, s)) out[out.length - 1] = { ...last, text: last.text + s.text };
+    else out.push(s);
+    return out;
+  }, []);
 

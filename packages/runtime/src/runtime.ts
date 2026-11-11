@@ -413,22 +413,20 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
       await data.ready;
       const prev = this.current.get(name);
       let fiber: PluginFiber | undefined;
+      const starting = { name, hash, crashed: false };
       try {
         const plugin = this.evaluate(code);
         fiber = root.plugin(plugin as any);
-        loading.set(fiber.uid, { name, hash, crashed: false });
+        loading.set(fiber.uid, starting);
         await fiber;
       } catch (error) {
-        if (fiber) {
-          loading.delete(fiber.uid);
-          await fiber.dispose();
-        }
+        if (fiber) await fiber.dispose();
         this.emit({ type: 'load-failed', name, hash, error: String(error) });
         return { ok: false, error };
+      } finally {
+        if (fiber) loading.delete(fiber.uid);
       }
-      const crashed = loading.get(fiber.uid)?.crashed;
-      loading.delete(fiber.uid);
-      if (crashed) {
+      if (starting.crashed) {
         // Already reported as a render-error; the previous version (still loaded) stays.
         await fiber.dispose();
         return { ok: false, error: new Error(`plugin "${name}" crashed on its first render`) };

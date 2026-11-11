@@ -1,6 +1,6 @@
 // The plugin compiler and its import guard. Ported from the spike's test/compile.mjs.
 import { afterAll, describe, expect, it } from 'vitest';
-import { CompileError, compilePlugin, ImportError } from '../src/compiler.ts';
+import { CompileError, compilePlugin, ImportError, lowerHelpersForHermes } from '../src/compiler.ts';
 import { makeWorkspace, removeWorkspaces } from './helpers.ts';
 import { join } from 'node:path';
 
@@ -67,6 +67,22 @@ describe('compilePlugin', () => {
     new Function('module', 'exports', 'require', out.code)(module, module.exports, () => react);
     expect(module.exports.default.apply()).toEqual(['19.3.0', 'function']);
     expect(module.exports.tag).toBe('x');
+  });
+
+  it('keeps the plugin code on the same lines when it lowers the helpers (source map)', async () => {
+    const helpers = 'var __copyProps = (to, from) => {\n  for (let key of Object.keys(from))\n    Object.defineProperty(to, key, { get: () => from[key] });\n  return to;\n};\n\n';
+    const js = helpers + '// plugins/a/index.tsx\nvar a = 1;\n';
+    const out = await lowerHelpersForHermes(js);
+    expect(out).not.toMatch(/for \(let /);
+    expect(out.split('\n').length).toBe(js.split('\n').length);
+    expect(out.split('\n').indexOf('// plugins/a/index.tsx')).toBe(js.split('\n').indexOf('// plugins/a/index.tsx'));
+    expect(out.endsWith('// plugins/a/index.tsx\nvar a = 1;\n')).toBe(true);
+  });
+
+  it('leaves code without esbuild helpers alone', async () => {
+    expect(await lowerHelpersForHermes('var a = 1;\n')).toBe('var a = 1;\n');
+    expect(await lowerHelpersForHermes('for (let i of x) f(() => i);\n')).toBe('for (let i of x) f(() => i);\n');
+    expect(await lowerHelpersForHermes('// plugins/a/index.tsx\nfor (let i of x) f(() => i);\n')).toBe('// plugins/a/index.tsx\nfor (let i of x) f(() => i);\n');
   });
 
   it('rejects syntax Metro rejects (class static blocks)', async () => {

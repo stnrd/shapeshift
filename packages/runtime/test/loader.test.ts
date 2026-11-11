@@ -27,7 +27,11 @@ describe('loader', () => {
     const stop = ui.subscribe(() => {
       stop();
       const newest = ui.snapshot('screen:home').at(-1)!;
-      queueMicrotask(() => rt.loader.reportError(newest.fiber, new TypeError("'19.3.0' is not a function")));
+      // Two components of the new version crash: one report.
+      queueMicrotask(() => {
+        rt.loader.reportError(newest.fiber, new TypeError("'19.3.0' is not a function"));
+        rt.loader.reportError(newest.fiber, new TypeError('second'));
+      });
     });
     const result = await quietly(() => load('workouts', broken, 'h2'));
     expect(events('render-error')).toEqual([{ type: 'render-error', name: 'workouts', hash: 'h2', error: "'19.3.0' is not a function" }]);

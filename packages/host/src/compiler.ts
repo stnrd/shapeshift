@@ -98,7 +98,7 @@ export async function lowerHelpersForHermes(js: string) {
     retainLines: true,
     plugins: [blockScoping],
   });
-  const lowered = out!.code!.replace(/\n*$/, '\n');
+  const lowered = out!.code!;
   const extra = prelude.split('\n').length - lowered.split('\n').length;
   if (extra < 0) throw new Error('lowerHelpersForHermes: the lowered helpers take more lines than before');
   return lowered + '\n'.repeat(extra) + js.slice(start);
