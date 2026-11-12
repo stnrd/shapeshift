@@ -47,6 +47,10 @@ state/           the Studio's state and what can change it
   actions.ts     send, undo, go to a checkpoint, start fresh, sheet
   connection.ts  plugin runtime (Cordis) + device link to the host
   summary.ts     agent reply -> change title and details
+demo/            demo mode: a host inside the app, for trying the Studio without a computer
+  host.ts        answers the device link like the real host (pairing, code, chat, checkpoints, undo)
+  script.ts      what the demo can do: the opening message, the changes, the reply to anything else
+  bundles.generated.ts  its plugins, compiled from apps/studio/demo/plugins by `pnpm demo:build`
 platform/        phone plumbing: storage, pairing link, binary fingerprint
 i18n/            texts in English (en.ts, the source) and Dutch (nl.ts); the phone's language picks one
 theme/           Pebble tokens: colours, type, spacing, radius, shadows
@@ -79,6 +83,22 @@ A numbered menu lists what you can do: `1` reset the workspace (asks to confirm;
 To wipe the default workspace entirely (plugins, git history and pairings), stop the host and run
 `pnpm reset:workspace`. On the next `pnpm serve` the phone is rejected and shows the Welcome screen; scan
 the new QR code to pair again.
+
+## Demo mode
+
+For trying the Studio without a computer, and for Apple's reviewer: on the Welcome screen, tap the
+info icon and then **Try the demo**. The Studio pairs with `demo://shapeshift`, a host that runs
+inside the app (`src/demo`). `connection.ts` opens it instead of a WebSocket; nothing else in the
+Studio knows about the demo.
+
+The demo sends one message itself ("I would like you to write the snake game and do it Nokia 3310
+style.") and builds Snake. After that it knows two changes, in either order: make the phone red and
+add a to-do list. It answers anything else with what you can ask for. Undo, the Checkpoints tab and
+`/reset` work, and the demo is still there after an app restart. Type `/unpair` to leave it.
+
+The plugins are the ones an agent wrote in a real session (`apps/studio/demo/plugins`). After
+changing them, the compiler or the plugin API, run `pnpm demo:build` in `apps/studio`; a test fails
+when the generated file is out of date.
 
 ## Wrapper design
 

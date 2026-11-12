@@ -1,0 +1,256 @@
+// The demo's "computer": a host that lives in the app and speaks the device link's protocol
+// (@shapeshift/protocol) over a socket made here instead of a WebSocket. The device client pairs
+// with it like with a real host, so the rest of the Studio (chat, progress, checkpoints, undo,
+// start fresh) doesn't know it is a demo.
+//
+// It has no agent and no compiler. What a message does comes from a script (script.ts): either a
+// change, made of plugins that were compiled when the app was built, or a plain answer. Checkpoints
+// follow the real host's rules (packages/host/src/host.ts, history()) and are kept in the store, so
+// the demo is still there after the app restarts.
+import { ROOT, sign, type ChatEvent, type DeviceMessage, type DeviceStore, type History, type HostMessage, type Socket } from '@shapeshift/runtime';
+
+/** A compiled plugin: its code and the content hash of that code. */
+export interface Bundle {
+  hash: string;
+  code: string;
+}
+
+/** What the script does with a message: change the app, or only answer. */
+export type Response<App> = { app: App; plugin: string; title: string; details: string[] } | { reply: string };
+
+/** `App` is whatever the script needs to know which plugins make up the app (it is stored as JSON). */
+export interface Script<App> {
+  /** The app before the first change, and after starting fresh. */
+  empty: App;
+  /** The message the demo sends by itself right after pairing. */
+  opening(): string;
+  /** The plugins of an app: name -> compiled code. */
+  plugins(app: App): Record<string, Bundle>;
+  respond(app: App, text: string): Response<App>;
+  /** The chips above the input after a turn. */
+  suggestions(app: App): string[];
+}
+
+interface Checkpoint<App> {
+  id: string;
+  title: string;
+  summary: string;
+  at: number;
+  skipped?: boolean;
+  app: App;
+}
+
+/** What is kept in the store. `current` and `undo` index `checkpoints`; -1 is the empty app. */
+interface Saved<App> {
+  secret: string;
+  checkpoints: Checkpoint<App>[];
+  current: number;
+  undo: number | null;
+}
+
+export interface DemoHostOptions<App> {
+  script: Script<App>;
+  store: DeviceStore;
+  /** The pauses that stand in for the agent thinking and writing, in ms. Tests pass zeros. */
+  pace?: Partial<typeof PACE>;
+}
+
+// A short, fixed stand-in for the agent's work: long enough to see the progress card.
+const PACE = { start: 700, think: 1500, write: 2200, word: 25, undo: 600 };
+const PING_MS = 10_000; // the device reconnects after 30 s without a message
+const KEY = 'demo';
+
+const randomHex = () => Array.from({ length: 8 }, () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0')).join('');
+
+export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOptions<App>) {
+  const pace = { ...PACE, ...paceOpt };
+  const fresh = (): Saved<App> => ({ secret: randomHex(), checkpoints: [], current: -1, undo: null });
+  let saved = fresh();
+  let loaded: Promise<void> | null = null;
+  let live: Socket | null = null; // the device's current connection
+  let pinger: ReturnType<typeof setInterval> | null = null;
+  let busy = false;
+  let rev = 0;
+  let seq = 0;
+  let turns = 0;
+  let pairing = 0; // a turn started under an earlier pairing stops
+
+  const load = () =>
+    (loaded ??= (async () => {
+      try {
+        const kept = JSON.parse((await store.get(KEY)) ?? 'null') as Saved<App> | null;
+        if (kept?.secret) saved = kept;
+      } catch {}
+    })());
+  const save = () => store.set(KEY, JSON.stringify(saved)).catch(() => {});
+  const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+  const send = (msg: HostMessage) => live?.onmessage?.({ data: JSON.stringify(msg) });
+  const chat = (ev: Omit<ChatEvent, 't' | 'seq'>) => send({ ...ev, t: 'chat', seq: ++seq } as ChatEvent);
+
+  const app = () => saved.checkpoints[saved.current]?.app ?? script.empty;
+  const idOf = (i: number) => saved.checkpoints[i]?.id ?? ROOT;
+  const bundles = () => script.plugins(app());
+
+  function sendState() {
+    const plugins = Object.fromEntries(Object.entries(bundles()).map(([name, b]) => [name, b.hash]));
+    send({ t: 'state', rev: ++rev, checkpoint: idOf(saved.current), plugins });
+  }
+  function sendHistory() {
+    const history: History = {
+      t: 'history',
+      checkpoints: saved.checkpoints.map(({ app: _, ...c }) => c),
+      current: idOf(saved.current),
+      undo: saved.undo === null ? null : idOf(saved.undo),
+    };
+    send(history);
+  }
+
+  /** Any checkpoint's code, by hash: the device may ask for a version it no longer has. */
+  function codeOf(hash: string) {
+    for (const c of saved.checkpoints) for (const b of Object.values(script.plugins(c.app))) if (b.hash === hash) return b.code;
+    return null;
+  }
+
+  /** Go to a checkpoint (or the empty app); undo then leads back to where the app was. */
+  function goTo(index: number) {
+    saved.undo = saved.current;
+    saved.current = index;
+    delete saved.checkpoints[index]?.skipped;
+    save();
+    sendState();
+  }
+
+  async function turn(text: string) {
+    if (busy) return chat({ type: 'error', message: 'The agent is still working on the previous message.' });
+    busy = true;
+    const mine = pairing;
+    const stale = () => mine !== pairing;
+    const turn = ++turns;
+    try {
+      chat({ type: 'user', turn, text });
+      chat({ type: 'status', turn, phase: 'working' });
+      const r = script.respond(app(), text);
+      await wait(pace.think);
+      if (stale()) return;
+
+      if ('reply' in r) {
+        // A few words at a time, like a streamed reply.
+        const words = r.reply.match(/\S+\s*/g) ?? [];
+        for (let i = 0; i < words.length; i += 4) {
+          chat({ type: 'text', turn, delta: words.slice(i, i + 4).join('') });
+          await wait(pace.word);
+          if (stale()) return;
+        }
+        chat({ type: 'turn-end', turn, outcome: 'succeeded', changed: false, suggestions: script.suggestions(app()) });
+        return;
+      }
+
+      chat({ type: 'tool', turn, name: 'write', path: `plugins/${r.plugin}/index.tsx` });
+      await wait(pace.write);
+      if (stale()) return;
+      // A change made while on an older checkpoint: the ones after it were skipped over.
+      for (const c of saved.checkpoints.slice(saved.current + 1)) c.skipped = true;
+      const id = `demo-${saved.checkpoints.length + 1}`;
+      saved.checkpoints.push({ id, title: r.title, summary: r.details.join('. '), at: Date.now(), app: r.app });
+      goTo(saved.checkpoints.length - 1);
+      sendHistory();
+      chat({ type: 'turn-end', turn, outcome: 'succeeded', commit: id, changed: true, summary: { title: r.title, details: r.details }, suggestions: script.suggestions(app()) });
+    } finally {
+      if (!stale()) busy = false;
+    }
+  }
+
+  async function undo() {
+    if (busy) return chat({ type: 'error', message: 'The agent is still working; undo when it is done.' });
+    if (saved.undo === null) return chat({ type: 'error', message: 'Nothing to undo.' });
+    busy = true;
+    const mine = pairing;
+    chat({ type: 'status', phase: 'undoing' });
+    await wait(pace.undo);
+    if (mine !== pairing) return;
+    busy = false;
+    const to = saved.undo;
+    goTo(to);
+    const title = saved.checkpoints[to]?.title;
+    chat({ type: 'rolled-back', to: idOf(to), current: idOf(to), ...(title && { title }) });
+    sendHistory();
+  }
+
+  function reset() {
+    if (busy) return chat({ type: 'error', message: 'The agent is still working; reset when it is done.' });
+    goTo(-1);
+    chat({ type: 'status', phase: 'reset' });
+    sendHistory();
+  }
+
+  async function receive(msg: DeviceMessage) {
+    switch (msg.t) {
+      case 'hello': {
+        await load();
+        // A pairing code starts a new demo (the phone was unpaired, which emptied the store).
+        const first = 'pairToken' in msg.auth && !!msg.auth.pairToken;
+        if (first) {
+          saved = fresh();
+          pairing++;
+          busy = false;
+          await save();
+        }
+        send({ t: 'welcome', ...(first && { secret: saved.secret }), busy });
+        sendState();
+        sendHistory();
+        if (first) {
+          const mine = pairing;
+          await wait(pace.start);
+          if (mine === pairing) await turn(script.opening());
+        }
+        break;
+      }
+      case 'need':
+        for (const hash of msg.hashes) {
+          const code = codeOf(hash);
+          if (code) send({ t: 'code', hash, code, mac: sign(saved.secret, 'code:' + hash) });
+        }
+        break;
+      case 'chat':
+        await turn(msg.text);
+        break;
+      case 'undo':
+        await undo();
+        break;
+      case 'reset':
+        reset();
+        break;
+    }
+  }
+
+  return {
+    /** A connection to the demo host, for the device client's `connect`. */
+    connect(): Socket {
+      const socket: Socket = {
+        readyState: 1,
+        send(data) {
+          if (live === socket) receive(JSON.parse(data) as DeviceMessage).catch((e) => console.warn('[shapeshift] demo host failed', e));
+        },
+        close() {
+          if (live !== socket) return;
+          live = null;
+          socket.readyState = 3;
+          if (pinger) clearInterval(pinger);
+          pinger = null;
+          socket.onclose?.({});
+        },
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+      };
+      live = socket;
+      if (pinger) clearInterval(pinger);
+      pinger = setInterval(() => send({ t: 'ping', at: Date.now() }), PING_MS);
+      // The client sets its handlers after connect() returns: say hello after that.
+      setTimeout(() => live === socket && send({ t: 'challenge', nonce: randomHex(), hostId: 'demo' }), 0);
+      return socket;
+    },
+  };
+}

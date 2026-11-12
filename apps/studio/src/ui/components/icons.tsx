@@ -1,6 +1,6 @@
 // The wrapper's icons, drawn with react-native-svg so they stay sharp and take the theme colour.
 import React from 'react';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { color as palette } from '../../theme';
 
 interface IconProps {
@@ -54,6 +54,15 @@ export function UndoArrow({ size = 13, color = palette.ink }: IconProps) {
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
       <Path d="M9 14L4 9l5-5" />
       <Path d="M4 9h10.5a5.5 5.5 0 010 11H11" />
+    </Svg>
+  );
+}
+
+export function Info({ size = 22, color = palette.muted }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+      <Circle cx={12} cy={12} r={9.5} />
+      <Path d="M12 11v5.5M12 7.5v.01" />
     </Svg>
   );
 }
