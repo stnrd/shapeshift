@@ -37,7 +37,7 @@ const red = [
   ["fontWeight: '700', color: '#1f2f4a'", "fontWeight: '700', color: '#5a0a12'"],
   ["keySub: { fontSize: 11, color: '#4a5a75'", "keySub: { fontSize: 11, color: '#8a2a33'"],
 ];
-// "Make it into a to-do app now": the list becomes the home screen, Snake a screen behind it.
+// "Add a to-do list": the list becomes the home screen, Snake a screen behind it.
 const screen = [
   ['paddingTop: 56', 'paddingTop: 20'],
   ["ctx.ui.screen('home', Snake)", "ctx.ui.screen('snake', Snake, { title: 'Snake' })"],

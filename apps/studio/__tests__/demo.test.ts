@@ -98,29 +98,29 @@ it('pairs without a computer and builds Snake from the opening message', async (
   const p = await demo();
   expect(p.client.paired).toBe(true);
   expect(p.client.status.state).toBe('connected');
-  expect(p.chat[0]).toMatchObject({ type: 'user', text: 'I would like you to write the snake game and do it Nokia 3310 style.' });
+  expect(p.chat[0]).toMatchObject({ type: 'user', text: 'Build a Snake game in Nokia 3310 style' });
   expect(p.chat.find((e) => e.type === 'tool')).toMatchObject({ name: 'write', path: 'plugins/snake/index.tsx' });
   expect(p.turnEnds()[0]).toMatchObject({
     outcome: 'succeeded',
     changed: true,
     commit: 'demo-1',
-    summary: { title: 'Added Nokia-style Snake game' },
-    suggestions: ['Change the background colour to red', 'Make it into a to-do app now'],
+    summary: { title: 'Added a Nokia-style Snake game' },
+    suggestions: ['Change the background colour to red', 'Add a to-do list'],
   });
   expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
   expect(p.screens()).toEqual(['home']);
   expect(await p.home()).toEqual(expect.arrayContaining(['NOKIA', 'SNAKE']));
-  expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1', title: 'Added Nokia-style Snake game' }], current: 'demo-1', undo: ROOT });
+  expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1', title: 'Added a Nokia-style Snake game' }], current: 'demo-1', undo: ROOT });
 });
 
 it('answers anything else with what the demo can do and how to leave it', async () => {
   const p = await demo();
   const end = await p.say('Add a leaderboard with my friends');
-  expect(end).toMatchObject({ changed: false, suggestions: ['Change the background colour to red', 'Make it into a to-do app now'] });
+  expect(end).toMatchObject({ changed: false, suggestions: ['Change the background colour to red', 'Add a to-do list'] });
   expect(end.commit).toBeUndefined();
   const reply = p.chat.filter((e) => e.type === 'text' && e.turn === end.turn).map((e) => e.delta).join('');
   expect(reply).toContain('You’re in demo mode');
-  expect(reply).toContain('- Change the background colour to red\n- Make it into a to-do app now');
+  expect(reply).toContain('- Change the background colour to red\n- Add a to-do list');
   expect(reply).toContain('`/unpair`');
   expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
   expect(p.history().checkpoints).toHaveLength(1);
@@ -128,9 +128,9 @@ it('answers anything else with what the demo can do and how to leave it', async 
 
 it('makes the phone red and adds the to-do list, in either order', async () => {
   const p = await demo();
-  expect(await p.say('Change the background colour to red')).toMatchObject({ commit: 'demo-2', summary: { title: 'The phone is now red' }, suggestions: ['Make it into a to-do app now'] });
+  expect(await p.say('Change the background colour to red')).toMatchObject({ commit: 'demo-2', summary: { title: 'The phone is now red' }, suggestions: ['Add a to-do list'] });
   expect(p.plugins()).toEqual({ snake: BUNDLES.snakeRed.hash });
-  expect(await p.say('Make it into a to-do app now')).toMatchObject({ commit: 'demo-3', summary: { title: 'Added a to-do list' }, suggestions: [] });
+  expect(await p.say('Add a to-do list')).toMatchObject({ commit: 'demo-3', summary: { title: 'Added a to-do list' }, suggestions: [] });
   expect(p.plugins()).toEqual({ snake: BUNDLES.snakeRedScreen.hash, todo: BUNDLES.todo.hash });
   expect(p.screens()).toEqual(['home', 'snake']);
   expect(await p.home()).toEqual(expect.arrayContaining(['To-do', '🐍 Snake']));
@@ -151,7 +151,7 @@ it('undoes, redoes and starts fresh like a real host', async () => {
 
   p.client.undo();
   await waitFor(() => p.history().current === 'demo-1' && p.plugins().snake === BUNDLES.snake.hash);
-  expect(p.chat.at(-1)).toMatchObject({ type: 'rolled-back', current: 'demo-1', title: 'Added Nokia-style Snake game' });
+  expect(p.chat.at(-1)).toMatchObject({ type: 'rolled-back', current: 'demo-1', title: 'Added a Nokia-style Snake game' });
   expect(p.history().undo).toBe('demo-2');
 
   p.client.undo(); // an undo right after an undo is a redo
@@ -168,7 +168,7 @@ it('undoes, redoes and starts fresh like a real host', async () => {
   expect(p.chat.at(-1)).toMatchObject({ type: 'status', phase: 'reset' });
   expect(p.history().undo).toBe('demo-3');
   // From the empty app only Snake can be asked for.
-  expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: ['I would like you to write the snake game and do it Nokia 3310 style.'] });
+  expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: ['Build a Snake game in Nokia 3310 style'] });
   expect(await p.say('Snake please')).toMatchObject({ commit: 'demo-4' });
   expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
 });
@@ -204,13 +204,13 @@ it('shows in the Studio as a normal turn: the message, then a change card, a toa
   handleHistory(p.history());
   const s = getState();
   expect(s.items).toMatchObject([
-    { kind: 'user', text: 'I would like you to write the snake game and do it Nokia 3310 style.' },
-    { kind: 'change', checkpointId: 'demo-1', title: 'Added Nokia-style Snake game' },
+    { kind: 'user', text: 'Build a Snake game in Nokia 3310 style' },
+    { kind: 'change', checkpointId: 'demo-1', title: 'Added a Nokia-style Snake game' },
   ]);
   expect(s.progress).toBeNull();
   expect(s.sheet.open).toBe(false);
-  expect(s.toast).toMatchObject({ title: 'Added Nokia-style Snake game', undo: true });
-  expect(s.suggestions).toEqual(['Change the background colour to red', 'Make it into a to-do app now']);
+  expect(s.toast).toMatchObject({ title: 'Added a Nokia-style Snake game', undo: true });
+  expect(s.suggestions).toEqual(['Change the background colour to red', 'Add a to-do list']);
   expect(s).toMatchObject({ currentId: 'demo-1', undoId: ROOT });
   dismissToast(); // stops its timer
 });

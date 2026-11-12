@@ -55,7 +55,7 @@ export function Welcome() {
         </View>
         {info ? (
           <Animated.View entering={FadeInDown.duration(200)} style={styles.info}>
-            <Text style={type.small}>{t('Shapeshift builds your app on your own computer and shows it on this phone. No computer at hand? The demo shows how it works with a built-in example.')}</Text>
+            <Text style={type.small}>{t('Shapeshift lets you make an app just by chatting, right on this phone. The demo shows you how, no setup needed.')}</Text>
             <Button label={t('Try the demo')} onPress={startDemo} disabled={connecting} testID="welcome-demo" />
           </Animated.View>
         ) : null}

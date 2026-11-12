@@ -17,7 +17,7 @@ const wantsSnake = /snake|nokia|3310/i;
 const wantsRed = /\b(red|rood|rode)\b/i;
 const wantsTodo = /to-?\s?do|\blist\b|lijst|\btaken\b/i;
 
-const snakePrompt = () => t('I would like you to write the snake game and do it Nokia 3310 style.');
+const snakePrompt = () => t('Build a Snake game in Nokia 3310 style');
 
 function plugins(app: DemoApp): Record<string, Bundle> {
   if (!app.snake) return {};
@@ -27,7 +27,7 @@ function plugins(app: DemoApp): Record<string, Bundle> {
 
 function suggestions(app: DemoApp) {
   if (!app.snake) return [snakePrompt()];
-  return [...(app.red ? [] : [t('Change the background colour to red')]), ...(app.todo ? [] : [t('Make it into a to-do app now')])];
+  return [...(app.red ? [] : [t('Change the background colour to red')]), ...(app.todo ? [] : [t('Add a to-do list')])];
 }
 
 export const demoScript: Script<DemoApp> = {
@@ -41,7 +41,7 @@ export const demoScript: Script<DemoApp> = {
       return {
         app: { snake: true, red: false, todo: false },
         plugin: 'snake',
-        title: t('Added Nokia-style Snake game'),
+        title: t('Added a Nokia-style Snake game'),
         details: [
           t('Steer by swiping on the green screen or tapping 2, 4, 6 and 8'),
           t('Press 5 to start or pause'),
@@ -70,7 +70,7 @@ export const demoScript: Script<DemoApp> = {
     const tries = suggestions(app);
     const intro = t('You’re in demo mode: this phone isn’t connected to a computer, so I can’t make that change.');
     const leave = t('To leave the demo and pair with your own computer, type `/unpair`.');
-    const offer = tries.length ? t('Here is what you can ask for:') : t('You have seen everything the demo can do. Undo and the Checkpoints tab still work.');
+    const offer = tries.length ? t('Try one of these:') : t('That’s everything the demo can do. You can still undo, or go back to an earlier version in the Checkpoints tab.');
     return { reply: [intro, [offer, ...tries.map((s) => `- ${s}`)].join('\n'), leave].join('\n\n') };
   },
 };
