@@ -5,9 +5,10 @@ import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { DEFAULT_URL, pair, showPairing, useStudio } from '../../state';
+import { DEMO_TOKEN, DEMO_URL } from '../../demo';
+import { DEFAULT_URL, openSheet, pair, showPairing, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
-import { Brand, Button } from '../components';
+import { Brand, Button, Info } from '../components';
 import { Scanner } from './Scanner';
 
 
@@ -33,13 +34,31 @@ export function Welcome() {
   const [scanning, setScanning] = useState(false);
   const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
   const [token, setToken] = useState('');
+  const [info, setInfo] = useState(false);
   const reason = s.rejected?.reason;
   const connecting = !!s.pairingTo;
+  // The demo is a pairing like any other, with a host inside the app. It opens in the chat, where
+  // that host sends the first message by itself.
+  const startDemo = () => {
+    openSheet('chat');
+    pair(DEMO_URL, DEMO_TOKEN);
+  };
 
   return (
     <KeyboardAvoidingView style={styles.full} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20 }]} keyboardShouldPersistTaps="handled">
-        <Brand />
+        <View style={styles.top}>
+          <Brand />
+          <Pressable onPress={() => setInfo(!info)} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('About pairing and the demo')} testID="welcome-info">
+            <Info color={info ? color.accent : color.muted} />
+          </Pressable>
+        </View>
+        {info ? (
+          <Animated.View entering={FadeInDown.duration(200)} style={styles.info}>
+            <Text style={type.small}>{t('Shapeshift builds your app on your own computer and shows it on this phone. No computer at hand? The demo shows how it works with a built-in example.')}</Text>
+            <Button label={t('Try the demo')} onPress={startDemo} disabled={connecting} testID="welcome-demo" />
+          </Animated.View>
+        ) : null}
         <Text style={type.display}>{t('Describe an app. Watch it appear on this phone.')}</Text>
 
         {!manual ? (
@@ -151,6 +170,8 @@ const styles = StyleSheet.create({
   page: { flexGrow: 1, paddingHorizontal: space.xl, gap: space.lg },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  info: { backgroundColor: color.raised, borderRadius: radius.card, padding: space.lg, gap: space.md, alignItems: 'flex-start' },
   steps: { gap: space.md },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center' },
