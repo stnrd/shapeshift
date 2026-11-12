@@ -5,6 +5,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
 import { createDeviceClient, createRuntime, STUDIO_FINGERPRINT, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
+import { connectDemo, isDemoUrl } from '../demo';
 import { deviceLocale, t } from '../i18n';
 import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
@@ -86,7 +87,8 @@ export function startStudio() {
       locale: deviceLocale(),
       store: deviceStore,
       ...(url ? { url } : {}),
-      connect: (u) => new WebSocket(u),
+      // The demo's address is a host inside the app (demo/), not a computer.
+      connect: (u) => (isDemoUrl(u) ? connectDemo() : new WebSocket(u)),
       log: (m) => console.log('[shapeshift] ' + m),
       // A client replaced by a phone reset may still report its socket closing: ignore it.
       onChat: (msg) => hot.client === client && handleHostEvent(msg as unknown as HostEvent),

@@ -1,0 +1,216 @@
+/// <reference types="node" />
+// Demo mode: the real device client and plugin runtime, paired with the demo host instead of a
+// computer. The plugins are the compiled ones the app ships with.
+import { execFileSync } from 'child_process';
+import { join } from 'path';
+import * as cordis from 'cordis';
+import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
+import * as ReactNative from 'react-native';
+import TestRenderer, { act } from 'react-test-renderer';
+import { createDeviceClient, createRuntime, ROOT, type ChatEvent, type DeviceClient, type History } from '@shapeshift/runtime';
+import { BUNDLES } from '../src/demo/bundles.generated';
+import { createDemoHost } from '../src/demo/host';
+import { demoScript } from '../src/demo/script';
+import { handleHistory, handleHostEvent, type HostEvent } from '../src/state/events';
+import { dismissToast, getState, update } from '../src/state/store';
+
+const NO_PAUSES = { start: 0, think: 0, write: 0, word: 0, undo: 0 };
+const clients: DeviceClient[] = [];
+
+afterEach(() => {
+  for (const c of clients.splice(0)) c.close(); // stops the host's heartbeat
+});
+
+async function waitFor(fn: () => unknown, ms = 3000) {
+  for (let i = 0; i < ms / 5; i++) {
+    if (fn()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error('waited too long for: ' + fn);
+}
+
+/** A phone: a runtime and a device client on `kv` (its storage), connected to a new demo host. */
+async function phone(kv = new Map<string, string>(), pairToken?: string) {
+  const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis });
+  await rt.data.ready;
+  await new Promise((r) => setTimeout(r, 0)); // cordis starts the ui service asynchronously
+  const store = { get: async (k: string) => kv.get(k), set: async (k: string, v: string) => void kv.set(k, v) };
+  const host = createDemoHost({ script: demoScript, store, pace: NO_PAUSES });
+  const chat: ChatEvent[] = [];
+  let history: History | null = null;
+  const client = createDeviceClient({
+    loader: rt.loader,
+    deviceId: 'test-phone',
+    fingerprint: {},
+    store,
+    healthMs: 0,
+    connect: () => host.connect(),
+    onChat: (ev) => chat.push(ev),
+    onHistory: (h) => (history = h),
+  });
+  clients.push(client);
+  await client.boot();
+  client.connect('demo://shapeshift', pairToken);
+
+  const ends = () => chat.filter((e) => e.type === 'turn-end');
+  return {
+    kv,
+    client,
+    chat,
+    history: () => history!,
+    plugins: () => Object.fromEntries([...rt.loader.current].map(([name, p]) => [name, p.hash])),
+    screens: () => rt.screens().map((s) => s.name).sort(),
+    /** The texts on the home screen, rendered. */
+    async home() {
+      let r!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        r = TestRenderer.create(React.createElement(rt.Slot, { name: 'screen:home' }));
+      });
+      const texts = r.root.findAllByType(ReactNative.Text).map((n) => [n.props.children].flat().join(''));
+      act(() => r.unmount());
+      return texts;
+    },
+    /** Send a message and wait for the end of its turn: the turn-end event. */
+    async say(text: string) {
+      const before = ends().length;
+      client.chat(text);
+      await waitFor(() => ends().length > before);
+      await client.idle();
+      return ends().at(-1)!;
+    },
+    turnEnds: ends,
+  };
+}
+
+/** A phone that pressed "Try the demo" and waited for the opening turn. */
+async function demo() {
+  const p = await phone(new Map(), 'demo');
+  await waitFor(() => p.turnEnds().length === 1 && p.screens().length === 1);
+  return p;
+}
+
+it('ships bundles that match the plugin sources and the compiler', () => {
+  execFileSync('node', ['demo/build.mjs', '--check'], { cwd: join(__dirname, '..'), stdio: 'pipe' });
+});
+
+it('pairs without a computer and builds Snake from the opening message', async () => {
+  const p = await demo();
+  expect(p.client.paired).toBe(true);
+  expect(p.client.status.state).toBe('connected');
+  expect(p.chat[0]).toMatchObject({ type: 'user', text: 'I would like you to write the snake game and do it Nokia 3310 style.' });
+  expect(p.chat.find((e) => e.type === 'tool')).toMatchObject({ name: 'write', path: 'plugins/snake/index.tsx' });
+  expect(p.turnEnds()[0]).toMatchObject({
+    outcome: 'succeeded',
+    changed: true,
+    commit: 'demo-1',
+    summary: { title: 'Added Nokia-style Snake game' },
+    suggestions: ['Change the background colour to red', 'Make it into a to-do app now'],
+  });
+  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+  expect(p.screens()).toEqual(['home']);
+  expect(await p.home()).toEqual(expect.arrayContaining(['NOKIA', 'SNAKE']));
+  expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1', title: 'Added Nokia-style Snake game' }], current: 'demo-1', undo: ROOT });
+});
+
+it('answers anything else with what the demo can do and how to leave it', async () => {
+  const p = await demo();
+  const end = await p.say('Add a leaderboard with my friends');
+  expect(end).toMatchObject({ changed: false, suggestions: ['Change the background colour to red', 'Make it into a to-do app now'] });
+  expect(end.commit).toBeUndefined();
+  const reply = p.chat.filter((e) => e.type === 'text' && e.turn === end.turn).map((e) => e.delta).join('');
+  expect(reply).toContain('You’re in demo mode');
+  expect(reply).toContain('- Change the background colour to red\n- Make it into a to-do app now');
+  expect(reply).toContain('`/unpair`');
+  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+  expect(p.history().checkpoints).toHaveLength(1);
+});
+
+it('makes the phone red and adds the to-do list, in either order', async () => {
+  const p = await demo();
+  expect(await p.say('Change the background colour to red')).toMatchObject({ commit: 'demo-2', summary: { title: 'The phone is now red' }, suggestions: ['Make it into a to-do app now'] });
+  expect(p.plugins()).toEqual({ snake: BUNDLES.snakeRed.hash });
+  expect(await p.say('Make it into a to-do app now')).toMatchObject({ commit: 'demo-3', summary: { title: 'Added a to-do list' }, suggestions: [] });
+  expect(p.plugins()).toEqual({ snake: BUNDLES.snakeRedScreen.hash, todo: BUNDLES.todo.hash });
+  expect(p.screens()).toEqual(['home', 'snake']);
+  expect(await p.home()).toEqual(expect.arrayContaining(['To-do', '🐍 Snake']));
+  // Nothing left to ask for.
+  expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: [] });
+
+  const q = await demo();
+  await q.say('Ik wil toch een todo lijst');
+  expect(q.plugins()).toEqual({ snake: BUNDLES.snakeScreen.hash, todo: BUNDLES.todo.hash });
+  await q.say('Maak telefoon rood');
+  expect(q.plugins()).toEqual({ snake: BUNDLES.snakeRedScreen.hash, todo: BUNDLES.todo.hash });
+});
+
+it('undoes, redoes and starts fresh like a real host', async () => {
+  const p = await demo();
+  await p.say('Make it red');
+  expect(p.history()).toMatchObject({ current: 'demo-2', undo: 'demo-1' });
+
+  p.client.undo();
+  await waitFor(() => p.history().current === 'demo-1' && p.plugins().snake === BUNDLES.snake.hash);
+  expect(p.chat.at(-1)).toMatchObject({ type: 'rolled-back', current: 'demo-1', title: 'Added Nokia-style Snake game' });
+  expect(p.history().undo).toBe('demo-2');
+
+  p.client.undo(); // an undo right after an undo is a redo
+  await waitFor(() => p.history().current === 'demo-2' && p.plugins().snake === BUNDLES.snakeRed.hash);
+
+  p.client.undo();
+  await waitFor(() => p.history().current === 'demo-1');
+  // A change made from an older checkpoint skips over the later one.
+  await p.say('Make it a to-do list');
+  expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1' }, { id: 'demo-2', skipped: true }, { id: 'demo-3' }], current: 'demo-3', undo: 'demo-1' });
+
+  p.client.reset();
+  await waitFor(() => p.history().current === ROOT && p.screens().length === 0);
+  expect(p.chat.at(-1)).toMatchObject({ type: 'status', phase: 'reset' });
+  expect(p.history().undo).toBe('demo-3');
+  // From the empty app only Snake can be asked for.
+  expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: ['I would like you to write the snake game and do it Nokia 3310 style.'] });
+  expect(await p.say('Snake please')).toMatchObject({ commit: 'demo-4' });
+  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+});
+
+it('is still there after the app restarts, and does not send the opening message again', async () => {
+  const first = await demo();
+  await first.say('Make it red');
+  await waitFor(() => JSON.parse(first.kv.get('committed') ?? '{}').snake === BUNDLES.snakeRed.hash);
+  first.client.close();
+
+  const again = await phone(first.kv);
+  await waitFor(() => again.client.status.state === 'connected' && again.history()?.current === 'demo-2');
+  await again.client.idle();
+  expect(again.plugins()).toEqual({ snake: BUNDLES.snakeRed.hash });
+  expect(again.chat).toEqual([]);
+  expect(await again.say('Make it a to-do app')).toMatchObject({ commit: 'demo-3' });
+});
+
+it('starts a new demo when the phone pairs again', async () => {
+  const first = await demo();
+  await first.say('Make it red');
+  first.client.close();
+  // Unpairing empties the phone's storage; here only the pairing code says it is a new start.
+  const again = await phone(new Map(), 'demo');
+  await waitFor(() => again.turnEnds().length === 1);
+  expect(again.history()).toMatchObject({ checkpoints: [{ id: 'demo-1' }], current: 'demo-1' });
+});
+
+it('shows in the Studio as a normal turn: the message, then a change card, a toast and the app', async () => {
+  update({ items: [], progress: null, toast: null, sheet: { open: true, tab: 'chat' } });
+  const p = await demo();
+  for (const ev of p.chat) handleHostEvent(ev as unknown as HostEvent);
+  handleHistory(p.history());
+  const s = getState();
+  expect(s.items).toMatchObject([
+    { kind: 'user', text: 'I would like you to write the snake game and do it Nokia 3310 style.' },
+    { kind: 'change', checkpointId: 'demo-1', title: 'Added Nokia-style Snake game' },
+  ]);
+  expect(s.progress).toBeNull();
+  expect(s.sheet.open).toBe(false);
+  expect(s.toast).toMatchObject({ title: 'Added Nokia-style Snake game', undo: true });
+  expect(s.suggestions).toEqual(['Change the background colour to red', 'Make it into a to-do app now']);
+  expect(s).toMatchObject({ currentId: 'demo-1', undoId: ROOT });
+  dismissToast(); // stops its timer
+});
