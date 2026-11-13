@@ -56,6 +56,10 @@ export default {
 - Temporary UI state that must survive your next edit (open tab, draft text) goes in
   `useShellState('<plugin>.<key>', initial)`. Plain `useState` is reset every time the plugin is replaced.
 - The main screen is `ctx.ui.screen('home', Component)`. Only one plugin should register it.
+- When a screen's background is not white, pass the same colour as `background`:
+  `ctx.ui.screen('home', Home, { background: '#14161A' })`. The app paints it behind the status
+  bar (the strip around the camera / Dynamic Island) and in the header, and picks readable status
+  bar text. Use a plain hex colour, the same one as the screen's root view.
 - Do not use class `static {}` blocks.
 - {{questions}}
 - Your reply: see "Your reply" below.

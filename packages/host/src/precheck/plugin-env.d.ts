@@ -38,9 +38,10 @@ declare module 'cordis' {
       /**
        * Register the component for a screen (the main screen is 'home').
        * title: shown in the header (default: the name); header: show the header with the back
-       * button (default: false for 'home', true for other screens).
+       * button (default: false for 'home', true for other screens); background: the screen's
+       * background colour, also painted behind the status bar and in the header (default: white).
        */
-      screen(name: string, component: import('react').ComponentType<any>, options?: { title?: string, header?: boolean }): () => void
+      screen(name: string, component: import('react').ComponentType<any>, options?: { title?: string, header?: boolean, background?: string }): () => void
       /** Add a component to a slot. */
       add(slot: string, component: import('react').ComponentType<any>, options?: { order?: number }): () => void
       store<T>(key: string, initial: T): { get(): T, set(value: T | ((prev: T) => T)): void, subscribe(fn: () => void): () => void }

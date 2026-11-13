@@ -7,6 +7,9 @@
 //   its routes. A hot swap keeps the screen registered, so the stack and its params stay put.
 // - navigate(name): back to `name` if it is already on the stack, otherwise push it.
 // - The header is plain native chrome (no Pebble styling): it belongs to the user's app.
+// - A screen's `background` option is painted under the whole screen: behind the status bar /
+//   Dynamic Island (home has no header, so the inset strip would otherwise stay white) and in the
+//   header. The status bar text and header tint follow it (light on dark backgrounds).
 import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
@@ -15,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Navigation, Params, ScreenOptions } from '@shapeshift/runtime';
 import { runtime, setAppEmpty, useStudio } from '../state';
 import { color } from '../theme';
+import { isDark } from './contrast';
 import { Onboarding } from './screens/Onboarding';
 
 type Routes = Record<string, Params | undefined>;
@@ -22,6 +26,9 @@ const Stack = createNativeStackNavigator<Routes>();
 const { ScreenHost, useScreens } = runtime;
 
 const showsHeader = (name: string, options?: ScreenOptions) => options?.header ?? name !== 'home';
+
+const backgroundOf = (name: string, options: ScreenOptions | undefined, appEmpty: boolean) =>
+  name === 'home' && appEmpty ? color.bg : (options?.background ?? '#FFFFFF');
 
 function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
   const insets = useSafeAreaInsets();
@@ -43,7 +50,7 @@ function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
   // insets, the user's screens get the top inset like before.
   const top = showsHeader(route.name, options) || (isHome && appEmpty) ? 0 : insets.top;
   return (
-    <View style={[styles.fill, { paddingTop: top }]}>
+    <View style={[styles.fill, { paddingTop: top, backgroundColor: backgroundOf(route.name, options, appEmpty) }]}>
       <ScreenHost name={route.name} navigation={nav} params={route.params} fallback={isHome ? <Onboarding /> : null} />
     </View>
   );
@@ -64,11 +71,7 @@ export const AppNavigator = React.memo(function AppNavigator() {
     () =>
       [{ name: 'home', options: home?.options }, ...screens.filter((s) => s.name !== 'home')].map((s) => ({
         name: s.name,
-        options: {
-          headerShown: showsHeader(s.name, s.options),
-          title: s.options?.title ?? s.name,
-          contentStyle: { backgroundColor: s.name === 'home' && appEmpty ? color.bg : '#FFFFFF' },
-        },
+        options: screenOptions(s.name, s.options, appEmpty),
       })),
     [screens, home, appEmpty],
   );
@@ -82,6 +85,20 @@ export const AppNavigator = React.memo(function AppNavigator() {
     </NavigationContainer>
   );
 });
+
+function screenOptions(name: string, options: ScreenOptions | undefined, appEmpty: boolean) {
+  const background = backgroundOf(name, options, appEmpty);
+  const dark = isDark(background);
+  return {
+    headerShown: showsHeader(name, options),
+    title: options?.title ?? name,
+    contentStyle: { backgroundColor: background },
+    headerStyle: { backgroundColor: background },
+    // Undefined keeps the system default (dark title, blue back button) on light backgrounds.
+    headerTintColor: dark ? '#FFFFFF' : undefined,
+    statusBarStyle: dark ? ('light' as const) : ('dark' as const),
+  };
+}
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

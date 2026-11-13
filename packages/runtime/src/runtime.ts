@@ -35,6 +35,12 @@ export interface ScreenOptions {
   title?: string;
   /** Show the header with the back button. Defaults to false for 'home', true for other screens. */
   header?: boolean;
+  /**
+   * The screen's background colour (e.g. '#14161A'). The shell paints it behind the status bar /
+   * Dynamic Island and in the header, and picks light or dark status bar text to match.
+   * Defaults to white.
+   */
+  background?: string;
 }
 
 export interface ScreenInfo {
