@@ -6,6 +6,7 @@
 // require(), not this file.
 export {
   createRuntime,
+  type Insets,
   type Loader,
   type Navigation,
   type Params,

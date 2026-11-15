@@ -28,6 +28,12 @@ declare module '@shapeshift/runtime' {
   export function useNavigation(): Navigation
   /** The params the current screen was opened with. */
   export function useParams(): Params
+  /**
+   * What the status bar / Dynamic Island and the home indicator cover at each edge of the screen,
+   * in points. A screen without a header draws under the status bar: pad its top by `top`
+   * (0 on screens with a header).
+   */
+  export function useSafeAreaInsets(): { top: number, right: number, bottom: number, left: number }
   export function Slot(props: { name: string, fallback?: ReactNode }): ReactNode
   export type { ComponentType }
 }
@@ -39,7 +45,7 @@ declare module 'cordis' {
        * Register the component for a screen (the main screen is 'home').
        * title: shown in the header (default: the name); header: show the header with the back
        * button (default: false for 'home', true for other screens); background: the screen's
-       * background colour, also painted behind the status bar and in the header (default: white).
+       * background colour, painted in the header; sets light or dark status bar text (default: white).
        */
       screen(name: string, component: import('react').ComponentType<any>, options?: { title?: string, header?: boolean, background?: string }): () => void
       /** Add a component to a slot. */
