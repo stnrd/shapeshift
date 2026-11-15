@@ -7,9 +7,12 @@
 //   its routes. A hot swap keeps the screen registered, so the stack and its params stay put.
 // - navigate(name): back to `name` if it is already on the stack, otherwise push it.
 // - The header is plain native chrome (no Pebble styling): it belongs to the user's app.
-// - A screen's `background` option is painted under the whole screen: behind the status bar /
-//   Dynamic Island (home has no header, so the inset strip would otherwise stay white) and in the
-//   header. The status bar text and header tint follow it (light on dark backgrounds).
+// - Screens without a header (home, by default) are edge to edge: the plugin's own view runs up
+//   behind the status bar / Dynamic Island, so its colour goes straight through to the top of the
+//   phone whatever it is. The plugin keeps its content clear of the status bar with
+//   useSafeAreaInsets() (top is 0 under a header).
+// - A screen's `background` option is painted in the header and under the screen. The status bar
+//   text and header tint follow it (light on dark backgrounds).
 import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
@@ -46,12 +49,15 @@ function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
     [navigation],
   );
   const isHome = route.name === 'home';
-  // Without the native header the screen starts under the status bar. Onboarding handles its own
-  // insets, the user's screens get the top inset like before.
-  const top = showsHeader(route.name, options) || (isHome && appEmpty) ? 0 : insets.top;
+  // Without the native header the screen starts under the status bar, and stays there: padding it
+  // here left a strip above the plugin's view in the shell's colour, not the plugin's. Onboarding
+  // handles its own insets, plugins pad by useSafeAreaInsets().
+  const header = showsHeader(route.name, options);
+  const { top, right, bottom, left } = insets;
+  const screenInsets = useMemo(() => ({ top: header ? 0 : top, right, bottom, left }), [header, top, right, bottom, left]);
   return (
-    <View style={[styles.fill, { paddingTop: top, backgroundColor: backgroundOf(route.name, options, appEmpty) }]}>
-      <ScreenHost name={route.name} navigation={nav} params={route.params} fallback={isHome ? <Onboarding /> : null} />
+    <View style={[styles.fill, { backgroundColor: backgroundOf(route.name, options, appEmpty) }]}>
+      <ScreenHost name={route.name} navigation={nav} params={route.params} insets={screenInsets} fallback={isHome ? <Onboarding /> : null} />
     </View>
   );
 }

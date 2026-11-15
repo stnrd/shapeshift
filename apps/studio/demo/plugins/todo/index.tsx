@@ -1,15 +1,17 @@
 import { View, Text, Pressable, ScrollView, TextInput, StyleSheet } from 'react-native'
-import { useData, useShellState, useNavigation } from '@shapeshift/runtime'
+import { useData, useShellState, useNavigation, useSafeAreaInsets } from '@shapeshift/runtime'
 import type { Context } from 'cordis'
 
 type Todo = { id: string; text: string; done: boolean; createdAt: string }
 
 const RED = '#b3121f'
+const BG = '#f6f4f2'
 
 function TodoList() {
   const [items, setItems] = useData('todo.items', { version: 1, initial: [] as Todo[] })
   const [draft, setDraft] = useShellState('todo.draft', '')
   const nav = useNavigation()
+  const insets = useSafeAreaInsets()
 
   const add = () => {
     const text = draft.trim()
@@ -47,7 +49,7 @@ function TodoList() {
   )
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: insets.top + 16 }]}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>To-do</Text>
         <Pressable style={styles.snakeBtn} onPress={() => nav.navigate('snake')}>
@@ -93,7 +95,7 @@ function TodoList() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#f6f4f2', paddingTop: 60, paddingHorizontal: 20 },
+  screen: { flex: 1, backgroundColor: BG, paddingHorizontal: 20 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: 34, fontWeight: '800', color: '#222' },
   subtitle: { fontSize: 15, color: '#777', marginTop: 2, marginBottom: 16 },
@@ -134,6 +136,6 @@ export default {
   name: 'todo',
   inject: ['ui'],
   apply(ctx: Context) {
-    ctx.ui.screen('home', TodoList)
+    ctx.ui.screen('home', TodoList, { background: BG })
   },
 }

@@ -13,13 +13,14 @@ A plugin looks like this:
 
 ```tsx
 import { View, Text, Pressable, StyleSheet } from 'react-native'
-import { useData } from '@shapeshift/runtime'
+import { useData, useSafeAreaInsets } from '@shapeshift/runtime'
 import type { Context } from 'cordis'
 
 function Home() {
   const [count, setCount] = useData('home.count', { version: 1, initial: 0 })
+  const insets = useSafeAreaInsets()
   return (
-    <View style={styles.box}>
+    <View style={[styles.box, { paddingTop: insets.top + 24 }]}>
       <Text>Pressed {count} times</Text>
       <Pressable onPress={() => setCount((c: number) => c + 1)}><Text>Press me</Text></Pressable>
     </View>
@@ -56,10 +57,14 @@ export default {
 - Temporary UI state that must survive your next edit (open tab, draft text) goes in
   `useShellState('<plugin>.<key>', initial)`. Plain `useState` is reset every time the plugin is replaced.
 - The main screen is `ctx.ui.screen('home', Component)`. Only one plugin should register it.
+- A screen without a header (like 'home') fills the whole phone, also behind the status bar (the
+  strip around the camera / Dynamic Island). Keep its content clear of it with the top inset, not
+  a fixed number: `const insets = useSafeAreaInsets()` from `@shapeshift/runtime`, then
+  `paddingTop: insets.top + 16` on the root view. Screens with a header get `top: 0`.
 - When a screen's background is not white, pass the same colour as `background`:
-  `ctx.ui.screen('home', Home, { background: '#14161A' })`. The app paints it behind the status
-  bar (the strip around the camera / Dynamic Island) and in the header, and picks readable status
-  bar text. Use a plain hex colour, the same one as the screen's root view.
+  `ctx.ui.screen('home', Home, { background: '#14161A' })`. The app picks readable status bar
+  text for it and paints it in the header. Use a plain hex colour, the same one as the screen's
+  root view.
 - Do not use class `static {}` blocks.
 - {{questions}}
 - Your reply: see "Your reply" below.

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, Text, Pressable, StyleSheet } from 'react-native'
-import { useData } from '@shapeshift/runtime'
+import { useData, useSafeAreaInsets } from '@shapeshift/runtime'
 import type { Context } from 'cordis'
 
 const COLS = 21
 const ROWS = 15
+const BG = '#1f2f4a'
 const INK = '#2b3a1f'
 const LCD = '#c3d69b'
 
@@ -39,6 +40,7 @@ function Snake() {
   const [status, setStatus] = useState<Status>('ready')
   const [, setFrame] = useState(0)
   const [blinkOn, setBlinkOn] = useState(true)
+  const insets = useSafeAreaInsets()
   const game = useRef(newGame())
   const statusRef = useRef(status)
   statusRef.current = status
@@ -155,7 +157,7 @@ function Snake() {
   ]
 
   return (
-    <View style={styles.phone} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+    <View style={[styles.phone, { paddingTop: insets.top + 16 }]} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
       <Text style={styles.brand}>NOKIA</Text>
 
       <View style={styles.bezel}>
@@ -259,7 +261,7 @@ function Snake() {
 }
 
 const styles = StyleSheet.create({
-  phone: { flex: 1, backgroundColor: '#1f2f4a', alignItems: 'center', paddingTop: 56, paddingHorizontal: 16 },
+  phone: { flex: 1, backgroundColor: BG, alignItems: 'center', paddingHorizontal: 16 },
   brand: { color: '#c9d2e0', fontSize: 18, fontWeight: '800', letterSpacing: 4, marginBottom: 10 },
   bezel: { backgroundColor: '#0f1828', borderRadius: 18, padding: 10 },
   lcd: { backgroundColor: LCD, borderRadius: 8, padding: 8, alignItems: 'center' },
@@ -293,6 +295,6 @@ export default {
   name: 'snake',
   inject: ['ui'],
   apply(ctx: Context) {
-    ctx.ui.screen('home', Snake)
+    ctx.ui.screen('home', Snake, { background: BG })
   },
 }
