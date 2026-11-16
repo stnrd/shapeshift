@@ -1,10 +1,11 @@
-// What the wrapper's UI can do: send a message, undo, go to a checkpoint, start fresh, and open
-// or close the sheet.
-import { Alert } from 'react-native';
-import type { QuestionValue } from '@shapeshift/runtime';
+// What the wrapper's UI can do: send a message (with images), undo, go to a checkpoint, start
+// fresh, and open or close the sheet.
+import { Alert, Linking } from 'react-native';
+import { IMAGE_MAX_COUNT, type QuestionValue } from '@shapeshift/runtime';
 import { t } from '../i18n';
+import { pickImages, type PickSource } from '../platform/images';
 import { getClient, unpairPhone } from './connection';
-import { dismissToast, getState, nextId, pushItem, update, type Tab } from './store';
+import { dismissToast, getState, nextId, pushItem, sentImages, update, type Tab } from './store';
 
 const connected = () => getState().link === 'connected';
 const idle = () => connected() && !getState().progress;
@@ -60,8 +61,41 @@ export function sendMessage(text: string) {
     pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so the message wasn’t sent.'), at: Date.now() });
     return false;
   }
-  client.chat(text);
+  const images = getState().attachments;
+  if (images.length) client.chat(text, images.map(({ id, mime, base64 }) => ({ id, mime, data: base64 })));
+  else client.chat(text);
+  // The host echoes only the ids; the chat shows the images from here.
+  for (const { id, uri, width, height } of images) sentImages.set(id, { id, uri, width, height });
+  if (images.length) update({ attachments: [] });
   return true;
+}
+
+const errorNotice = (text: string) => pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text, at: Date.now() });
+
+/** Pick images for the next message, from the photo library or the camera. */
+export async function attachImages(source: PickSource) {
+  const room = IMAGE_MAX_COUNT - getState().attachments.length;
+  if (room <= 0) {
+    errorNotice(t('You can add up to {{max}} images to a message.', { max: IMAGE_MAX_COUNT }));
+    return;
+  }
+  const r = await pickImages(source, room);
+  if ('problem' in r) {
+    if (r.problem === 'permission') {
+      Alert.alert(t('No access to the camera'), t('Allow Shapeshift Studio to use the camera in Settings.'), [
+        { text: t('Cancel'), style: 'cancel' },
+        { text: t('Open Settings'), onPress: () => void Linking.openSettings() },
+      ]);
+    } else if (r.problem === 'no-camera') errorNotice(t('This phone has no camera to take a photo with.'));
+    else errorNotice(t('Adding the image failed: {{error}}', { error: r.message ?? '' }));
+    return;
+  }
+  if (r.images.length) update({ attachments: [...getState().attachments, ...r.images].slice(0, IMAGE_MAX_COUNT) });
+}
+
+/** Take an image out of the next message. */
+export function removeAttachment(id: string) {
+  update({ attachments: getState().attachments.filter((a) => a.id !== id) });
 }
 
 /** Answer the agent's open question; the host replies with an 'answered' chat event. */

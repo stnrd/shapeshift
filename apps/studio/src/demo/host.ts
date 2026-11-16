@@ -123,7 +123,7 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     sendState();
   }
 
-  async function turn(text: string) {
+  async function turn(text: string, images?: { id: string }[]) {
     if (busy) return chat({ type: 'error', message: 'The agent is still working on the previous message.' });
     busy = inTurn = true;
     const mine = pairing;
@@ -131,7 +131,7 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     const stale = () => mine !== pairing || stopped !== stops;
     const turn = ++turns;
     try {
-      chat({ type: 'user', turn, text });
+      chat({ type: 'user', turn, text, ...(images?.length && { images: images.map(({ id }) => ({ id })) }) });
       chat({ type: 'status', turn, phase: 'working' });
       const r = script.respond(app(), text);
       await wait(pace.think);
@@ -226,7 +226,7 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
         }
         break;
       case 'chat':
-        await turn(msg.text);
+        await turn(msg.text, msg.images);
         break;
       case 'undo':
         await undo();

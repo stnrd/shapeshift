@@ -24,8 +24,27 @@ export type Checkpoint = CheckpointInfo;
 /** The empty app, before the first checkpoint. */
 export const ROOT_ID = ROOT;
 
+/** An image picked for the next message: shown in the input, sent with the message. */
+export interface PickedImage {
+  /** Sent to the host, which echoes it in the 'user' chat event. */
+  id: string;
+  uri: string;
+  mime: string;
+  base64: string;
+  width: number;
+  height: number;
+}
+
+/** An image in a sent message. `uri` is missing when it was sent from another phone (or before a restart). */
+export interface SentImage {
+  id: string;
+  uri?: string;
+  width?: number;
+  height?: number;
+}
+
 export type Item =
-  | { kind: 'user'; id: string; text: string; at: number }
+  | { kind: 'user'; id: string; text: string; images?: SentImage[]; at: number }
   | { kind: 'reply'; id: string; turn: number; text: string; at: number }
   | { kind: 'change'; id: string; checkpointId: string; title: string; details: string[]; at: number }
   | { kind: 'notice'; id: string; tone: 'kept' | 'error' | 'info'; text: string; retry?: string; at: number }
@@ -65,6 +84,8 @@ export interface StudioState {
   currentId: string | null; // which checkpoint the app is on now (ROOT_ID: the empty app)
   undoId: string | null; // where undo goes (a checkpoint or ROOT_ID); null: nothing to undo
   suggestions: string[];
+  /** Images picked for the next message. */
+  attachments: PickedImage[];
   toast: Toast | null;
   sheet: { open: boolean; tab: Tab };
   appEmpty: boolean; // no plugin shows a home screen: onboarding is visible
@@ -85,6 +106,7 @@ const initial: StudioState = {
   currentId: null,
   undoId: null,
   suggestions: [],
+  attachments: [],
   toast: null,
   sheet: { open: false, tab: 'chat' },
   appEmpty: true,
@@ -97,7 +119,13 @@ const initial: StudioState = {
 const hot = ((globalThis as any).__shapeshiftStore ??= { state: initial, listeners: new Set<() => void>() }) as {
   state: StudioState;
   listeners: Set<() => void>;
+  sent?: Map<string, SentImage>;
 };
+/**
+ * The images this phone sent, by id: the host only echoes the id, so the chat shows them from
+ * here. In memory only; after a restart a caught-up message shows a placeholder.
+ */
+export const sentImages = (hot.sent ??= new Map<string, SentImage>());
 const listeners = hot.listeners;
 
 export const getState = () => hot.state;
@@ -145,5 +173,6 @@ export function dismissToast() {
 export function resetState() {
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = null;
+  sentImages.clear();
   update({ ...initial });
 }

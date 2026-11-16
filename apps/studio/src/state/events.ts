@@ -2,13 +2,14 @@
 // checkpoints and the notification.
 import type { History, QuestionField } from '@shapeshift/runtime';
 import { t } from '../i18n';
-import { getState, nextId, pushItem, showToast, update, ROOT_ID, type Item, type StudioState, type Step } from './store';
+import { getState, nextId, pushItem, sentImages, showToast, update, ROOT_ID, type Item, type SentImage, type StudioState, type Step } from './store';
 import { summarize, type Summary } from './summary';
 
 // The host's chat messages (spikes/runtime-proto/src/chat.js), plus optional fields the host can
 // add later: a summary per change and suggestions (see the README).
 export type HostEvent =
-  | { type: 'user'; turn: number; text: string }
+  /** images: the attached images, by the id the phone gave them. */
+  | { type: 'user'; turn: number; text: string; images?: { id: string }[] }
   | { type: 'status'; turn?: number; phase: string }
   | { type: 'text'; turn: number; delta: string }
   /** The agent called a tool; `path` is the file it works on, if any. */
@@ -31,7 +32,7 @@ export type HostEvent =
   | { type: 'rolled-back'; to: string; commit?: string; current?: string; title?: string }
   | { type: 'error'; message: string }
   | { type: 'question'; turn?: number; id: string; title: string; fields: QuestionField[] }
-  | { type: 'answered'; turn?: number; id: string; text?: string; cancelled?: boolean };
+  | { type: 'answered'; turn?: number; id: string; text?: string; cancelled?: boolean; images?: { id: string }[] };
 
 // Only writing code and fixing an error are shown; the host's other phases (working, checking)
 // keep whatever the loader shows. A tool that writes a file means the agent is writing code.
@@ -61,6 +62,12 @@ export function closeQuestions(items = getState().items, only?: string) {
   return items.map((i) => (i.kind === 'question' && i.state !== 'closed' && (!only || i.questionId === only) ? { ...i, state: 'closed' as const } : i));
 }
 
+/** A message's images as the chat shows them: from this phone's copies where it has them. */
+function imagesOf(images: { id: string }[] | undefined): { images?: SentImage[] } {
+  if (!Array.isArray(images) || !images.length) return {};
+  return { images: images.map(({ id }) => sentImages.get(id) ?? { id }) };
+}
+
 /** The host's checkpoint list: on connect, after every change, undo and reset, and at boot from the cache. */
 export function handleHistory(h: History) {
   update({ checkpoints: h.checkpoints, currentId: h.current, undoId: h.undo });
@@ -70,7 +77,7 @@ export function handleHostEvent(ev: HostEvent) {
   const state = getState();
   switch (ev.type) {
     case 'user':
-      pushItem({ kind: 'user', id: nextId('u'), text: ev.text, at: Date.now() });
+      pushItem({ kind: 'user', id: nextId('u'), text: ev.text, ...imagesOf(ev.images), at: Date.now() });
       update({ progress: { turn: ev.turn, step: 'thinking', startedAt: Date.now() }, suggestions: [] });
       break;
 
@@ -121,7 +128,7 @@ export function handleHostEvent(ev: HostEvent) {
 
     case 'answered': {
       const items = closeQuestions(state.items, ev.id);
-      if (ev.text) items.push({ kind: 'user', id: nextId('u'), text: ev.text, at: Date.now() });
+      if (ev.text || ev.images?.length) items.push({ kind: 'user', id: nextId('u'), text: ev.text ?? '', ...imagesOf(ev.images), at: Date.now() });
       update({ items });
       break;
     }
