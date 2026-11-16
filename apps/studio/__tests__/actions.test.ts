@@ -1,8 +1,8 @@
 // What the UI can do, with a fake connection to the host.
-import { answerQuestion, closeSheet, goTo, isCommand, sendMessage, undo } from '../src/state/actions';
+import { answerQuestion, closeSheet, goTo, isCommand, sendMessage, stop, undo } from '../src/state/actions';
 import { getState, update, type Item } from '../src/state/store';
 
-const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), reset: jest.fn() };
+const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), reset: jest.fn(), stop: jest.fn() };
 let mockOnline = true;
 jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn() }));
 
@@ -48,6 +48,19 @@ it('undoes only when idle, and goes only to the undo target', () => {
   goTo('aaa');
   expect(mockClient.undo).toHaveBeenCalledTimes(1);
   expect(getState().progress).toMatchObject({ step: 'undoing' });
+});
+
+it('stops only a running turn, and only once', () => {
+  stop();
+  update({ progress: { turn: 1, step: 'undoing', startedAt: 0 } });
+  stop();
+  expect(mockClient.stop).not.toHaveBeenCalled();
+
+  update({ progress: { turn: 1, step: 'writing', startedAt: 5, plugins: ['home'] } });
+  stop();
+  stop();
+  expect(mockClient.stop).toHaveBeenCalledTimes(1);
+  expect(getState().progress).toEqual({ turn: 1, step: 'stopping', startedAt: 5, plugins: ['home'] });
 });
 
 it('closing the sheet keeps its tab', () => {

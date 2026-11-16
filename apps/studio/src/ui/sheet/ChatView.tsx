@@ -5,11 +5,11 @@ import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
-import { isCommand, sendMessage, type Item, type StudioState } from '../../state';
+import { isCommand, sendMessage, stop, type Item, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
-import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
+import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark, Stop } from '../components';
 
 export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) {
   const { t } = useTranslation();
@@ -20,6 +20,10 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   const busy = !!s.progress && !waiting;
   const connected = s.link === 'connected';
   const canSend = (isCommand(draft) || (connected && !busy)) && draft.trim().length > 0;
+  // While the agent works (or waits on its question, with nothing typed) the send button stops it.
+  const step = s.progress?.step;
+  const canStop = connected && (busy || (waiting && !draft.trim())) && step !== 'undoing';
+  const stopping = step === 'stopping';
 
   useEffect(() => {
     const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
@@ -86,14 +90,25 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             editable={!busy}
             testID="chat-input"
           />
-          <Pressable
-            onPress={() => send(draft)}
-            disabled={!canSend}
-            style={[styles.send, !canSend && styles.sendOff]}
-            accessibilityLabel={t('Send')}
-            testID="chat-send">
-            <ArrowUp size={15} />
-          </Pressable>
+          {canStop ? (
+            <Pressable
+              onPress={stop}
+              disabled={stopping}
+              style={[styles.send, stopping && styles.sendOff]}
+              accessibilityLabel={t('Stop')}
+              testID="chat-stop">
+              <Stop size={11} />
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => send(draft)}
+              disabled={!canSend}
+              style={[styles.send, !canSend && styles.sendOff]}
+              accessibilityLabel={t('Send')}
+              testID="chat-send">
+              <ArrowUp size={15} />
+            </Pressable>
+          )}
         </View>
       </View>
     </View>

@@ -6,9 +6,9 @@ import { ROOT, type CheckpointInfo, type DeviceStatus, type QuestionField } from
 /**
  * 'thinking': the agent hasn't written code yet. 'writing': it edits plugins. 'fixing': a check or
  * the phone found an error and the agent fixes it. 'waiting': the agent asked a question and waits
- * for the answer (the input is open).
+ * for the answer (the input is open). 'stopping': the user stopped the turn; it ends shortly.
  */
-export type Step = 'thinking' | 'writing' | 'fixing' | 'undoing' | 'waiting';
+export type Step = 'thinking' | 'writing' | 'fixing' | 'undoing' | 'waiting' | 'stopping';
 export interface Progress {
   turn: number | null;
   step: Step;

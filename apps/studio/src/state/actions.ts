@@ -74,6 +74,15 @@ export function answerQuestion(questionId: string, answer: Record<string, Questi
   return true;
 }
 
+/** Stop the agent's running turn; the host ends it with a 'turn-end' that says it was stopped. */
+export function stop() {
+  const p = getState().progress;
+  const client = getClient();
+  if (!client || !connected() || !p || p.step === 'undoing' || p.step === 'stopping') return;
+  client.stop();
+  update({ progress: { ...p, step: 'stopping' } });
+}
+
 export function undo() {
   dismissToast();
   const client = getClient();

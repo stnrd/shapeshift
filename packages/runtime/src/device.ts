@@ -389,6 +389,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
     undo() {
       send({ t: 'undo' });
     },
+    /** Stop the running agent turn. */
+    stop() {
+      send({ t: 'stop' });
+    },
     /** Remove every plugin from the workspace on the computer (undoable). */
     reset() {
       send({ t: 'reset' });

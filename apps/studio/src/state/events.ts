@@ -21,6 +21,8 @@ export type HostEvent =
       commit?: string;
       /** False when the turn changed no plugins (it only answered or asked something). */
       changed?: boolean;
+      /** The user stopped the turn. */
+      stopped?: boolean;
       errors?: Record<string, string[]>;
       summary?: Summary;
       suggestions?: string[];
@@ -33,7 +35,7 @@ export type HostEvent =
 
 // Only writing code and fixing an error are shown; the host's other phases (working, checking)
 // keep whatever the loader shows. A tool that writes a file means the agent is writing code.
-const PHASE_STEP: Record<string, Step> = { fixing: 'fixing', undoing: 'undoing', waiting: 'waiting' };
+const PHASE_STEP: Record<string, Step> = { fixing: 'fixing', undoing: 'undoing', waiting: 'waiting', stopping: 'stopping' };
 const WRITES = /write|edit|patch/i;
 const pluginOf = (path: string | undefined) => path?.match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
 
@@ -91,7 +93,7 @@ export function handleHostEvent(ev: HostEvent) {
 
     case 'tool': {
       const p = state.progress;
-      if (!p || p.step === 'undoing' || !WRITES.test(ev.name ?? '')) break;
+      if (!p || p.step === 'undoing' || p.step === 'stopping' || !WRITES.test(ev.name ?? '')) break;
       const plugin = pluginOf(ev.path);
       const plugins = plugin && !p.plugins?.includes(plugin) ? [...(p.plugins ?? []), plugin] : p.plugins;
       update({ progress: { ...p, step: p.step === 'fixing' ? 'fixing' : 'writing', ...(plugins && { plugins }) } });
@@ -168,7 +170,20 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
   const patch: Partial<StudioState> = { items, progress: null, suggestions: ev.suggestions ?? [] };
   const at = Date.now();
 
-  if (ev.outcome && ev.outcome !== 'succeeded') {
+  if (ev.stopped) {
+    // What the agent said so far stays; what it changed so far is kept, and undo takes it back.
+    if (reply) items.push({ kind: 'reply', id: nextId('r'), turn: ev.turn, text: reply, at });
+    const kept = !!ev.commit && ev.changed !== false && !failed.length;
+    items.push({
+      kind: 'notice',
+      id: nextId('n'),
+      tone: 'info',
+      text: kept ? t('Stopped. What I changed so far is kept; undo takes it back.') : t('Stopped. Your app is unchanged.'),
+      at,
+    });
+    update(patch);
+    if (kept && !isReplay()) showToast({ title: t('Stopped'), detail: t('What I changed so far is kept'), undo: true });
+  } else if (ev.outcome && ev.outcome !== 'succeeded') {
     items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('I couldn’t finish that, so your app is unchanged.'), ...retry, at });
     update(patch);
   } else if (failed.length) {

@@ -7,6 +7,8 @@
 //   compile errors      -> sent back to the agent automatically (up to maxFixes extra turns)
 //   device crash        -> the render error is sent back to the agent automatically as well
 //   rollback            -> host.rollback + fork the agent session at the checkpoint's message
+//   stop (from phone)   -> interrupt the agent; no fix rounds follow. What it changed so far is checked
+//                          and committed like any turn, so undo takes it back
 //   undo (from phone)   -> rollback to where the latest change started (all its fix rounds); see host.history()
 //   agent question      -> the turn pauses; the phone shows the question and sends an answer (or the
 //                          user types a message instead, which answers it or is passed on to the agent)
@@ -50,6 +52,8 @@ export interface TurnResult {
   held: string[];
   fixes: number;
   ms: number;
+  /** The user stopped the turn (outcome 'interrupted'). */
+  stopped?: boolean;
 }
 
 export interface ChatOptions {
@@ -143,6 +147,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   // Turn numbers carry on across host restarts (they label checkpoints; grouping uses Shapeshift-Base).
   let turn = Math.max(0, ...host.checkpoints().map((c) => Number(c.turn) || 0));
   let busy = false;
+  let inTurn = false; // an agent turn runs (busy is also set while undoing)
+  let stopping = false; // the user stopped the running turn
+  let prompting = false; // the backend's turn has started (sent an event), so it can be interrupted
   let open: (Question & { turn: number }) | null = null; // the agent's question the turn is waiting on
   const listeners = new Set<(ev: ChatEmit) => void>();
   const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
@@ -161,7 +168,15 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     }
     let reply = '';
     let end: TurnEnd | undefined;
-    for await (const ev of backend.prompt(sessionId, text)) {
+    if (stopping) return { type: 'turn-end', outcome: 'interrupted', reply };
+    const id = sessionId;
+    prompting = false;
+    for await (const ev of backend.prompt(id, text)) {
+      if (!prompting) {
+        prompting = true;
+        // Stopped before the backend had a turn to interrupt: interrupt it now.
+        if (stopping) backend.interrupt(id).catch((e) => log('interrupt failed: ' + e));
+      }
       if (ev.type === 'text') {
         reply += ev.delta;
         emit({ type: 'text', turn, delta: ev.delta });
@@ -181,6 +196,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       } else if (ev.type === 'turn-end') end = ev;
     }
     open = null;
+    prompting = false;
     return { ...(end ?? { type: 'turn-end', outcome: 'failed', error: 'the agent ended without a turn-end event' }), reply };
   }
 
@@ -249,6 +265,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         return null;
       }
       busy = host.busy = true;
+      inTurn = true;
+      stopping = false;
       turn++;
       const t0 = Date.now();
       try {
@@ -280,7 +298,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         let lastRound = new Set<string>();
         for (;;) {
           const compileErrors = Object.entries(cp.errors).map(([n, es]) => `plugins/${n}: ${es.join('; ')}`);
-          const deviceRaw = compileErrors.length ? [] : await deviceErrorsFor(cp, since);
+          const deviceRaw = compileErrors.length || stopping ? [] : await deviceErrorsFor(cp, since);
           const deviceErrors = deviceRaw.map((e) => `plugin "${e.name}" crashed on the phone: ${e.error}`);
           const problems = [...compileErrors, ...deviceErrors];
           const structured: Problem[] = [
@@ -292,7 +310,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           ];
           lastRound = new Set(structured.map(signatureOf));
           for (const p of structured) if (!seen.has(signatureOf(p))) seen.set(signatureOf(p), p);
-          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded') break;
+          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded' || stopping) break;
           fixes++;
           emit({ type: 'status', turn, phase: 'fixing', text: 'Fixing…', detail: problems.join(' | ') });
           end = await runAgent(
@@ -317,7 +335,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         }
         const result: TurnResult = {
           turn,
-          outcome: end.outcome,
+          outcome: stopping ? 'interrupted' : end.outcome,
+          ...(stopping ? { stopped: true } : {}),
           changed: !sameLock(lockBefore, cp.lock),
           error: end.error,
           commit: cp.commit,
@@ -334,8 +353,30 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
         throw e;
       } finally {
-        busy = host.busy = false;
+        busy = host.busy = inTurn = stopping = false;
       }
+    },
+
+    /**
+     * Stop the running agent turn. The turn still ends normally (turn-end with `stopped`): what the
+     * agent changed so far goes through the checks and becomes a checkpoint, so undo takes it back.
+     * Returns false when no turn is running.
+     */
+    async stop() {
+      if (!inTurn) return false;
+      if (stopping) return true;
+      stopping = true;
+      log(`turn ${turn}: stopped by the user`);
+      emit({ type: 'status', turn, phase: 'stopping', text: 'Stopping…' });
+      // A question the turn waits on is dropped with it; the interrupt ends the wait.
+      if (open) {
+        const q = open;
+        open = null;
+        emit({ type: 'answered', turn: q.turn, id: q.id, cancelled: true });
+        if (sessionId) await backend.dismiss?.(sessionId, q.id, 'The user stopped the turn.').catch((e) => log('dismiss failed: ' + e));
+      }
+      if (sessionId && prompting) await backend.interrupt(sessionId).catch((e) => log('interrupt failed: ' + e));
+      return true;
     },
 
     /**
@@ -434,6 +475,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       };
       host.onAnswer = (_deviceId, id, answer) => {
         chat.answer(id, answer).catch((e) => log('answer failed: ' + e));
+      };
+      host.onStop = () => {
+        chat.stop().catch((e) => log('stop failed: ' + e));
       };
       host.onUndo = () => {
         chat.undo().catch((e) => log('undo failed: ' + e));

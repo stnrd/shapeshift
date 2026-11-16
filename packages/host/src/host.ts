@@ -260,6 +260,8 @@ export async function createHost({
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
+    /** Set by the chat bridge: the phone asked to stop the running agent turn. */
+    onStop: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the phone asked to start from scratch (/reset). */
     onReset: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the user answered the agent's question. */
@@ -554,6 +556,8 @@ export async function createHost({
         host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {
         host.onUndo?.(deviceId);
+      } else if (msg.t === 'stop') {
+        host.onStop?.(deviceId);
       } else if (msg.t === 'reset') {
         host.onReset?.(deviceId);
       } else if (msg.t === 'applied' || msg.t === 'event') {

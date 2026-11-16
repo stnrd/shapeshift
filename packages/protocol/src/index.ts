@@ -14,6 +14,7 @@
 //   device -> host    chat      { text }           a message typed in the chat sheet
 //   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
+//   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
 //   device -> host    reset     start from scratch: remove every plugin from the workspace (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   host   -> device  ping      heartbeat; device answers pong. hello.chatSeq = last chat seq seen (catch-up)
@@ -231,6 +232,8 @@ export interface ChatEventBody {
   fixes?: number;
   /** turn-end: whether the plugins changed. A turn that only answered or asked something changes nothing. */
   changed?: boolean;
+  /** turn-end: the user stopped the turn (outcome 'interrupted'); no fix rounds followed. */
+  stopped?: boolean;
   /** turn-end: the change's title and details (also stored in the checkpoint). */
   summary?: Summary;
   /** rolled-back: the checkpoint the app is on now (ROOT for the empty app); `title` is its title. */
@@ -307,6 +310,11 @@ export interface Undo {
   t: "undo";
 }
 
+/** Stop the running agent turn. The turn ends with outcome 'interrupted' and `stopped`. */
+export interface Stop {
+  t: "stop";
+}
+
 /** Start from scratch: remove every plugin from the workspace. Undo brings them back. */
 export interface Reset {
   t: "reset";
@@ -332,6 +340,7 @@ export type DeviceMessage =
   | DeviceEvent
   | ChatMessage
   | Undo
+  | Stop
   | Reset
   | Answer
   | Pong;

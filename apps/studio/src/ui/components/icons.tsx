@@ -25,6 +25,14 @@ export function ArrowUp({ size = 16, color = palette.onAccent }: IconProps) {
   );
 }
 
+export function Stop({ size = 12, color = palette.onAccent }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+      <Rect x={4} y={4} width={16} height={16} rx={3} />
+    </Svg>
+  );
+}
+
 export function ChevronDown({ size = 14, color = palette.muted }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round">
