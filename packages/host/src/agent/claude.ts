@@ -9,13 +9,14 @@
 // - Questions: Claude Code's AskUserQuestion tool, caught in canUseTool. The tool call waits until
 //   the phone answers; the answer goes back as the tool's `answers`.
 // - Rollback: the SDK's forkSession, up to the last message of the turn to keep.
+// - Images: the prompt becomes one SDK user message with image blocks before the text.
 // - Interrupt: the SDK's interrupt, and if the turn hasn't ended shortly after, an abort (which
 //   stops the Claude Code process; the session's transcript is kept and later prompts resume it).
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Question, QuestionValue } from '@shapeshift/protocol';
-import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions } from './backend.ts';
+import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions, type PromptImage } from './backend.ts';
 import { jsonState } from './state.ts';
 import { channel } from './stream.ts';
 
@@ -26,7 +27,26 @@ const INTERRUPT_MS = 3000;
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
 type SdkMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 type PermissionResult = import('@anthropic-ai/claude-agent-sdk').PermissionResult;
+type SdkUserMessage = import('@anthropic-ai/claude-agent-sdk').SDKUserMessage;
 
+/** The prompt as the SDK takes it: the text, or with images one user message (images first, then the text). */
+export function promptInput(text: string, images: PromptImage[] = []): string | AsyncIterable<SdkUserMessage> {
+  if (!images.length) return text;
+  const message: SdkUserMessage = {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime, data: readFileSync(i.path).toString('base64') } })),
+        { type: 'text' as const, text },
+      ],
+    },
+  };
+  return (async function* () {
+    yield message;
+  })();
+}
 
 interface AskInput {
   questions: { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }[];
@@ -100,6 +120,7 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
     name: 'claude',
     model,
     files: { instructions: 'CLAUDE.md', skills: SKILLS },
+    images: true,
 
     async createSession({ directory }) {
       const id = randomUUID();
@@ -107,14 +128,14 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
       return { id };
     },
 
-    async *prompt(sessionId, text) {
+    async *prompt(sessionId, text, images) {
       const s = session(sessionId);
       const events = channel<AgentEvent>();
       const abort = new AbortController();
       let ended!: () => void;
       const done = new Promise<void>((r) => (ended = r));
       const q = sdk.query({
-        prompt: text,
+        prompt: promptInput(text, images),
         options: {
           cwd: s.directory,
           abortController: abort,

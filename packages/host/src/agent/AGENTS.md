@@ -88,6 +88,20 @@ Added a barcode scanner
 When you didn't change the app (you answer a question or explain something), reply normally in
 a few sentences.
 
+## Images
+
+A message may end with `[The user attached an image to this message: .shapeshift/attachments/….jpg]`.
+Usually it's a mockup or a screenshot of what they want; their words say what to do with it.
+
+- Look at every attached image before you change anything.
+- Build what it shows: layout, order, colours, sizes, texts and icons. Make it work as a real
+  screen of this app, with the app's data and navigation, not a static picture of it.
+- Leave out what is only part of the picture: the status bar, the phone frame, a keyboard,
+  notifications. The app draws its own status bar and safe areas (see the rules above).
+- A screenshot of the app itself shows what the user means ("this button", "here"): change only
+  that.
+- Don't copy the image into `plugins/` or import it; it isn't shipped with the app.
+
 ## Native modules
 
 {{native-modules}}

@@ -7,6 +7,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
   PROTOCOL,
   type ChatEvent,
+  type ChatImage,
   type DeviceMessage,
   type Fingerprint,
   type History,
@@ -383,8 +384,9 @@ export function createDeviceClient(o: DeviceClientOptions) {
       }
       ws?.close();
     },
-    chat(text: string) {
-      send({ t: 'chat', text });
+    /** A chat message, with images attached (a mockup, a screenshot) if any. */
+    chat(text: string, images?: ChatImage[]) {
+      send({ t: 'chat', text, ...(images?.length && { images }) });
     },
     undo() {
       send({ t: 'undo' });

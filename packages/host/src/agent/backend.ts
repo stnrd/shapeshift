@@ -8,7 +8,16 @@
 //     by replaying the conversation into a new session (./replay.ts)
 //   - questions: optional; without them AGENTS.md tells the agent to ask in its reply
 //   - files: which instructions file and skills folder the harness reads in the workspace
+//   - images: passed with the prompt where the harness takes them (`images: true`); otherwise the
+//     prompt names the files and the agent opens them with its read tool (chat.ts)
 import type { Question, QuestionValue } from '@shapeshift/protocol';
+
+/** An image the user attached to the message (attachments.ts). */
+export interface PromptImage {
+  /** Absolute path to the saved image. */
+  path: string;
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+}
 
 export type AgentEvent =
   /** Assistant text, streamed. */
@@ -50,8 +59,10 @@ export interface AgentBackend {
   readonly model?: AgentModel | undefined;
   readonly files: AgentFiles;
   createSession(o: { directory: string }): Promise<{ id: string }>;
+  /** Takes images with the prompt (the model sees them). Without it, `images` is never passed. */
+  readonly images?: boolean;
   /** One turn. Ends with a `turn-end` event. */
-  prompt(sessionId: string, text: string): AsyncIterable<AgentEvent>;
+  prompt(sessionId: string, text: string, images?: PromptImage[]): AsyncIterable<AgentEvent>;
   interrupt(sessionId: string): Promise<void>;
   /** Answer an open question (field key -> value); the waiting turn carries on. Only with `dismiss`. */
   answer?(sessionId: string, questionId: string, answer: Record<string, QuestionValue>): Promise<void>;

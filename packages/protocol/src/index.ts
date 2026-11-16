@@ -11,7 +11,7 @@
 //   host   -> device  code      { hash, code, mac } mac = HMAC(secret, 'code:' + hash)
 //   device -> host    applied   { rev, results: { name: { ok, hash, error?, skipped? } } }
 //   device -> host    event     loader events: loaded, load-failed, render-error, rolled-back, committed, code-rejected
-//   device -> host    chat      { text }           a message typed in the chat sheet
+//   device -> host    chat      { text, images? }  a message typed in the chat sheet, with attached images (base64)
 //   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
 //   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
@@ -243,6 +243,8 @@ export interface ChatEventBody {
   title?: string;
   fields?: QuestionField[];
   cancelled?: boolean;
+  /** user: the images attached to the message, by ChatImage.id (the image data isn't sent back). */
+  images?: { id: string }[];
   [k: string]: unknown;
 }
 
@@ -301,9 +303,29 @@ export interface LoaderEvent {
 
 export type DeviceEvent = { t: "event" } & LoaderEvent;
 
+/** An image attached to a chat message, e.g. a mockup of what the user wants. */
+export interface ChatImage {
+  /** Picked by the phone, unique per image ([A-Za-z0-9_-], up to 64); the 'user' chat event echoes it. */
+  id: string;
+  /** One of IMAGE_TYPES. */
+  mime: string;
+  /** The image, base64 (no data: prefix). The phone scales it down first (IMAGE_MAX_SIDE). */
+  data: string;
+}
+
+/** The image types the host accepts. */
+export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+/** At most this many images per message. */
+export const IMAGE_MAX_COUNT = 4;
+/** At most this many bytes per image (decoded). */
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** The phone scales images down to this many pixels on the long side (about what models see anyway). */
+export const IMAGE_MAX_SIDE = 1568;
+
 export interface ChatMessage {
   t: "chat";
   text: string;
+  images?: ChatImage[];
 }
 
 export interface Undo {

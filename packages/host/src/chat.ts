@@ -12,6 +12,8 @@
 //   undo (from phone)   -> rollback to where the latest change started (all its fix rounds); see host.history()
 //   agent question      -> the turn pauses; the phone shows the question and sends an answer (or the
 //                          user types a message instead, which answers it or is passed on to the agent)
+//   images              -> saved by the host (attachments.ts); the backend gets them with the prompt,
+//                          or, if it can't take images, the prompt names the files for its read tool
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
 import { ROOT, summarize, type ChatEventBody, type Question, type QuestionValue, type Summary } from '@shapeshift/protocol';
@@ -19,7 +21,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgentBackend, TurnEnd } from './agent/backend.ts';
+import type { AgentBackend, PromptImage, TurnEnd } from './agent/backend.ts';
+import type { Attachment } from './attachments.ts';
 import { excludeFromGit, nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
 import type { CheckpointResult, Host, HostEvent, RollbackResult } from './host.ts';
@@ -160,8 +163,23 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     for (const fn of listeners) fn(ev);
   }
 
-  async function runAgent(text: string): Promise<TurnEnd & { reply: string }> {
+  /**
+   * What the prompt says about attached images. Always the paths: they stay in the conversation, so
+   * the agent (and a conversation replayed after a rollback) can open them again later.
+   */
+  function imagesNote(images: Attachment[], native: boolean) {
+    if (!images.length) return '';
+    const paths = images.map((i) => i.path).join(', ');
+    const what = images.length === 1 ? 'an image' : `${images.length} images`;
+    return native
+      ? `[The user attached ${what} to this message: ${paths}]`
+      : `[The user attached ${what} to this message: ${paths}. Open each with your file-reading tool and look at it before you start.]`;
+  }
+
+  async function runAgent(text: string, images: Attachment[] = []): Promise<TurnEnd & { reply: string }> {
     if (!sessionId) sessionId = (await backend.createSession({ directory })).id;
+    const native = !!backend.images && images.length > 0;
+    if (images.length) text = [text, imagesNote(images, native)].filter(Boolean).join('\n\n');
     if (host.locale && host.locale !== toldLocale) {
       text = `[Phone language: ${host.locale}]\n\n${text}`;
       toldLocale = host.locale;
@@ -171,7 +189,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     if (stopping) return { type: 'turn-end', outcome: 'interrupted', reply };
     const id = sessionId;
     prompting = false;
-    for await (const ev of backend.prompt(id, text)) {
+    const prompt = native
+      ? backend.prompt(id, text, images.map((i): PromptImage => ({ path: join(directory, i.path), mime: i.mime })))
+      : backend.prompt(id, text);
+    for await (const ev of prompt) {
       if (!prompting) {
         prompting = true;
         // Stopped before the backend had a turn to interrupt: interrupt it now.
@@ -250,14 +271,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       };
     },
 
-    async send(text: string): Promise<TurnResult | null> {
+    async send(text: string, images: Attachment[] = []): Promise<TurnResult | null> {
       if (open) {
         // Typed instead of tapping an option: that's the answer to a one-field question; otherwise
         // the question is dropped and the agent gets the message.
         const q = open;
         const only = q.fields.length === 1 && q.fields[0]!.type === 'string' ? q.fields[0]! : null;
-        if (only) await chat.answer(q.id, { [only.key]: text });
-        else await chat.answer(q.id, null, text);
+        if (only) await chat.answer(q.id, { [only.key]: text }, undefined, images);
+        else await chat.answer(q.id, null, text, images);
         return null;
       }
       if (busy) {
@@ -270,11 +291,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       turn++;
       const t0 = Date.now();
       try {
-        emit({ type: 'user', turn, text });
+        emit({ type: 'user', turn, text, ...(images.length && { images: images.map((i) => ({ id: i.id })) }) });
         emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
         const lockBefore = readLock();
         const base = host.head();
-        let end = await runAgent(text);
+        let end = await runAgent(text, images);
         let summary = summarize(end.reply);
         const checkAndCommit = async (prompt: string) => {
           if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
@@ -381,9 +402,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
 
     /**
      * The user's answer to the open question; the waiting turn carries on. `answer` null drops the
-     * question, and `said` (what the user typed instead) is passed on to the agent.
+     * question, and `said` (what the user typed instead) is passed on to the agent. Images attached to
+     * a typed answer go along as paths (an answer can't carry images).
      */
-    async answer(id: string, answer: Record<string, QuestionValue> | null, said?: string) {
+    async answer(id: string, answer: Record<string, QuestionValue> | null, said?: string, images: Attachment[] = []) {
       const q = open;
       if (!q || q.id !== id || !sessionId) {
         emit({ type: 'answered', id, cancelled: true });
@@ -391,16 +413,27 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         return;
       }
       open = null;
+      const note = imagesNote(images, false);
+      const withNote = (s: string) => [s, note].filter(Boolean).join('\n\n');
+      const first = answer && Object.keys(answer)[0];
+      const toAgent = answer && first && note ? { ...answer, [first]: withNote(String(answer[first])) } : answer;
       try {
-        if (answer) await backend.answer!(sessionId, id, answer);
-        else await backend.dismiss?.(sessionId, id, said ? `The user didn't answer the form and wrote instead: ${said}` : undefined);
+        if (toAgent) await backend.answer!(sessionId, id, toAgent);
+        else await backend.dismiss?.(sessionId, id, said || note ? `The user didn't answer the form and wrote instead: ${withNote(said ?? '')}` : undefined);
       } catch (e) {
         log('answering failed: ' + e);
         emit({ type: 'answered', turn: q.turn, id, cancelled: true });
         emit({ type: 'error', turn: q.turn, message: 'Couldn’t pass your answer on: ' + ((e as Error).message ?? e) });
         return;
       }
-      emit({ type: 'answered', turn: q.turn, id, text: answer ? answerText(q, answer) : (said ?? ''), ...(!answer && { cancelled: true }) });
+      emit({
+        type: 'answered',
+        turn: q.turn,
+        id,
+        text: answer ? answerText(q, answer) : (said ?? ''),
+        ...(!answer && { cancelled: true }),
+        ...(images.length && { images: images.map((i) => ({ id: i.id })) }),
+      });
       emit({ type: 'status', turn: q.turn, phase: 'working', text: 'Working…' });
     },
 
@@ -470,8 +503,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     },
 
     attach() {
-      host.onChat = (_deviceId, text) => {
-        chat.send(text).catch((e) => log('turn failed: ' + e));
+      host.onChat = (_deviceId, text, images) => {
+        chat.send(text, images).catch((e) => log('turn failed: ' + e));
       };
       host.onAnswer = (_deviceId, id, answer) => {
         chat.answer(id, answer).catch((e) => log('answer failed: ' + e));
