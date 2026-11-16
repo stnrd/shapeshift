@@ -103,6 +103,14 @@ describe('progress', () => {
     expect(getState().progress).toEqual({ turn: null, step: 'undoing', startedAt: 0 });
   });
 
+  it('stopping stays stopping while the agent winds down', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'stopping' });
+    handleHostEvent({ type: 'tool', turn: 1, name: 'write', path: 'plugins/list/index.tsx' });
+    handleHostEvent({ type: 'status', turn: 1, phase: 'checking' });
+    expect(getState().progress).toMatchObject({ step: 'stopping' });
+  });
+
   it('a reset ends the progress, closes questions and says so', () => {
     handleHostEvent({ type: 'user', turn: 1, text: '/reset' });
     handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
@@ -186,6 +194,28 @@ describe('the end of a turn', () => {
     handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'succeeded', commit: 'c1', changed: true, errors: { list: ['TypeError'] } });
     expect(kinds()).toEqual(['user', 'notice']);
     expect(last()).toMatchObject({ tone: 'kept', retry: 'add a list' });
+  });
+
+  it('a stopped turn keeps what the agent said, and says the app is unchanged', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'text', turn: 1, delta: 'Let me look.' });
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'interrupted', stopped: true, commit: 'c1', changed: false });
+    expect(kinds()).toEqual(['user', 'reply', 'notice']);
+    expect(last()).toMatchObject({ tone: 'info', text: 'Stopped. Your app is unchanged.' });
+    expect(getState().progress).toBeNull();
+    expect(getState().toast).toBeNull();
+  });
+
+  it('a stopped turn that changed the app says so, with a toast that can undo it', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'interrupted', stopped: true, commit: 'c1', changed: true });
+    expect(last()).toMatchObject({ tone: 'info', text: 'Stopped. What I changed so far is kept; undo takes it back.' });
+    expect(getState().toast).toMatchObject({ title: 'Stopped', undo: true });
+  });
+
+  it('a stopped turn whose code was held back left the app unchanged', () => {
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'interrupted', stopped: true, commit: 'c1', changed: true, errors: { list: ['TypeError'] } });
+    expect(last()).toMatchObject({ text: 'Stopped. Your app is unchanged.' });
   });
 
   it('a turn with no reply and no change adds nothing', () => {

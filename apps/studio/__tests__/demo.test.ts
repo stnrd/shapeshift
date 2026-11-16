@@ -31,12 +31,12 @@ async function waitFor(fn: () => unknown, ms = 3000) {
 }
 
 /** A phone: a runtime and a device client on `kv` (its storage), connected to a new demo host. */
-async function phone(kv = new Map<string, string>(), pairToken?: string) {
+async function phone(kv = new Map<string, string>(), pairToken?: string, pace = NO_PAUSES) {
   const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis });
   await rt.data.ready;
   await new Promise((r) => setTimeout(r, 0)); // cordis starts the ui service asynchronously
   const store = { get: async (k: string) => kv.get(k), set: async (k: string, v: string) => void kv.set(k, v) };
-  const host = createDemoHost({ script: demoScript, store, pace: NO_PAUSES });
+  const host = createDemoHost({ script: demoScript, store, pace });
   const chat: ChatEvent[] = [];
   let history: History | null = null;
   const client = createDeviceClient({
@@ -171,6 +171,21 @@ it('undoes, redoes and starts fresh like a real host', async () => {
   expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: ['Build a Snake game in Nokia 3310 style'] });
   expect(await p.say('Snake please')).toMatchObject({ commit: 'demo-4' });
   expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+});
+
+it('stops a turn: nothing changes, and the next message runs', async () => {
+  const p = await phone(new Map(), 'demo', { ...NO_PAUSES, think: 200 });
+  await waitFor(() => p.turnEnds().length === 1 && p.screens().length === 1);
+  p.client.chat('Make it red');
+  await waitFor(() => p.chat.some((e) => e.type === 'user' && e.text === 'Make it red'));
+  p.client.stop();
+  await waitFor(() => p.turnEnds().length === 2);
+  expect(p.turnEnds().at(-1)).toMatchObject({ outcome: 'interrupted', stopped: true, changed: false });
+  expect(p.chat.some((e) => e.type === 'status' && e.phase === 'stopping')).toBe(true);
+  await new Promise((r) => setTimeout(r, 300)); // past where the stopped turn would have changed the app
+  expect(p.history()).toMatchObject({ current: 'demo-1' });
+  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+  expect(await p.say('Make it red')).toMatchObject({ commit: 'demo-2' });
 });
 
 it('is still there after the app restarts, and does not send the opening message again', async () => {

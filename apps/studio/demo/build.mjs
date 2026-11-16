@@ -31,7 +31,7 @@ function edit(code, edits) {
 
 // "Change the background colour to red"
 const red = [
-  ["backgroundColor: '#1f2f4a', alignItems", "backgroundColor: '#b3121f', alignItems"],
+  ["const BG = '#1f2f4a'", "const BG = '#b3121f'"],
   ["brand: { color: '#c9d2e0'", "brand: { color: '#f5d9db'"],
   ["bezel: { backgroundColor: '#0f1828'", "bezel: { backgroundColor: '#3a0509'"],
   ["fontWeight: '700', color: '#1f2f4a'", "fontWeight: '700', color: '#5a0a12'"],
@@ -39,8 +39,7 @@ const red = [
 ];
 // "Add a to-do list": the list becomes the home screen, Snake a screen behind it.
 const screen = [
-  ['paddingTop: 56', 'paddingTop: 20'],
-  ["ctx.ui.screen('home', Snake)", "ctx.ui.screen('snake', Snake, { title: 'Snake' })"],
+  ["ctx.ui.screen('home', Snake, { background: BG })", "ctx.ui.screen('snake', Snake, { title: 'Snake', background: BG })"],
 ];
 
 const snake = source('snake');

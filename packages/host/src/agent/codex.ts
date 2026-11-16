@@ -65,12 +65,13 @@ export async function createCodexBackend({ bin, model, env, stateDir, log = () =
     name: 'codex',
     model,
     files: { instructions: 'AGENTS.md', skills: '.agents/skills' },
+    images: true,
 
     async createSession({ directory }) {
       return { id: store.create(directory).id };
     },
 
-    async *prompt(sessionId, text) {
+    async *prompt(sessionId, text, images = []) {
       const s = store.get(sessionId);
       const options = {
         workingDirectory: s.directory,
@@ -87,7 +88,13 @@ export async function createCodexBackend({ bin, model, env, stateDir, log = () =
       let outcome: 'succeeded' | 'failed' | 'interrupted' = 'failed';
       let error: string | undefined;
       try {
-        const { events } = await thread.runStreamed(store.input(s, text), { signal: abort.signal });
+        // Images as local_image inputs next to the text; the text names their paths too, so a
+        // conversation replayed after a rollback still refers to them.
+        const input = store.input(s, text);
+        const { events } = await thread.runStreamed(
+          images.length ? [{ type: 'text', text: input }, ...images.map((i) => ({ type: 'local_image' as const, path: i.path }))] : input,
+          { signal: abort.signal },
+        );
         for await (const ev of events) {
           if (ev.type === 'thread.started') store.save(Object.assign(s, { native: ev.thread_id }));
           else if (ev.type === 'turn.completed') outcome = 'succeeded';

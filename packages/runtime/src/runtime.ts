@@ -5,6 +5,8 @@
 //                   entries are removed automatically when the registering plugin is disposed
 //   navigation      the shell renders one route per registered screen (<ScreenHost>); plugins
 //                   move between them with useNavigation().navigate(name, params) and useParams()
+//   safe area       screens draw under the status bar unless they have a header; plugins pad
+//                   by useSafeAreaInsets(), which the shell passes to <ScreenHost insets>
 //   shell store     ctx.ui.store(key, initial): state owned by the shell, survives plugin swaps
 //   loader          load(name, code): eval -> ctx.plugin -> dispose previous version
 //                   keeps the last version that worked and rolls back to it on failure
@@ -36,9 +38,8 @@ export interface ScreenOptions {
   /** Show the header with the back button. Defaults to false for 'home', true for other screens. */
   header?: boolean;
   /**
-   * The screen's background colour (e.g. '#14161A'). The shell paints it behind the status bar /
-   * Dynamic Island and in the header, and picks light or dark status bar text to match.
-   * Defaults to white.
+   * The screen's background colour (e.g. '#14161A'). The shell paints it in the header and picks
+   * light or dark status bar text to match. Defaults to white.
    */
   background?: string;
 }
@@ -46,6 +47,14 @@ export interface ScreenOptions {
 export interface ScreenInfo {
   name: string;
   options: ScreenOptions;
+}
+
+/** The space the system takes at each edge of a screen (status bar, home indicator), in points. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
 }
 
 /** Plain values only: params travel through the navigator's state. */
@@ -335,6 +344,8 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
   const EMPTY: Params = Object.freeze({});
   const NO_NAVIGATOR: Navigation = { navigate() {}, goBack() {}, canGoBack: () => false };
   const NavContext = React.createContext<{ impl: Navigation; params: Params } | null>(null);
+  const NO_INSETS: Insets = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+  const InsetsContext = React.createContext<Insets>(NO_INSETS);
 
   function useNavigation(): Navigation {
     const nav = React.useContext(NavContext);
@@ -369,10 +380,20 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     return React.useContext(NavContext)?.params ?? EMPTY;
   }
 
-  /** For the shell: renders screen `name` with the navigator's `navigation` and the route's params. */
-  function ScreenHost({ name, navigation, params, fallback = null }: { name: string; navigation: Navigation; params?: Params | undefined; fallback?: ReactNode }): ReactNode {
+  /** What the system covers at each edge of the current screen (top is 0 under a header). */
+  function useSafeAreaInsets(): Insets {
+    return React.useContext(InsetsContext);
+  }
+
+  /**
+   * For the shell: renders screen `name` with the navigator's `navigation`, the route's params and
+   * the screen's `insets` (what the status bar etc. cover of it; zero when left out).
+   */
+  function ScreenHost({ name, navigation, params, insets = NO_INSETS, fallback = null }: { name: string; navigation: Navigation; params?: Params | undefined; insets?: Insets; fallback?: ReactNode }): ReactNode {
     const value = React.useMemo(() => ({ impl: navigation, params: params ?? EMPTY }), [navigation, params]);
-    return h(NavContext.Provider, { value }, h(Slot, { name: 'screen:' + name, fallback }));
+    const { top, right, bottom, left } = insets;
+    const edges = React.useMemo(() => ({ top, right, bottom, left }), [top, right, bottom, left]);
+    return h(NavContext.Provider, { value }, h(InsetsContext.Provider, { value: edges }, h(Slot, { name: 'screen:' + name, fallback })));
   }
 
   /** For the shell: the registered screens, re-rendering when one comes or goes. */
@@ -384,7 +405,7 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
   // ---------------- loader ----------------
 
   // What a plugin gets from `import … from '@shapeshift/runtime'`.
-  const pluginApi = { Slot, useShellState, useData, useNavigation, useParams };
+  const pluginApi = { Slot, useShellState, useData, useNavigation, useParams, useSafeAreaInsets };
   const requireShared = (id: string): unknown => {
     if (id === '@shapeshift/runtime') return pluginApi;
     if (id in modules) return modules[id];
@@ -501,5 +522,5 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     await data.clear();
   }
 
-  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, data, reset };
+  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset };
 }

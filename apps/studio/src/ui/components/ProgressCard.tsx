@@ -22,12 +22,12 @@ export function ProgressCard({ progress }: { progress: Progress }) {
   }, []);
   const time = <Text style={[type.caption, styles.tabular]}>{elapsed(now - progress.startedAt)}</Text>;
 
-  if (progress.step === 'undoing') {
+  if (progress.step === 'undoing' || progress.step === 'stopping') {
     return (
       <AgentMessage>
         <Card style={styles.row}>
           <ActivityIndicator size="small" color={color.accent} />
-          <Text style={[type.smallStrong, styles.flex]}>{t('Going back…')}</Text>
+          <Text style={[type.smallStrong, styles.flex]}>{progress.step === 'undoing' ? t('Going back…') : t('Stopping…')}</Text>
         </Card>
       </AgentMessage>
     );

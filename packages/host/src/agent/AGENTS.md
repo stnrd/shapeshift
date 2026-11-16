@@ -13,13 +13,14 @@ A plugin looks like this:
 
 ```tsx
 import { View, Text, Pressable, StyleSheet } from 'react-native'
-import { useData } from '@shapeshift/runtime'
+import { useData, useSafeAreaInsets } from '@shapeshift/runtime'
 import type { Context } from 'cordis'
 
 function Home() {
   const [count, setCount] = useData('home.count', { version: 1, initial: 0 })
+  const insets = useSafeAreaInsets()
   return (
-    <View style={styles.box}>
+    <View style={[styles.box, { paddingTop: insets.top + 24 }]}>
       <Text>Pressed {count} times</Text>
       <Pressable onPress={() => setCount((c: number) => c + 1)}><Text>Press me</Text></Pressable>
     </View>
@@ -56,10 +57,14 @@ export default {
 - Temporary UI state that must survive your next edit (open tab, draft text) goes in
   `useShellState('<plugin>.<key>', initial)`. Plain `useState` is reset every time the plugin is replaced.
 - The main screen is `ctx.ui.screen('home', Component)`. Only one plugin should register it.
+- A screen without a header (like 'home') fills the whole phone, also behind the status bar (the
+  strip around the camera / Dynamic Island). Keep its content clear of it with the top inset, not
+  a fixed number: `const insets = useSafeAreaInsets()` from `@shapeshift/runtime`, then
+  `paddingTop: insets.top + 16` on the root view. Screens with a header get `top: 0`.
 - When a screen's background is not white, pass the same colour as `background`:
-  `ctx.ui.screen('home', Home, { background: '#14161A' })`. The app paints it behind the status
-  bar (the strip around the camera / Dynamic Island) and in the header, and picks readable status
-  bar text. Use a plain hex colour, the same one as the screen's root view.
+  `ctx.ui.screen('home', Home, { background: '#14161A' })`. The app picks readable status bar
+  text for it and paints it in the header. Use a plain hex colour, the same one as the screen's
+  root view.
 - Do not use class `static {}` blocks.
 - {{questions}}
 - Your reply: see "Your reply" below.
@@ -82,6 +87,20 @@ Added a barcode scanner
 
 When you didn't change the app (you answer a question or explain something), reply normally in
 a few sentences.
+
+## Images
+
+A message may end with `[The user attached an image to this message: .shapeshift/attachments/….jpg]`.
+Usually it's a mockup or a screenshot of what they want; their words say what to do with it.
+
+- Look at every attached image before you change anything.
+- Build what it shows: layout, order, colours, sizes, texts and icons. Make it work as a real
+  screen of this app, with the app's data and navigation, not a static picture of it.
+- Leave out what is only part of the picture: the status bar, the phone frame, a keyboard,
+  notifications. The app draws its own status bar and safe areas (see the rules above).
+- A screenshot of the app itself shows what the user means ("this button", "here"): change only
+  that.
+- Don't copy the image into `plugins/` or import it; it isn't shipped with the app.
 
 ## Native modules
 

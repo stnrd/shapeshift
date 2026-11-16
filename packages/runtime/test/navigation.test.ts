@@ -169,4 +169,31 @@ describe('navigation', () => {
     act(() => r.root.find((n) => n.props.testID === 'back' && n.props.onPress).props.onPress());
     expect(rt.loader.events.filter((e) => e.type === 'nav-error')).toHaveLength(0);
   });
+
+  it('gives a screen the insets the shell passes, and zero without them', async () => {
+    const rt = createRuntime({ React, jsxRuntime, ReactNative: { View: 'View', Text: 'Text' }, cordis });
+    await rt.data.ready;
+    await new Promise((res) => setTimeout(res, 0));
+    await act(async () => {
+      await rt.loader.load('home', `
+const { createElement: h } = require('react');
+const { Text } = require('react-native');
+const { useSafeAreaInsets } = require('@shapeshift/runtime');
+function Home() {
+  const i = useSafeAreaInsets();
+  return h(Text, { testID: 'insets' }, [i.top, i.right, i.bottom, i.left].join(','));
+}
+module.exports = { name: 'home', inject: ['ui'], apply(ctx) { ctx.ui.screen('home', Home) } };
+`);
+    });
+    const insets = (props: { insets?: { top: number; right: number; bottom: number; left: number } }) => {
+      let r!: ReactTestRenderer;
+      act(() => {
+        r = TestRenderer.create(h(rt.ScreenHost, { name: 'home', navigation: { navigate() {}, goBack() {}, canGoBack: () => false }, ...props }));
+      });
+      return r.root.find((n) => n.props.testID === 'insets').props.children;
+    };
+    expect(insets({ insets: { top: 59, right: 0, bottom: 34, left: 0 } })).toBe('59,0,34,0');
+    expect(insets({})).toBe('0,0,0,0');
+  });
 });

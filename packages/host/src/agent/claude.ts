@@ -9,19 +9,44 @@
 // - Questions: Claude Code's AskUserQuestion tool, caught in canUseTool. The tool call waits until
 //   the phone answers; the answer goes back as the tool's `answers`.
 // - Rollback: the SDK's forkSession, up to the last message of the turn to keep.
+// - Images: the prompt becomes one SDK user message with image blocks before the text.
+// - Interrupt: the SDK's interrupt, and if the turn hasn't ended shortly after, an abort (which
+//   stops the Claude Code process; the session's transcript is kept and later prompts resume it).
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Question, QuestionValue } from '@shapeshift/protocol';
-import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions } from './backend.ts';
+import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions, type PromptImage } from './backend.ts';
 import { jsonState } from './state.ts';
 import { channel } from './stream.ts';
 
 const SKILLS = '.claude/skills';
+/** How long an interrupt may take before the turn is aborted. */
+const INTERRUPT_MS = 3000;
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
 type SdkMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 type PermissionResult = import('@anthropic-ai/claude-agent-sdk').PermissionResult;
+type SdkUserMessage = import('@anthropic-ai/claude-agent-sdk').SDKUserMessage;
+
+/** The prompt as the SDK takes it: the text, or with images one user message (images first, then the text). */
+export function promptInput(text: string, images: PromptImage[] = []): string | AsyncIterable<SdkUserMessage> {
+  if (!images.length) return text;
+  const message: SdkUserMessage = {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime, data: readFileSync(i.path).toString('base64') } })),
+        { type: 'text' as const, text },
+      ],
+    },
+  };
+  return (async function* () {
+    yield message;
+  })();
+}
 
 interface AskInput {
   questions: { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }[];
@@ -81,7 +106,7 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
     throw new Error('the Claude backend needs @anthropic-ai/claude-agent-sdk: pnpm add @anthropic-ai/claude-agent-sdk');
   }
   const sessions = jsonState<{ directory: string; started: boolean }>(join(stateDir, 'sessions.json'));
-  const running = new Map<string, { interrupt(): Promise<unknown> }>();
+  const running = new Map<string, { q: { interrupt(): Promise<unknown> }; abort: AbortController; ended: Promise<void>; stopped: boolean }>();
   // Open questions: question id -> how to finish the waiting tool call.
   const open = new Map<string, (r: PermissionResult) => void>();
 
@@ -95,6 +120,7 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
     name: 'claude',
     model,
     files: { instructions: 'CLAUDE.md', skills: SKILLS },
+    images: true,
 
     async createSession({ directory }) {
       const id = randomUUID();
@@ -102,13 +128,17 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
       return { id };
     },
 
-    async *prompt(sessionId, text) {
+    async *prompt(sessionId, text, images) {
       const s = session(sessionId);
       const events = channel<AgentEvent>();
+      const abort = new AbortController();
+      let ended!: () => void;
+      const done = new Promise<void>((r) => (ended = r));
       const q = sdk.query({
-        prompt: text,
+        prompt: promptInput(text, images),
         options: {
           cwd: s.directory,
+          abortController: abort,
           ...(s.started ? { resume: sessionId } : { sessionId }),
           ...(model && { model: model.id }),
           ...(bin && { pathToClaudeCodeExecutable: bin }),
@@ -135,7 +165,8 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
         },
       });
       if (!s.started) sessions.set(sessionId, { ...s, started: true });
-      running.set(sessionId, q);
+      const run = { q, abort, ended: done, stopped: false };
+      running.set(sessionId, run);
       let last: string | undefined; // uuid of the last main-thread message: where a fork keeps up to
       let end: AgentEvent | undefined;
       void (async () => {
@@ -144,16 +175,20 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
             if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && m.uuid) last = m.uuid;
             for (const ev of mapClaudeMessage(m)) events.push(ev);
             if (m.type === 'result') {
+              // An interrupted turn ends with an error result.
               const failed = m.subtype !== 'success' || m.is_error;
               const error = m.subtype === 'success' ? (m.is_error ? m.result : undefined) : m.errors?.join('; ') || m.subtype;
-              end = { type: 'turn-end', outcome: failed ? 'failed' : 'succeeded', error, lastMessageId: last };
+              end = run.stopped
+                ? { type: 'turn-end', outcome: 'interrupted', lastMessageId: last }
+                : { type: 'turn-end', outcome: failed ? 'failed' : 'succeeded', error, lastMessageId: last };
             }
           }
         } catch (e) {
-          end = { type: 'turn-end', outcome: /abort/i.test(String(e)) ? 'interrupted' : 'failed', error: String((e as Error).message ?? e), lastMessageId: last };
+          end = { type: 'turn-end', outcome: run.stopped || /abort/i.test(String(e)) ? 'interrupted' : 'failed', error: String((e as Error).message ?? e), lastMessageId: last };
         } finally {
           events.push(end ?? { type: 'turn-end', outcome: 'interrupted', lastMessageId: last });
           events.end();
+          ended();
         }
       })();
       try {
@@ -167,7 +202,16 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
     },
 
     async interrupt(sessionId) {
-      await running.get(sessionId)?.interrupt();
+      const r = running.get(sessionId);
+      if (!r) return;
+      r.stopped = true;
+      const wait = (ms: number) => new Promise<'timeout'>((res) => setTimeout(res, ms, 'timeout').unref());
+      try {
+        await Promise.race([r.q.interrupt(), wait(INTERRUPT_MS)]);
+      } catch (e) {
+        log('claude: interrupt failed, aborting: ' + e);
+      }
+      if ((await Promise.race([r.ended, wait(INTERRUPT_MS)])) === 'timeout') r.abort.abort();
     },
 
     async answer(_sessionId, questionId, answer) {

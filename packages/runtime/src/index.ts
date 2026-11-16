@@ -6,6 +6,7 @@
 // require(), not this file.
 export {
   createRuntime,
+  type Insets,
   type Loader,
   type Navigation,
   type Params,
@@ -42,6 +43,9 @@ export {
   type Socket,
 } from './device';
 export {
+  IMAGE_MAX_COUNT,
+  IMAGE_MAX_SIDE,
+  IMAGE_TYPES,
   NATIVE_MODULES,
   PROTOCOL,
   ROOT,
@@ -49,6 +53,7 @@ export {
   summarize,
   type CheckpointInfo,
   type ChatEvent,
+  type ChatImage,
   type DeviceMessage,
   type History,
   type HostMessage,

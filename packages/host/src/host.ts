@@ -6,6 +6,7 @@
 //   plugins.lock.json            name -> content hash of the compiled plugin (committed)
 //   .shapeshift/cache/<hash>.js  compiled code + .map, content-addressed (not committed)
 //   .shapeshift/devices.json     paired devices and their secrets (not committed)
+//   .shapeshift/attachments/     images attached to chat messages (attachments.ts; not committed)
 //
 // Checkpoint = one git commit per agent turn (and per fix round), with trailers that tie it to the
 // conversation: Shapeshift-Turn, Shapeshift-Session (harness:sessionId), Shapeshift-Message (last
@@ -21,13 +22,14 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
 // `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
-import { PROTOCOL, ROOT, type CheckpointInfo, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, ROOT, type CheckpointInfo, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { saveAttachments, type Attachment } from './attachments.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
@@ -235,7 +237,9 @@ export async function createHost({
     return msg;
   }
 
-  const wss = new WebSocketServer({ port, host: bind });
+  // The largest message is a chat message with images (base64 is 4/3 their size), plus room for text.
+  const maxPayload = Math.ceil((IMAGE_MAX_COUNT * IMAGE_MAX_BYTES * 4) / 3) + 1024 * 1024;
+  const wss = new WebSocketServer({ port, host: bind, maxPayload });
   await new Promise<void>((resolve, reject) => {
     wss.once('listening', resolve);
     wss.once('error', reject);
@@ -256,10 +260,12 @@ export async function createHost({
       };
     },
     /** Set by the chat bridge (chat.ts). */
-    onChat: null as ((deviceId: string, text: string) => void) | null,
+    onChat: null as ((deviceId: string, text: string, images: Attachment[]) => void) | null,
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
+    /** Set by the chat bridge: the phone asked to stop the running agent turn. */
+    onStop: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the phone asked to start from scratch (/reset). */
     onReset: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the user answered the agent's question. */
@@ -549,11 +555,16 @@ export async function createHost({
           emit({ deviceId, at: Date.now(), t: 'code-sent', hash, bytes });
         }
       } else if (msg.t === 'chat') {
-        host.onChat?.(deviceId, String(msg.text ?? ''));
+        const { saved, problems } = saveAttachments(dir, msg.images);
+        for (const message of problems) host.broadcast({ t: 'chat', type: 'error', message });
+        if (problems.length) log(`chat images: ${problems.join(' ')}`);
+        host.onChat?.(deviceId, String(msg.text ?? ''), saved);
       } else if (msg.t === 'answer' && typeof msg.id === 'string' && msg.answer && typeof msg.answer === 'object') {
         host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {
         host.onUndo?.(deviceId);
+      } else if (msg.t === 'stop') {
+        host.onStop?.(deviceId);
       } else if (msg.t === 'reset') {
         host.onReset?.(deviceId);
       } else if (msg.t === 'applied' || msg.t === 'event') {

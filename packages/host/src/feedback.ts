@@ -92,7 +92,7 @@ export function rnApis(source: string | undefined) {
     }
   }
   if (/from\s*['"]@shapeshift\/runtime['"]/.test(src)) {
-    for (const h of ['useData', 'useShellState', 'useNavigation', 'useParams']) if (new RegExp(`\\b${h}\\b`).test(src)) names.add('shapeshift.' + h);
+    for (const h of ['useData', 'useShellState', 'useNavigation', 'useParams', 'useSafeAreaInsets']) if (new RegExp(`\\b${h}\\b`).test(src)) names.add('shapeshift.' + h);
   }
   return [...names].sort();
 }
