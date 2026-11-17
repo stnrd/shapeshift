@@ -1,4 +1,5 @@
-// The serve menu: numbers and names both work, and reset only runs after an explicit yes.
+// The serve menu: numbers and names both work, commands take arguments, and reset only runs after
+// an explicit yes.
 import { describe, expect, it } from 'vitest';
 import { createMenu } from '../src/menu.ts';
 
@@ -46,5 +47,30 @@ describe('serve menu', () => {
     menu.handle('?');
     expect(out.at(-1)).toContain('1  reset');
     expect(calls).toEqual([]);
+  });
+
+  it('/commands take the rest of the line; numbers take none', () => {
+    const calls: string[] = [];
+    const out: string[] = [];
+    const menu = createMenu(
+      [
+        { key: '3', name: 'workspace-list', label: 'list', run: (a) => calls.push('list:' + a) },
+        { name: 'workspace-open', args: '<number|name>', label: 'open', run: (a) => calls.push('open:' + a) },
+        { name: 'workspace-new', args: '<name>', label: 'new', confirm: 'Sure?', run: (a) => calls.push('new:' + a) },
+      ],
+      (t) => out.push(t),
+    );
+    menu.handle('/workspace-open 2');
+    menu.handle('workspace-open  Snake   game ');
+    menu.handle('3');
+    menu.handle('/workspace-list');
+    menu.handle('/workspace-new Todo list');
+    menu.handle('y');
+    expect(calls).toEqual(['open:2', 'open:Snake game', 'list:', 'list:', 'new:Todo list']);
+    menu.handle('?');
+    expect(out.at(-1)).toContain('3  list');
+    expect(out.at(-1)).toContain('/workspace-open <number|name>  open');
+    menu.handle('/nope');
+    expect(out.at(-1)).toContain('unknown command "/nope"');
   });
 });
