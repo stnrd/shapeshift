@@ -146,6 +146,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   let open: (Question & { turn: number }) | null = null; // the agent's question the turn is waiting on
   const listeners = new Set<(ev: ChatEmit) => void>();
   const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
+  let offDevice: (() => void) | null = null; // attach()'s device listener
 
   function emit(ev: ChatEmit) {
     transcript.push(ev);
@@ -449,11 +450,18 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       };
       // Crashes while the user is just using the app (no agent turn running) are reported too.
       if (feedback) {
-        host.on((e) => {
+        offDevice = host.on((e) => {
           if (busy || e.t !== 'event' || !DEVICE_KINDS[e.type]) return;
           feedback.record({ source: 'device', kind: DEVICE_KINDS[e.type]!, message: e.error, pluginSource: pluginSource(e.name), during: 'use' });
         });
       }
+    },
+
+    /** Stop handling the phone's messages (the host switches to another workspace). */
+    detach() {
+      host.onChat = host.onAnswer = host.onUndo = host.onReset = null;
+      offDevice?.();
+      offDevice = null;
     },
   };
   return chat;
