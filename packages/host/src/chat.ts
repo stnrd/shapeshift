@@ -16,7 +16,7 @@
 //                          or, if it can't take images, the prompt names the files for its read tool
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
-import { ROOT, summarize, type ChatEventBody, type Question, type QuestionValue, type Summary } from '@shapeshift/protocol';
+import { ROOT, summarize, type ChatEntry, type ChatEventBody, type PluginSet, type Question, type QuestionValue, type TurnEndEntry } from '@shapeshift/protocol';
 import { IDLE, isBusy, patchTurn, startTurn, UNDOING, type Activity } from './activity.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import type { AgentBackend, PromptImage, TurnEnd } from './agent/backend.ts';
 import type { Attachment } from './attachments.ts';
 import { excludeFromGit, nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
+import { jsonlConversationStore, openConversation, parseSessionTrailer, type ConversationStore } from './conversation.ts';
 import { watchCrashes } from './health.ts';
 import { readPluginSet, samePluginSet } from './plugin-set.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
@@ -44,22 +45,9 @@ const QUESTIONS_REPLY =
 /** What the chat sheet shows: a protocol chat event, before the host numbers and sends it. */
 export type ChatEmit = ChatEventBody;
 
-export interface TurnResult {
-  turn: number;
-  outcome: TurnEnd['outcome'];
-  /** Whether the plugins changed (a turn that only asked or answered something changes nothing). */
-  changed: boolean;
-  error: string | undefined;
-  commit: string;
-  lock: Record<string, string>;
-  /** Title and details of the change, from the agent's reply (also stored in the checkpoint). */
-  summary: Summary;
-  errors: Record<string, string[]>;
-  held: string[];
-  fixes: number;
-  ms: number;
-  /** The user stopped the turn (outcome 'interrupted'). */
-  stopped?: boolean;
+/** How a turn ended (the conversation's turn-end entry), plus the plugin set it left. */
+export interface TurnResult extends Omit<TurnEndEntry, 'type'> {
+  lock: PluginSet;
 }
 
 export interface ChatOptions {
@@ -72,6 +60,8 @@ export interface ChatOptions {
   feedback?: Feedback | null;
   /** e.g. (dir) => precheckWorkspace(dir, ...) */
   precheck?: ((dir: string) => Promise<Pick<PrecheckResult, 'problems'> & { ms?: { total?: number } }>) | null;
+  /** Where the conversation is kept. Default: the workspace's .shapeshift/conversation.jsonl. */
+  conversation?: ConversationStore;
   log?: (msg: string) => void;
 }
 
@@ -96,7 +86,7 @@ export function answerText(q: Question, answer: Record<string, QuestionValue>) {
   return keys.map((k) => `${q.fields.find((x) => x.key === k)?.title ?? k}: ${show(k)}`).join('\n');
 }
 
-export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, log = () => {} }: ChatOptions) {
+export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, conversation: store, log = () => {} }: ChatOptions) {
   const directory = host.dir;
   // Workspace instructions (agent/AGENTS.md), in the file the harness reads: AGENTS.md, or CLAUDE.md
   // for Claude Code. The file is ours (the agent only changes plugins/): it's replaced when a new host
@@ -137,10 +127,24 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     }
   };
 
-  let sessionId: string | null = null;
   // The phone's language, told to the agent at the start of a session and whenever it changes
-  // (AGENTS.md says what to do with it). Null after a reset or fork, so the next prompt repeats it.
+  // (AGENTS.md says what to do with it). Null for a new, forked or restored session, so the next
+  // prompt repeats it.
   let toldLocale: string | null = null;
+  // The conversation (conversation.ts) and the agent session that remembers it. After a restart the
+  // next message goes to the same session; a conversation from before it was kept falls back to the
+  // latest checkpoint's session. A session of another harness can't be continued.
+  const conversation = openConversation(store ?? jsonlConversationStore(join(directory, '.shapeshift', 'conversation.jsonl')));
+  const restored = conversation.agentSession === undefined ? parseSessionTrailer(host.checkpoints()[0]?.session) : conversation.agentSession;
+  let sessionId: string | null = restored?.backend === backend.name ? restored.id : null;
+  // Restored and not used yet: if the harness no longer has it, the first prompt starts a new one.
+  let resumed = sessionId !== null;
+  const useSession = (id: string | null) => {
+    sessionId = id;
+    resumed = false;
+    toldLocale = null; // a new session hasn't heard the phone's language
+    conversation.setSession(id ? { backend: backend.name, id } : null);
+  };
   // Turn numbers carry on across host restarts (they label checkpoints; grouping uses Shapeshift-Base).
   let turn = Math.max(0, ...host.checkpoints().map((c) => Number(c.turn) || 0));
   // What the bridge is doing (activity.ts). Only setActivity changes it; the host's busy follows.
@@ -163,6 +167,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     for (const fn of listeners) fn(ev);
   }
 
+  /** A conversation entry: kept, and sent to the phone as the chat event it has always been. */
+  function add(entry: ChatEntry) {
+    conversation.add(entry);
+    if (entry.type === 'reply') return; // the phone had it as text deltas
+    if (entry.type === 'reset') emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
+    else emit(entry as unknown as ChatEmit);
+  }
+
   /**
    * What the prompt says about attached images. Always the paths: they stay in the conversation, so
    * the agent (and a conversation replayed after a rollback) can open them again later.
@@ -176,49 +188,79 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       : `[The user attached ${what} to this message: ${paths}. Open each with your file-reading tool and look at it before you start.]`;
   }
 
-  async function runAgent(text: string, images: Attachment[] = []): Promise<TurnEnd & { reply: string }> {
-    if (!sessionId) sessionId = (await backend.createSession({ directory })).id;
+  /**
+   * One prompt to the agent, streamed to the phone. `locale`: the language of the phone that sent
+   * the message, told to the agent when the session hasn't heard it yet. What the agent says goes
+   * into the conversation as replies: one up to each question it asks, one at the end.
+   */
+  async function runAgent(text: string, images: Attachment[] = [], locale: string | null = null): Promise<TurnEnd & { reply: string }> {
+    if (!sessionId) useSession((await backend.createSession({ directory })).id);
+    const asked = text;
     const native = !!backend.images && images.length > 0;
     if (images.length) text = [text, imagesNote(images, native)].filter(Boolean).join('\n\n');
-    if (host.locale && host.locale !== toldLocale) {
-      text = `[Phone language: ${host.locale}]\n\n${text}`;
-      toldLocale = host.locale;
+    if (locale && locale !== toldLocale) {
+      text = `[Phone language: ${locale}]\n\n${text}`;
+      toldLocale = locale;
     }
     let reply = '';
     let end: TurnEnd | undefined;
     if (stopping()) return { type: 'turn-end', outcome: 'interrupted', reply };
-    const id = sessionId;
+    const id = sessionId!;
+    const said = () => {
+      if (reply.trim()) add({ type: 'reply', turn, text: reply });
+    };
+    let heard = false; // the agent did something (said, called a tool or asked)
     updateTurn({ prompting: false });
-    const prompt = native
-      ? backend.prompt(id, text, images.map((i): PromptImage => ({ path: join(directory, i.path), mime: i.mime })))
-      : backend.prompt(id, text);
-    for await (const ev of prompt) {
-      if (!running()?.prompting) {
-        updateTurn({ prompting: true });
-        // Stopped before the backend had a turn to interrupt: interrupt it now.
-        if (stopping()) backend.interrupt(id).catch((e) => log('interrupt failed: ' + e));
-      }
-      if (ev.type === 'text') {
-        reply += ev.delta;
-        emit({ type: 'text', turn, delta: ev.delta });
-      } else if (ev.type === 'tool' && ev.status === 'called') {
-        emit({ type: 'tool', turn, name: ev.name, ...(ev.path && { path: ev.path }) });
-      } else if (ev.type === 'question') {
-        if (!backend.answer) {
-          // A backend that can ask but not take answers would hang the turn.
-          await backend.dismiss?.(sessionId, ev.question.id, 'Questions are not supported; decide yourself.');
-          continue;
+    try {
+      const prompt = native
+        ? backend.prompt(id, text, images.map((i): PromptImage => ({ path: join(directory, i.path), mime: i.mime })))
+        : backend.prompt(id, text);
+      for await (const ev of prompt) {
+        if (!running()?.prompting) {
+          updateTurn({ prompting: true });
+          // Stopped before the backend had a turn to interrupt: interrupt it now.
+          if (stopping()) backend.interrupt(id).catch((e) => log('interrupt failed: ' + e));
         }
-        reply = ''; // what the agent says after the answer is what the turn did
-        updateTurn({ question: { ...ev.question, turn } });
-        log(`question ${ev.question.id}: ${ev.question.title}`);
-        emit({ type: 'question', turn, id: ev.question.id, title: ev.question.title, fields: ev.question.fields });
-        emit({ type: 'status', turn, phase: 'waiting', text: 'Waiting for your answer…' });
-      } else if (ev.type === 'turn-end') end = ev;
+        if (ev.type !== 'turn-end') heard = true;
+        if (ev.type === 'text') {
+          reply += ev.delta;
+          emit({ type: 'text', turn, delta: ev.delta });
+        } else if (ev.type === 'tool' && ev.status === 'called') {
+          emit({ type: 'tool', turn, name: ev.name, ...(ev.path && { path: ev.path }) });
+        } else if (ev.type === 'question') {
+          if (!backend.answer) {
+            // A backend that can ask but not take answers would hang the turn.
+            await backend.dismiss?.(id, ev.question.id, 'Questions are not supported; decide yourself.');
+            continue;
+          }
+          said();
+          reply = ''; // what the agent says after the answer is what the turn did
+          updateTurn({ question: { ...ev.question, turn } });
+          log(`question ${ev.question.id}: ${ev.question.title}`);
+          add({ type: 'question', turn, id: ev.question.id, title: ev.question.title, fields: ev.question.fields });
+          emit({ type: 'status', turn, phase: 'waiting', text: 'Waiting for your answer…' });
+        } else if (ev.type === 'turn-end') end = ev;
+      }
+    } catch (e) {
+      if (!lostSession(heard)) throw e;
+      log(`agent session ${id} could not be continued (${(e as Error).message ?? e}); starting a new one`);
+      useSession(null);
+      return runAgent(asked, images, locale);
+    } finally {
+      updateTurn({ question: null, prompting: false });
     }
-    updateTurn({ question: null, prompting: false });
+    if (end?.outcome === 'failed' && lostSession(heard)) {
+      log(`agent session ${id} could not be continued (${end.error ?? 'failed'}); starting a new one`);
+      useSession(null);
+      return runAgent(asked, images, locale);
+    }
+    resumed = false;
+    said();
     return { ...(end ?? { type: 'turn-end', outcome: 'failed', error: 'the agent ended without a turn-end event' }), reply };
   }
+
+  /** A session restored after a restart that failed before the agent did anything: the harness lost it. */
+  const lostSession = (heard: boolean) => resumed && !heard && !stopping();
 
   // Pre-checks before anything is pushed: hold = { plugin: [messages] } and structured problems.
   const pluginOfProblem = (p: PrecheckProblem) => p.plugin ?? String(p.file ?? '').match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
@@ -248,6 +290,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     get sessionId() {
       return sessionId;
     },
+    /** The conversation so far (conversation.ts). */
+    get entries() {
+      return conversation.entries;
+    },
     /** What the bridge is doing now (activity.ts). */
     get activity() {
       return activity;
@@ -260,7 +306,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       };
     },
 
-    async send(text: string, images: Attachment[] = []): Promise<TurnResult | null> {
+    /** A message from the user. `locale`: the language of the phone it came from. */
+    async send(text: string, images: Attachment[] = [], { locale = null }: { locale?: string | null } = {}): Promise<TurnResult | null> {
       const q = openQuestion();
       if (q) {
         // Typed instead of tapping an option: that's the answer to a one-field question; otherwise
@@ -278,11 +325,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       const t0 = Date.now();
       const crashes = watchCrashes(host);
       try {
-        emit({ type: 'user', turn, text, ...(images.length && { images: images.map((i) => ({ id: i.id })) }) });
+        add({ type: 'user', turn, text, ...(images.length && { images: images.map((i) => ({ id: i.id })) }) });
         emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
         const lockBefore = readPluginSet(directory);
         const base = host.head();
-        let end = await runAgent(text, images);
+        let end = await runAgent(text, images, locale);
         let summary = summarize(end.reply);
         const checkAndCommit = async (prompt: string) => {
           if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
@@ -357,7 +404,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           fixes,
           ms: Date.now() - t0,
         };
-        emit({ type: 'turn-end', ...result });
+        const { lock: _, ...entry } = result;
+        add({ type: 'turn-end', ...entry });
         return result;
       } catch (e) {
         emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
@@ -383,7 +431,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       // A question the turn waits on is dropped with it; the interrupt ends the wait.
       const q = current.question;
       if (q) {
-        emit({ type: 'answered', turn: q.turn, id: q.id, cancelled: true });
+        add({ type: 'answered', turn: q.turn, id: q.id, cancelled: true });
         if (sessionId) await backend.dismiss?.(sessionId, q.id, 'The user stopped the turn.').catch((e) => log('dismiss failed: ' + e));
       }
       if (sessionId && running()?.prompting) await backend.interrupt(sessionId).catch((e) => log('interrupt failed: ' + e));
@@ -412,11 +460,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         else await backend.dismiss?.(sessionId, id, said || note ? `The user didn't answer the form and wrote instead: ${withNote(said ?? '')}` : undefined);
       } catch (e) {
         log('answering failed: ' + e);
-        emit({ type: 'answered', turn: q.turn, id, cancelled: true });
+        add({ type: 'answered', turn: q.turn, id, cancelled: true });
         emit({ type: 'error', turn: q.turn, message: 'Couldn’t pass your answer on: ' + ((e as Error).message ?? e) });
         return;
       }
-      emit({
+      add({
         type: 'answered',
         turn: q.turn,
         id,
@@ -434,19 +482,16 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     async rollback(commit: string): Promise<RollbackResult & { sessionId: string | null }> {
       const r = await host.rollback(commit);
       writeInstructions();
-      // Stored as "<backend>:<session id>"; a session of another harness can't be continued.
-      const session = r.conversation.session ?? '';
-      const backendName = session.slice(0, session.indexOf(':'));
-      const sid = session.slice(session.indexOf(':') + 1);
-      if (backendName === backend.name && sid) {
+      // A session of another harness can't be continued.
+      const session = parseSessionTrailer(r.conversation.session);
+      if (session?.backend === backend.name) {
         const upTo = r.conversation.message;
-        sessionId = upTo ? (await backend.fork(sid, { upTo })).id : sid;
-        toldLocale = null;
+        useSession(upTo ? (await backend.fork(session.id, { upTo })).id : session.id);
       }
       // Where the app is now, as the phone's checkpoint list names it.
       const h = host.history();
       const now = h.checkpoints.find((c) => c.id === h.current);
-      emit({ type: 'rolled-back', commit: r.commit, to: commit, sessionId, current: h.current, ...(now && { title: now.title }) });
+      add({ type: 'rolled-back', commit: r.commit, to: commit, current: h.current, ...(now && { title: now.title }) });
       return { ...r, sessionId };
     },
 
@@ -486,15 +531,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         return null;
       }
       const r = host.reset();
-      sessionId = null;
-      toldLocale = null;
-      emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
+      useSession(null);
+      add({ type: 'reset' });
       return r;
     },
 
     attach() {
-      host.onChat = (_deviceId, text, images) => {
-        chat.send(text, images).catch((e) => log('turn failed: ' + e));
+      host.onChat = (_deviceId, text, images, locale) => {
+        chat.send(text, images, { locale }).catch((e) => log('turn failed: ' + e));
       };
       host.onAnswer = (_deviceId, id, answer) => {
         chat.answer(id, answer).catch((e) => log('answer failed: ' + e));

@@ -265,7 +265,8 @@ export async function createHost({
       };
     },
     /** Set by the chat bridge (chat.ts). */
-    onChat: null as ((deviceId: string, text: string, images: Attachment[]) => void) | null,
+    /** Set by the chat bridge. `locale`: the language of the phone that sent it (BCP 47, e.g. "nl-NL"), if it said. */
+    onChat: null as ((deviceId: string, text: string, images: Attachment[], locale: string | null) => void) | null,
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
@@ -276,8 +277,6 @@ export async function createHost({
     /** Set by the chat bridge: the user answered the agent's question. */
     onAnswer: null as ((deviceId: string, id: string, answer: Record<string, QuestionValue>) => void) | null,
     connected: () => [...sessions.keys()],
-    /** The language of the phone that connected last (BCP 47, e.g. "nl-NL"); null if it didn't say. */
-    locale: null as string | null,
     get port() {
       return address().port;
     },
@@ -460,6 +459,7 @@ export async function createHost({
   wss.on('connection', (ws, req) => {
     const nonce = randomBytes(16).toString('hex');
     let deviceId: string | null = null;
+    let locale: string | null = null; // this phone's language, from its hello
     lastSeen.set(ws, Date.now());
     const reject = (reason: string, extra: Record<string, unknown> = {}) => {
       log(`device rejected (${reason}) from ${req.socket.remoteAddress}${Object.keys(extra).length ? ' ' + JSON.stringify(extra) : ''}`);
@@ -499,7 +499,7 @@ export async function createHost({
         }
         deviceId = id;
         // Goes into the agent's prompt, so only a well-formed language tag is accepted.
-        if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) host.locale = msg.locale;
+        if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) locale = msg.locale;
         sessions.get(deviceId)?.terminate();
         sessions.set(deviceId, ws);
         send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
@@ -527,7 +527,7 @@ export async function createHost({
         const { saved, problems } = saveAttachments(dir, msg.images);
         for (const message of problems) host.broadcast({ t: 'chat', type: 'error', message });
         if (problems.length) log(`chat images: ${problems.join(' ')}`);
-        host.onChat?.(deviceId, String(msg.text ?? ''), saved);
+        host.onChat?.(deviceId, String(msg.text ?? ''), saved, locale);
       } else if (msg.t === 'answer' && typeof msg.id === 'string' && msg.answer && typeof msg.answer === 'object') {
         host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {

@@ -121,6 +121,10 @@ it('the phone gets the question, the turn waits, and a tapped answer carries it 
   expect(events('answered')[0]).toMatchObject({ id: 'frm_colour', text: 'Blue' });
   expect(r).toMatchObject({ outcome: 'succeeded', changed: true });
   expect(await waitFor(() => phone.text().includes('blue'))).toBe(true);
+  // Kept in the conversation: the question and its answer, between the message and the result.
+  const turn2 = chat.entries.filter((e) => 'turn' in e.entry && e.entry.turn === 2).map((e) => e.entry.type);
+  expect(turn2).toEqual(['user', 'question', 'answered', 'reply', 'turn-end']);
+  expect(chat.entries.find((e) => e.entry.type === 'answered')?.entry).toEqual({ type: 'answered', turn: 2, id: 'frm_colour', text: 'Blue' });
 });
 
 it('typing a message answers a one-field question; a turn that changes nothing says so', async () => {

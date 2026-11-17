@@ -253,6 +253,54 @@ export interface ChatEventBody {
   [k: string]: unknown;
 }
 
+// ---------------- the conversation ----------------
+// What the conversation consists of, kept by the host (one append-only log per workspace) so it
+// survives restarts and can be replayed to a phone. Live progress (text deltas, status, tool
+// calls) isn't part of it: a whole reply is one entry.
+
+/** A message's attached images, by ChatImage.id (the image data isn't sent back). */
+export type ChatImageRef = { id: string };
+
+/** How a turn ended: its result, as the chat shows it. */
+export interface TurnEndEntry {
+  type: "turn-end";
+  turn: number;
+  outcome: "succeeded" | "failed" | "interrupted";
+  /** Whether the plugins changed. A turn that only answered or asked something changes nothing. */
+  changed: boolean;
+  error?: string | undefined;
+  /** The turn's last checkpoint. */
+  commit: string;
+  summary: Summary;
+  /** Plugin -> problems, for plugins that did not compile or were held back. */
+  errors: Record<string, string[]>;
+  held: string[];
+  fixes: number;
+  ms: number;
+  /** The user stopped the turn (outcome 'interrupted'); no fix rounds followed. */
+  stopped?: boolean;
+}
+
+export type ChatEntry =
+  | { type: "user"; turn: number; text: string; images?: ChatImageRef[] }
+  /** What the agent said, up to the end of its turn or up to a question it asked. */
+  | { type: "reply"; turn: number; text: string }
+  | { type: "question"; turn: number; id: string; title: string; fields: QuestionField[] }
+  /** The question was answered (`text`: the answer as the chat shows it) or dropped (`cancelled`). */
+  | { type: "answered"; turn: number; id: string; text?: string; cancelled?: boolean; images?: ChatImageRef[] }
+  | TurnEndEntry
+  /** Undo or a rollback: `current` is the checkpoint the app is on now (ROOT: empty), `title` its title. */
+  | { type: "rolled-back"; commit: string; to: string; current: string; title?: string }
+  /** Started from scratch: no plugins, and a new agent session. */
+  | { type: "reset" };
+
+/** An entry as it is kept: numbered from 1 in the order it was added, with the time (ms). */
+export interface NumberedEntry {
+  seq: number;
+  at: number;
+  entry: ChatEntry;
+}
+
 export type HostMessage =
   | Challenge
   | Reject
