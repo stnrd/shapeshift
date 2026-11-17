@@ -36,6 +36,7 @@ import { basename, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
 import { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
+import { LOCK_FILE, pluginSetKey, readPluginSet, writePluginSet } from './plugin-set.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
@@ -136,7 +137,7 @@ export async function createHost({
     if (!existsSync(join(dir, '.git'))) {
       git('init', '-q', '-b', 'main');
       writeFileSync(join(dir, '.gitignore'), '.shapeshift/\nnode_modules/\n.opencode/\n');
-      if (!existsSync(join(dir, 'plugins.lock.json'))) writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+      if (!existsSync(join(dir, LOCK_FILE))) writePluginSet(dir, {});
       git('add', '-A');
       git('commit', '-q', '-m', 'init');
     }
@@ -153,14 +154,13 @@ export async function createHost({
   const stats = { compiles: 0, codeSent: 0, codeBytes: 0 };
   const chatLog: (ChatEvent & { seq: number })[] = [];
   let chatSeq = Date.now(); // monotonic across host restarts
-  const deviceLog: HostEvent[] = []; // feed for the agent's "get errors / get logs" tool (item 15)
   let rev = Date.now(); // monotonic across host restarts, so devices never ignore a restarted host's state
 
   const send = (ws: WebSocket, msg: HostMessage) => ws.send(JSON.stringify(msg));
   const emit = (e: HostEvent) => {
     for (const fn of listeners) fn(e);
   };
-  const readLock = () => JSON.parse(readFileSync(join(dir, 'plugins.lock.json'), 'utf8')) as PluginSet;
+  const readLock = () => readPluginSet(dir);
   const pluginNames = () =>
     existsSync(join(dir, 'plugins'))
       ? readdirSync(join(dir, 'plugins'), { withFileTypes: true })
@@ -205,13 +205,13 @@ export async function createHost({
   const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, workspace, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
 
   const lockAt = (commit: string | undefined) => {
-    if (!commit) return '{}';
+    if (!commit) return pluginSetKey({});
     let lock = locks.get(commit);
     if (lock === undefined) {
       try {
-        lock = JSON.stringify(Object.entries(JSON.parse(git('show', `${commit}:plugins.lock.json`)) as PluginSet).sort());
+        lock = pluginSetKey(JSON.parse(git('show', `${commit}:${LOCK_FILE}`)) as PluginSet);
       } catch {
-        lock = '[]';
+        lock = pluginSetKey({});
       }
       locks.set(commit, lock);
     }
@@ -257,7 +257,6 @@ export async function createHost({
       return project;
     },
     stats,
-    deviceLog,
     devices,
     on(fn: (e: HostEvent) => void) {
       listeners.add(fn);
@@ -337,7 +336,7 @@ export async function createHost({
       const lock = readLock();
       for (const [name, r] of Object.entries(results)) if (r.ok) lock[name] = r.hash;
       for (const name of Object.keys(lock)) if (!pluginNames().includes(name)) delete lock[name];
-      writeFileSync(join(dir, 'plugins.lock.json'), JSON.stringify(lock, null, 2) + '\n');
+      writePluginSet(dir, lock);
       const sha = commit(`turn ${turn ?? '?'}: ${prompt.split('\n')[0]!.slice(0, 72)}`, {
         'Shapeshift-Turn': turn,
         'Shapeshift-Session': session,
@@ -405,7 +404,7 @@ export async function createHost({
     reset(): { commit: string } {
       rmSync(join(dir, 'plugins'), { recursive: true, force: true });
       mkdirSync(join(dir, 'plugins'), { recursive: true });
-      writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+      writePluginSet(dir, {});
       const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });
       pushState({ force: true });
       return { commit: sha };
@@ -539,7 +538,6 @@ export async function createHost({
         host.onReset?.(deviceId);
       } else if (msg.t === 'applied' || msg.t === 'event') {
         const entry = { deviceId, at: Date.now(), ...msg } as HostEvent;
-        deviceLog.push(entry);
         emit(entry);
       }
     });

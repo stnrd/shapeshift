@@ -25,8 +25,10 @@ import { fileURLToPath } from 'node:url';
 import type { AgentBackend, PromptImage, TurnEnd } from './agent/backend.ts';
 import type { Attachment } from './attachments.ts';
 import { excludeFromGit, nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
+import { watchCrashes } from './health.ts';
+import { readPluginSet, samePluginSet } from './plugin-set.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
-import type { CheckpointResult, Host, HostEvent, RollbackResult } from './host.ts';
+import type { Host, RollbackResult } from './host.ts';
 import type { PrecheckProblem, PrecheckResult } from './precheck/types.ts';
 
 const INSTRUCTIONS = fileURLToPath(new URL('./agent/AGENTS.md', import.meta.url));
@@ -127,15 +129,6 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       given,
     );
   }
-  const readLock = (): Record<string, string> => {
-    try {
-      return JSON.parse(readFileSync(join(directory, 'plugins.lock.json'), 'utf8'));
-    } catch {
-      return {};
-    }
-  };
-  const sameLock = (a: Record<string, string>, b: Record<string, string>) =>
-    Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
   const pluginSource = (name: string | undefined) => {
     try {
       return readFileSync(join(directory, 'plugins', String(name), 'index.tsx'), 'utf8');
@@ -251,20 +244,6 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     }
   }
 
-  /** Wait for connected devices to load the new version and survive the health window. */
-  async function deviceErrorsFor(cp: CheckpointResult, since: number) {
-    const hashes = new Set(Object.values(cp.lock));
-    const deadline = Date.now() + deviceWaitMs;
-    const isCrash = (e: HostEvent): e is Extract<HostEvent, { t: 'event' }> =>
-      e.t === 'event' && e.at >= since && (e.type === 'render-error' || e.type === 'load-failed') && !!e.hash && hashes.has(e.hash);
-    while (Date.now() < deadline) {
-      const errs = host.deviceLog.filter(isCrash);
-      if (errs.length) return errs;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    return [];
-  }
-
   const chat = {
     get sessionId() {
       return sessionId;
@@ -297,10 +276,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       }
       setActivity(startTurn(++turn));
       const t0 = Date.now();
+      const crashes = watchCrashes(host);
       try {
         emit({ type: 'user', turn, text, ...(images.length && { images: images.map((i) => ({ id: i.id })) }) });
         emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
-        const lockBefore = readLock();
+        const lockBefore = readPluginSet(directory);
         const base = host.head();
         let end = await runAgent(text, images);
         let summary = summarize(end.reply);
@@ -319,14 +299,15 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           });
           return { ...c, pre };
         };
-        let since = Date.now();
+        crashes.clear(); // only crashes of what this turn pushes count, not of the app as it was
         let cp = await checkAndCommit(text);
         let fixes = 0;
         const seen = new Map<string, Problem>(); // signature -> problem, for feedback
         let lastRound = new Set<string>();
         for (;;) {
           const compileErrors = Object.entries(cp.errors).map(([n, es]) => `plugins/${n}: ${es.join('; ')}`);
-          const deviceRaw = compileErrors.length || stopping() ? [] : await deviceErrorsFor(cp, since);
+          // Did the phone load the new version and survive the health window?
+          const deviceRaw = compileErrors.length || stopping() ? [] : await crashes.crashesOf(new Set(Object.values(cp.lock)), deviceWaitMs);
           const deviceErrors = deviceRaw.map((e) => `plugin "${e.name}" crashed on the phone: ${e.error}`);
           const problems = [...compileErrors, ...deviceErrors];
           const structured: Problem[] = [
@@ -354,7 +335,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           // The fix reply summarizes the whole change again (AGENTS.md); a reply without bullets
           // ("Fixed it.") only replaces a missing title.
           if (/^\s*[-*•]\s/m.test(end.reply) || !summary.title || summary.title === summarize('').title) summary = summarize(end.reply);
-          since = Date.now();
+          crashes.clear();
           cp = await checkAndCommit(`${text} (fix ${fixes})`);
         }
         if (feedback) {
@@ -366,7 +347,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           turn,
           outcome: stopped ? 'interrupted' : end.outcome,
           ...(stopped ? { stopped: true } : {}),
-          changed: !sameLock(lockBefore, cp.lock),
+          changed: !samePluginSet(lockBefore, cp.lock),
           error: end.error,
           commit: cp.commit,
           lock: cp.lock,
@@ -382,6 +363,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
         throw e;
       } finally {
+        crashes.stop();
         setActivity(IDLE);
       }
     },

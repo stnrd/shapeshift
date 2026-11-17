@@ -11,7 +11,7 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import TestRenderer from 'react-test-renderer';
 import type { AgentBackend, AgentEvent, PromptImage } from '../src/agent/backend.ts';
-import type { Project } from '../src/host.ts';
+import type { Host, HostEvent, Project } from '../src/host.ts';
 
 export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -95,6 +95,13 @@ export function fakeBackend(steps: (() => void)[], o: { tool?: boolean; images?:
     async interrupt() {},
   };
   return backend;
+}
+
+/** Every event the host reports from now on (host.on), for a test to look through. */
+export function recordEvents(host: Pick<Host, 'on'>) {
+  const events: HostEvent[] = [];
+  host.on((e) => events.push(e));
+  return events;
 }
 
 export const memoryStore = (kv = new Map<string, string>()): DeviceStore & { kv: Map<string, string> } => ({
