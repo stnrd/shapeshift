@@ -125,3 +125,10 @@ it('the next message runs normally', async () => {
   expect(r?.stopped).toBeUndefined();
   expect(await waitFor(() => phone.text().includes('v4'))).toBe(true);
 });
+
+it('a detached chat no longer handles stop (the host switched workspaces)', async () => {
+  chat.detach();
+  expect(host.onStop).toBeNull();
+  chat.attach();
+  expect(host.onStop).not.toBeNull();
+});

@@ -536,7 +536,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
 
     /** Stop handling the phone's messages (the host switches to another workspace). */
     detach() {
-      host.onChat = host.onAnswer = host.onUndo = host.onReset = null;
+      host.onChat = host.onAnswer = host.onStop = host.onUndo = host.onReset = null;
       offDevice?.();
       offDevice = null;
     },
