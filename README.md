@@ -75,12 +75,36 @@ pnpm ios              # or build ShapeshiftStudio.xcworkspace in Xcode
 pnpm serve            # = shapeshift (serve is the default command); --help for the options
 ```
 
-It needs [OpenCode](https://opencode.ai) and creates a workspace in `~/.shapeshift/default`.
+It needs [OpenCode](https://opencode.ai) and keeps everything in `~/.shapeshift` (`--home` changes that).
 To pair, scan the QR code it prints with the phone's camera (`--no-qr` turns it off). A real phone
 needs an address it can reach: `pnpm serve --host 0.0.0.0 --url ws://<LAN or Tailscale IP>:8787`.
-A numbered menu lists what you can do: `1` reset the workspace (asks to confirm; undo on the phone brings it back), `2` pair a device, `0` quit.
+A numbered menu lists what you can do: `1` reset the workspace (asks to confirm; undo on the phone brings it back), `2` pair a device, `3` list the workspaces, `0` quit.
 
-To wipe the default workspace entirely (plugins, git history and pairings), stop the host and run
+### Workspaces
+
+Each workspace is one app: its own plugins, checkpoints and agent. The host serves one at a time,
+and the phone follows it. Type these in the terminal where the host runs:
+
+```text
+/workspace-list                     the workspaces, numbered; * is the one being served (or 3)
+/workspace-new <name>               a new, empty workspace; switches to it
+/workspace-open <number|name>       switch to another workspace
+/workspace-rename <number> <name>   rename one
+```
+
+A switch keeps the phone paired and connected. It gets the other app's plugins and checkpoint list
+and a "Switched to" notice in the chat; the agent restarts in the other workspace. The phone keeps
+each app's data apart, so switching back brings the first app back with its data. A switch waits
+for a running agent turn to end.
+
+On disk: `~/.shapeshift/workspaces.json` (the list), `devices.json` (pairings, shared by all
+workspaces) and `workspaces/<id>/` (one git repo each). A `~/.shapeshift/default` from before
+workspaces is kept in place as the workspace "default", with its pairings.
+
+`--workspace <dir>` serves just that folder, without the list or the commands, and keeps its
+pairings inside it: for one host per user (`docs/prototype-to-poc.md`).
+
+To wipe everything (all workspaces, their history and the pairings), stop the host and run
 `pnpm reset:workspace`. On the next `pnpm serve` the phone is rejected and shows the Welcome screen; scan
 the new QR code to pair again.
 

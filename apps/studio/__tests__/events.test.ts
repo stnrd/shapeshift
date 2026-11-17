@@ -111,6 +111,14 @@ describe('progress', () => {
     expect(kinds()).toEqual(['user', 'question:closed', 'notice']);
     expect(last()).toMatchObject({ tone: 'info', text: 'Started from scratch: all plugins are removed. Undo brings them back.' });
   });
+
+  it('a switch to another workspace on the computer ends the progress and names the app', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'go' });
+    handleHostEvent({ type: 'status', phase: 'workspace', text: 'Snake' });
+    expect(getState().progress).toBeNull();
+    expect(last()).toMatchObject({ kind: 'notice', tone: 'info', text: 'Switched to the app “Snake”.' });
+    expect(getState().toast).toMatchObject({ title: 'Switched to “Snake”' });
+  });
 });
 
 describe('errors', () => {

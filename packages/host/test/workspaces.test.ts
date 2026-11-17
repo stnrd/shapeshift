@@ -1,11 +1,13 @@
-// Several workspaces (apps) on one host: switching the host from one workspace to another with a
-// phone connected (it stays paired, gets the other app's plugins and checkpoints, and keeps each app's
+// Several workspaces (apps) on one host: the list in workspaces.json, the move from the single
+// ~/.shapeshift/default, and switching the host from one workspace to another with a phone
+// connected (it stays paired, gets the other app's plugins and checkpoints, and keeps each app's
 // data apart).
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHost, type Host } from '../src/host.ts';
+import { openWorkspaces, prepareWorkspace } from '../src/workspaces.ts';
 import { makeWorkspace, memoryStore, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
 
 const homes: string[] = [];
@@ -17,6 +19,61 @@ const newHome = () => {
 afterAll(() => {
   for (const h of homes) rmSync(h, { recursive: true, force: true });
   removeWorkspaces();
+});
+
+describe('the workspace list', () => {
+  it('a new install starts with one empty workspace, active', () => {
+    const home = newHome();
+    const ws = openWorkspaces(home);
+    expect(ws.list()).toHaveLength(1);
+    expect(ws.active()).toMatchObject({ name: 'My app', dir: join(home, 'workspaces', ws.active().id) });
+    expect(ws.devicesFile).toBe(join(home, 'devices.json'));
+    expect(JSON.parse(readFileSync(join(home, 'workspaces.json'), 'utf8')).active).toBe(ws.active().id);
+  });
+
+  it('takes over the workspace from before workspaces (<home>/default) in place, and its pairings', () => {
+    const home = newHome();
+    mkdirSync(join(home, 'default', '.shapeshift'), { recursive: true });
+    writeFileSync(join(home, 'default', '.shapeshift', 'devices.json'), '{"phone-1":{"secret":"s","pairedAt":"x"}}');
+    const ws = openWorkspaces(home);
+    expect(ws.list()).toEqual([expect.objectContaining({ id: 'default', name: 'default', dir: join(home, 'default') })]);
+    expect(ws.active().id).toBe('default');
+    expect(JSON.parse(readFileSync(join(home, 'devices.json'), 'utf8'))['phone-1'].secret).toBe('s');
+    expect(existsSync(join(home, 'default', '.shapeshift', 'devices.json'))).toBe(false);
+  });
+
+  it('finds a workspace by number, id or name; new, rename and activate are kept', () => {
+    const home = newHome();
+    let t = 1000;
+    const ws = openWorkspaces(home, { now: () => ++t });
+    const snake = ws.create('Snake');
+    const todo = ws.create(' Todo list ');
+    expect(todo.name).toBe('Todo list');
+    expect(ws.find('2')).toBe(snake);
+    expect(ws.find(todo.id)).toBe(todo);
+    expect(ws.find('snake')).toBe(snake);
+    expect(() => ws.find('9')).toThrow(/no workspace "9"/);
+    ws.create('snake');
+    expect(() => ws.find('Snake')).toThrow(/2 workspaces are called/);
+    ws.rename('2', 'Snake game');
+    expect(() => ws.rename('2', ' ')).toThrow(/name/);
+    ws.activate(todo.id);
+
+    const again = openWorkspaces(home);
+    expect(again.list().map((w) => w.name)).toEqual(['My app', 'Snake game', 'Todo list', 'snake']);
+    expect(again.active()).toMatchObject({ id: todo.id, openedAt: expect.any(Number) });
+    expect(again.find('2').openedAt).toBe(0); // never opened
+  });
+
+  it('prepareWorkspace makes a new workspace and moves an old one to the current Studio build', () => {
+    const dir = join(newHome(), 'w');
+    const p = prepareWorkspace(dir, { runtime: 'studio-0.1' }, {});
+    expect(p.fingerprint).toEqual({ runtime: 'studio-0.1' });
+    expect(existsSync(join(dir, 'plugins'))).toBe(true);
+    const moved = prepareWorkspace(dir, { runtime: 'studio-0.2' }, { 'fake-haptics': '1.0.0' });
+    expect(moved).toMatchObject({ fingerprint: { runtime: 'studio-0.2' }, nativeManifest: { 'fake-haptics': '1.0.0' } });
+    expect(JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')).fingerprint.runtime).toBe('studio-0.2');
+  });
 });
 
 // A home screen that shows the app's name and a counter kept with useData.

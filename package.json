@@ -10,6 +10,6 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "serve": "node packages/host/bin/shapeshift.js serve",
-    "reset:workspace": "rm -rf ~/.shapeshift/default && echo 'Removed ~/.shapeshift/default (plugins, git history, pairings). Start pnpm serve and pair again.'"
+    "reset:workspace": "rm -rf ~/.shapeshift/default ~/.shapeshift/workspaces ~/.shapeshift/workspaces.json ~/.shapeshift/devices.json && echo 'Removed every workspace in ~/.shapeshift (plugins, git history) and the pairings. Start pnpm serve and pair again.'"
   }
 }

@@ -2,6 +2,7 @@
 // compiler, the pre-checks, the chat bridge to a coding agent, crash feedback and the CLI.
 export { createHost, type Checkpoint, type CheckpointResult, type Host, type HostEvent, type HostOptions, type Project, type RollbackResult } from './host.ts';
 export { createChat, type Chat, type ChatEmit, type ChatOptions, type TurnResult } from './chat.ts';
+export { openWorkspaces, prepareWorkspace, type Workspace, type Workspaces } from './workspaces.ts';
 export {
   CompileError,
   compilePlugin,

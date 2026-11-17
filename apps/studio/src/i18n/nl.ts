@@ -118,6 +118,8 @@ export const nl: Record<string, string> = {
   'Start from scratch?': 'Opnieuw beginnen?',
   'All plugins are removed from the app and the next message starts a new conversation. Undo brings them back.': 'Alle plugins worden uit de app verwijderd en het volgende bericht begint een nieuw gesprek. Met ongedaan maken krijg je ze terug.',
   'Started from scratch: all plugins are removed. Undo brings them back.': 'Opnieuw begonnen: alle plugins zijn verwijderd. Met ongedaan maken krijg je ze terug.',
+  'Switched to the app “{{name}}”.': 'Overgestapt naar de app “{{name}}”.',
+  'Switched to “{{name}}”': 'Overgestapt naar “{{name}}”',
   // Demo mode (demo/script.ts, the Welcome screen)
   'About pairing and the demo': 'Over koppelen en de demo',
   'Shapeshift lets you make an app just by chatting, right on this phone. The demo shows you how, no setup needed.': 'Met Shapeshift maak je een app door te chatten, gewoon op deze telefoon. De demo laat zien hoe het werkt, zonder iets in te stellen.',
