@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import TestRenderer from 'react-test-renderer';
-import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
+import type { AgentBackend, AgentEvent, PromptImage } from '../src/agent/backend.ts';
 import type { Project } from '../src/host.ts';
 
 export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
@@ -66,19 +66,24 @@ export function makeWorkspace(project: Project = { fingerprint: { runtime: 'stud
 }
 
 /** A scripted agent: each prompt runs the next step (which edits files like an agent would). */
-export function fakeBackend(steps: (() => void)[], o: { tool?: boolean } = {}) {
+export function fakeBackend(steps: (() => void)[], o: { tool?: boolean; images?: boolean } = {}) {
   const prompts: string[] = [];
+  /** The images passed with each prompt (undefined: none). */
+  const imagesSent: (PromptImage[] | undefined)[] = [];
   let n = 0;
-  const backend: AgentBackend & { prompts: string[] } = {
+  const backend: AgentBackend & { prompts: string[]; imagesSent: (PromptImage[] | undefined)[] } = {
     name: 'fake',
     files: { instructions: 'AGENTS.md', skills: '.claude/skills' },
     model: { providerID: 'test', id: 'scripted' },
+    ...(o.images && { images: true }),
     prompts,
+    imagesSent,
     async createSession() {
       return { id: 'ses_fake' };
     },
-    async *prompt(_sid, text): AsyncIterable<AgentEvent> {
+    async *prompt(_sid, text, imgs): AsyncIterable<AgentEvent> {
       prompts.push(text);
+      imagesSent.push(imgs);
       steps[n++]?.();
       if (o.tool) yield { type: 'tool', status: 'called', name: 'write', edits: true, path: 'plugins/home/index.tsx' };
       yield { type: 'text', delta: 'done' };

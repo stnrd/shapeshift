@@ -44,11 +44,11 @@ App.tsx          the shell: user's app (home slot) + Change button, notification
 state/           the Studio's state and what can change it
   store.ts       state shape, useStudio()
   events.ts      host events -> state (change cards, checkpoints, notification)
-  actions.ts     send, undo, go to a checkpoint, start fresh, sheet
+  actions.ts     send, stop, undo, go to a checkpoint, start fresh, sheet
   connection.ts  plugin runtime (Cordis) + device link to the host
   summary.ts     agent reply -> change title and details
 demo/            demo mode: a host inside the app, for trying the Studio without a computer
-  host.ts        answers the device link like the real host (pairing, code, chat, checkpoints, undo)
+  host.ts        answers the device link like the real host (pairing, code, chat, stop, checkpoints, undo)
   script.ts      what the demo can do: the opening message, the changes, the reply to anything else
   bundles.generated.ts  its plugins, compiled from apps/studio/demo/plugins by `pnpm demo:build`
 platform/        phone plumbing: storage, pairing link, binary fingerprint
@@ -142,4 +142,4 @@ the rest. The Studio's side is in `apps/studio/src/state/` (`HostEvent` in `even
 | Change card title and details | `turn-end` gets `summary: { title, details[] }`. Without it, the Studio uses the agent's reply (first sentence = title). A cheap model call after the turn can write it. |
 | Suggestions under the input | `turn-end` gets `suggestions: string[]` (2–3 next changes for this app). Same cheap call. |
 | Checkpoints after an app restart | Today the list is rebuilt from the chat the host replays on connect, so it only covers the host's in-memory chat buffer. Better: host → device `checkpoints { items: [{ id, title, summary, at }], current }`, read from git. |
-| Progress steps | Already covered by `status { phase: working / checking / fixing / undoing }`. |
+| Progress steps | Already covered by `status { phase: working / checking / fixing / undoing / stopping }`. |

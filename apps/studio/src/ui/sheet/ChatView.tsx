@@ -1,15 +1,29 @@
-// The Chat tab: what you asked, what changed (change cards), live progress while a change is
-// being made, the agent's questions, plain-language notices when something didn't work,
-// suggestions and the input.
+// The Chat tab: what you asked (with any images), what changed (change cards), live progress while
+// a change is being made, the agent's questions, plain-language notices when something didn't
+// work, suggestions and the input (with the images to send).
 import React, { useEffect, useRef } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import {
+  ActionSheetIOS,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
-import { isCommand, sendMessage, type Item, type StudioState } from '../../state';
+import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
+import { attachImages, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
-import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, ProgressCard, QuestionCard, Spark } from '../components';
+import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, Cross, Picture, Plus, ProgressCard, QuestionCard, Spark, Stop } from '../components';
 
 export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) {
   const { t } = useTranslation();
@@ -19,7 +33,13 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   const waiting = s.progress?.step === 'waiting';
   const busy = !!s.progress && !waiting;
   const connected = s.link === 'connected';
-  const canSend = (isCommand(draft) || (connected && !busy)) && draft.trim().length > 0;
+  const attached = s.attachments.length > 0;
+  const canSend = isCommand(draft) || (connected && !busy && (draft.trim().length > 0 || attached));
+  const canAttach = connected && !busy && s.attachments.length < IMAGE_MAX_COUNT;
+  // While the agent works (or waits on its question, with nothing typed) the send button stops it.
+  const step = s.progress?.step;
+  const canStop = connected && (busy || (waiting && !draft.trim() && !attached)) && step !== 'undoing';
+  const stopping = step === 'stopping';
 
   useEffect(() => {
     const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
@@ -28,8 +48,25 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
 
   const send = (text: string) => {
     const msg = text.trim();
-    if (!msg || (busy && !isCommand(msg))) return;
+    if ((!msg && !attached) || (busy && !isCommand(msg))) return;
     if (sendMessage(msg)) setDraft('');
+  };
+
+  const chooseSource = () => {
+    const library = () => void attachImages('library');
+    const camera = () => void attachImages('camera');
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: [t('Cancel'), t('Choose a photo'), t('Take a photo')], cancelButtonIndex: 0 },
+        (i) => (i === 1 ? library() : i === 2 ? camera() : undefined),
+      );
+    } else {
+      Alert.alert(t('Add an image'), undefined, [
+        { text: t('Choose a photo'), onPress: library },
+        { text: t('Take a photo'), onPress: camera },
+        { text: t('Cancel'), style: 'cancel' },
+      ]);
+    }
   };
 
   const suggestions = s.items.length === 0 ? [t('Change the colours'), t('Add a new screen'), t('Make the text bigger')] : s.suggestions;
@@ -75,7 +112,32 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             ))}
           </ScrollView>
         ) : null}
+        {attached ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pendingRow} keyboardShouldPersistTaps="handled">
+            {s.attachments.map((a) => (
+              <View key={a.id} style={styles.pending}>
+                <Image source={{ uri: a.uri }} style={styles.pendingImage} accessibilityIgnoresInvertColors />
+                <Pressable
+                  onPress={() => removeAttachment(a.id)}
+                  hitSlop={8}
+                  style={styles.remove}
+                  accessibilityLabel={t('Remove image')}
+                  testID="chat-remove-image">
+                  <Cross size={8} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
         <View style={styles.input}>
+          <Pressable
+            onPress={chooseSource}
+            disabled={!canAttach}
+            style={[styles.attach, !canAttach && styles.attachOff]}
+            accessibilityLabel={t('Add an image')}
+            testID="chat-attach">
+            <Plus size={16} color={color.ink} />
+          </Pressable>
           <TextInput
             style={[type.body, styles.field]}
             value={draft}
@@ -86,14 +148,25 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             editable={!busy}
             testID="chat-input"
           />
-          <Pressable
-            onPress={() => send(draft)}
-            disabled={!canSend}
-            style={[styles.send, !canSend && styles.sendOff]}
-            accessibilityLabel={t('Send')}
-            testID="chat-send">
-            <ArrowUp size={15} />
-          </Pressable>
+          {canStop ? (
+            <Pressable
+              onPress={stop}
+              disabled={stopping}
+              style={[styles.send, stopping && styles.sendOff]}
+              accessibilityLabel={t('Stop')}
+              testID="chat-stop">
+              <Stop size={11} />
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => send(draft)}
+              disabled={!canSend}
+              style={[styles.send, !canSend && styles.sendOff]}
+              accessibilityLabel={t('Send')}
+              testID="chat-send">
+              <ArrowUp size={15} />
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
@@ -105,8 +178,19 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
   switch (item.kind) {
     case 'user':
       return (
-        <Animated.View entering={FadeInDown.duration(220)} style={styles.me}>
-          <Text style={[type.body, styles.meText]}>{item.text}</Text>
+        <Animated.View entering={FadeInDown.duration(220)} style={styles.meColumn}>
+          {item.images?.length ? (
+            <View style={styles.meImages}>
+              {item.images.map((img) => (
+                <SentPicture key={img.id} image={img} />
+              ))}
+            </View>
+          ) : null}
+          {item.text ? (
+            <View style={styles.me}>
+              <Text style={[type.body, styles.meText]}>{item.text}</Text>
+            </View>
+          ) : null}
         </Animated.View>
       );
     case 'reply':
@@ -141,6 +225,20 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
   }
 }
 
+/** An image in a sent message; a placeholder when this phone doesn't have it (sent elsewhere, or before a restart). */
+function SentPicture({ image }: { image: SentImage }) {
+  const { t } = useTranslation();
+  // Wide pictures keep their shape, up to a square; tall ones (phone screenshots) up to 4:3 high.
+  const ratio = image.width && image.height ? Math.min(Math.max(image.width / image.height, 0.6), 1.6) : 0.75;
+  if (!image.uri)
+    return (
+      <View style={[styles.sentImage, styles.missing, { aspectRatio: ratio }]} accessibilityLabel={t('Image')}>
+        <Picture />
+      </View>
+    );
+  return <Image source={{ uri: image.uri }} style={[styles.sentImage, { aspectRatio: ratio }]} accessibilityLabel={t('Image')} accessibilityIgnoresInvertColors />;
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
   center: { textAlign: 'center' },
@@ -162,9 +260,11 @@ const styles = StyleSheet.create({
   listContent: { paddingHorizontal: space.md, paddingBottom: space.md, gap: space.md, flexGrow: 1, justifyContent: 'flex-end' },
   empty: { alignItems: 'center', gap: space.xs, paddingHorizontal: space.xl, paddingBottom: space.lg },
   day: { alignSelf: 'center' },
+  meColumn: { alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '82%', gap: 4 },
+  meImages: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 },
+  sentImage: { width: 150, borderRadius: 14, backgroundColor: color.raised },
+  missing: { alignItems: 'center', justifyContent: 'center' },
   me: {
-    alignSelf: 'flex-end',
-    maxWidth: '82%',
     backgroundColor: color.accent,
     paddingHorizontal: 13,
     paddingVertical: 8,
@@ -187,5 +287,22 @@ const styles = StyleSheet.create({
   },
   field: { flex: 1, maxHeight: 110, paddingTop: 6, paddingBottom: 6 },
   send: { width: 30, height: 30, borderRadius: 15, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
+  attach: { width: 30, height: 30, borderRadius: 15, backgroundColor: color.line, alignItems: 'center', justifyContent: 'center', marginLeft: -9 },
+  attachOff: { opacity: 0.4 },
+  // Room above and on the right for the remove buttons, which stick out of the thumbnails.
+  pendingRow: { gap: space.sm, paddingTop: 6, paddingRight: 6 },
+  pending: { width: 56, height: 56 },
+  pendingImage: { width: 56, height: 56, borderRadius: 12, backgroundColor: color.raised },
+  remove: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: color.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sendOff: { backgroundColor: color.line },
 });

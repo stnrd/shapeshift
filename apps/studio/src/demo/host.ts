@@ -74,6 +74,8 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
   let seq = 0;
   let turns = 0;
   let pairing = 0; // a turn started under an earlier pairing stops
+  let stops = 0; // and so does a turn the user stopped
+  let inTurn = false;
 
   const load = () =>
     (loaded ??= (async () => {
@@ -121,14 +123,15 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     sendState();
   }
 
-  async function turn(text: string) {
+  async function turn(text: string, images?: { id: string }[]) {
     if (busy) return chat({ type: 'error', message: 'The agent is still working on the previous message.' });
-    busy = true;
+    busy = inTurn = true;
     const mine = pairing;
-    const stale = () => mine !== pairing;
+    const stopped = stops;
+    const stale = () => mine !== pairing || stopped !== stops;
     const turn = ++turns;
     try {
-      chat({ type: 'user', turn, text });
+      chat({ type: 'user', turn, text, ...(images?.length && { images: images.map(({ id }) => ({ id })) }) });
       chat({ type: 'status', turn, phase: 'working' });
       const r = script.respond(app(), text);
       await wait(pace.think);
@@ -157,8 +160,18 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
       sendHistory();
       chat({ type: 'turn-end', turn, outcome: 'succeeded', commit: id, changed: true, summary: { title: r.title, details: r.details }, suggestions: script.suggestions(app()) });
     } finally {
-      if (!stale()) busy = false;
+      if (!stale()) busy = inTurn = false;
     }
+  }
+
+  /** Stop the running turn: it changes nothing (the demo only changes the app at the end of a turn). */
+  async function stop() {
+    if (!inTurn) return;
+    stops++;
+    chat({ type: 'status', turn: turns, phase: 'stopping' });
+    await wait(pace.undo);
+    busy = inTurn = false;
+    chat({ type: 'turn-end', turn: turns, outcome: 'interrupted', stopped: true, changed: false, suggestions: script.suggestions(app()) });
   }
 
   async function undo() {
@@ -193,7 +206,7 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
         if (first) {
           saved = fresh();
           pairing++;
-          busy = false;
+          busy = inTurn = false;
           await save();
         }
         send({ t: 'welcome', ...(first && { secret: saved.secret }), busy });
@@ -213,13 +226,16 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
         }
         break;
       case 'chat':
-        await turn(msg.text);
+        await turn(msg.text, msg.images);
         break;
       case 'undo':
         await undo();
         break;
       case 'reset':
         reset();
+        break;
+      case 'stop':
+        await stop();
         break;
     }
   }

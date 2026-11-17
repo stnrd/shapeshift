@@ -7,9 +7,13 @@
 //   compile errors      -> sent back to the agent automatically (up to maxFixes extra turns)
 //   device crash        -> the render error is sent back to the agent automatically as well
 //   rollback            -> host.rollback + fork the agent session at the checkpoint's message
+//   stop (from phone)   -> interrupt the agent; no fix rounds follow. What it changed so far is checked
+//                          and committed like any turn, so undo takes it back
 //   undo (from phone)   -> rollback to where the latest change started (all its fix rounds); see host.history()
 //   agent question      -> the turn pauses; the phone shows the question and sends an answer (or the
 //                          user types a message instead, which answers it or is passed on to the agent)
+//   images              -> saved by the host (attachments.ts); the backend gets them with the prompt,
+//                          or, if it can't take images, the prompt names the files for its read tool
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
 import { ROOT, summarize, type ChatEventBody, type Question, type QuestionValue, type Summary } from '@shapeshift/protocol';
@@ -17,7 +21,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgentBackend, TurnEnd } from './agent/backend.ts';
+import type { AgentBackend, PromptImage, TurnEnd } from './agent/backend.ts';
+import type { Attachment } from './attachments.ts';
 import { excludeFromGit, nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
 import type { CheckpointResult, Host, HostEvent, RollbackResult } from './host.ts';
@@ -50,6 +55,8 @@ export interface TurnResult {
   held: string[];
   fixes: number;
   ms: number;
+  /** The user stopped the turn (outcome 'interrupted'). */
+  stopped?: boolean;
 }
 
 export interface ChatOptions {
@@ -143,6 +150,9 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   // Turn numbers carry on across host restarts (they label checkpoints; grouping uses Shapeshift-Base).
   let turn = Math.max(0, ...host.checkpoints().map((c) => Number(c.turn) || 0));
   let busy = false;
+  let inTurn = false; // an agent turn runs (busy is also set while undoing)
+  let stopping = false; // the user stopped the running turn
+  let prompting = false; // the backend's turn has started (sent an event), so it can be interrupted
   let open: (Question & { turn: number }) | null = null; // the agent's question the turn is waiting on
   const listeners = new Set<(ev: ChatEmit) => void>();
   const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
@@ -154,15 +164,41 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     for (const fn of listeners) fn(ev);
   }
 
-  async function runAgent(text: string): Promise<TurnEnd & { reply: string }> {
+  /**
+   * What the prompt says about attached images. Always the paths: they stay in the conversation, so
+   * the agent (and a conversation replayed after a rollback) can open them again later.
+   */
+  function imagesNote(images: Attachment[], native: boolean) {
+    if (!images.length) return '';
+    const paths = images.map((i) => i.path).join(', ');
+    const what = images.length === 1 ? 'an image' : `${images.length} images`;
+    return native
+      ? `[The user attached ${what} to this message: ${paths}]`
+      : `[The user attached ${what} to this message: ${paths}. Open each with your file-reading tool and look at it before you start.]`;
+  }
+
+  async function runAgent(text: string, images: Attachment[] = []): Promise<TurnEnd & { reply: string }> {
     if (!sessionId) sessionId = (await backend.createSession({ directory })).id;
+    const native = !!backend.images && images.length > 0;
+    if (images.length) text = [text, imagesNote(images, native)].filter(Boolean).join('\n\n');
     if (host.locale && host.locale !== toldLocale) {
       text = `[Phone language: ${host.locale}]\n\n${text}`;
       toldLocale = host.locale;
     }
     let reply = '';
     let end: TurnEnd | undefined;
-    for await (const ev of backend.prompt(sessionId, text)) {
+    if (stopping) return { type: 'turn-end', outcome: 'interrupted', reply };
+    const id = sessionId;
+    prompting = false;
+    const prompt = native
+      ? backend.prompt(id, text, images.map((i): PromptImage => ({ path: join(directory, i.path), mime: i.mime })))
+      : backend.prompt(id, text);
+    for await (const ev of prompt) {
+      if (!prompting) {
+        prompting = true;
+        // Stopped before the backend had a turn to interrupt: interrupt it now.
+        if (stopping) backend.interrupt(id).catch((e) => log('interrupt failed: ' + e));
+      }
       if (ev.type === 'text') {
         reply += ev.delta;
         emit({ type: 'text', turn, delta: ev.delta });
@@ -182,6 +218,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       } else if (ev.type === 'turn-end') end = ev;
     }
     open = null;
+    prompting = false;
     return { ...(end ?? { type: 'turn-end', outcome: 'failed', error: 'the agent ended without a turn-end event' }), reply };
   }
 
@@ -235,14 +272,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       };
     },
 
-    async send(text: string): Promise<TurnResult | null> {
+    async send(text: string, images: Attachment[] = []): Promise<TurnResult | null> {
       if (open) {
         // Typed instead of tapping an option: that's the answer to a one-field question; otherwise
         // the question is dropped and the agent gets the message.
         const q = open;
         const only = q.fields.length === 1 && q.fields[0]!.type === 'string' ? q.fields[0]! : null;
-        if (only) await chat.answer(q.id, { [only.key]: text });
-        else await chat.answer(q.id, null, text);
+        if (only) await chat.answer(q.id, { [only.key]: text }, undefined, images);
+        else await chat.answer(q.id, null, text, images);
         return null;
       }
       if (busy) {
@@ -250,14 +287,16 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         return null;
       }
       busy = host.busy = true;
+      inTurn = true;
+      stopping = false;
       turn++;
       const t0 = Date.now();
       try {
-        emit({ type: 'user', turn, text });
+        emit({ type: 'user', turn, text, ...(images.length && { images: images.map((i) => ({ id: i.id })) }) });
         emit({ type: 'status', turn, phase: 'working', text: 'Working…' });
         const lockBefore = readLock();
         const base = host.head();
-        let end = await runAgent(text);
+        let end = await runAgent(text, images);
         let summary = summarize(end.reply);
         const checkAndCommit = async (prompt: string) => {
           if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
@@ -281,7 +320,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         let lastRound = new Set<string>();
         for (;;) {
           const compileErrors = Object.entries(cp.errors).map(([n, es]) => `plugins/${n}: ${es.join('; ')}`);
-          const deviceRaw = compileErrors.length ? [] : await deviceErrorsFor(cp, since);
+          const deviceRaw = compileErrors.length || stopping ? [] : await deviceErrorsFor(cp, since);
           const deviceErrors = deviceRaw.map((e) => `plugin "${e.name}" crashed on the phone: ${e.error}`);
           const problems = [...compileErrors, ...deviceErrors];
           const structured: Problem[] = [
@@ -293,7 +332,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           ];
           lastRound = new Set(structured.map(signatureOf));
           for (const p of structured) if (!seen.has(signatureOf(p))) seen.set(signatureOf(p), p);
-          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded') break;
+          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded' || stopping) break;
           fixes++;
           emit({ type: 'status', turn, phase: 'fixing', text: 'Fixing…', detail: problems.join(' | ') });
           end = await runAgent(
@@ -318,7 +357,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         }
         const result: TurnResult = {
           turn,
-          outcome: end.outcome,
+          outcome: stopping ? 'interrupted' : end.outcome,
+          ...(stopping ? { stopped: true } : {}),
           changed: !sameLock(lockBefore, cp.lock),
           error: end.error,
           commit: cp.commit,
@@ -335,15 +375,38 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
         throw e;
       } finally {
-        busy = host.busy = false;
+        busy = host.busy = inTurn = stopping = false;
       }
     },
 
     /**
-     * The user's answer to the open question; the waiting turn carries on. `answer` null drops the
-     * question, and `said` (what the user typed instead) is passed on to the agent.
+     * Stop the running agent turn. The turn still ends normally (turn-end with `stopped`): what the
+     * agent changed so far goes through the checks and becomes a checkpoint, so undo takes it back.
+     * Returns false when no turn is running.
      */
-    async answer(id: string, answer: Record<string, QuestionValue> | null, said?: string) {
+    async stop() {
+      if (!inTurn) return false;
+      if (stopping) return true;
+      stopping = true;
+      log(`turn ${turn}: stopped by the user`);
+      emit({ type: 'status', turn, phase: 'stopping', text: 'Stopping…' });
+      // A question the turn waits on is dropped with it; the interrupt ends the wait.
+      if (open) {
+        const q = open;
+        open = null;
+        emit({ type: 'answered', turn: q.turn, id: q.id, cancelled: true });
+        if (sessionId) await backend.dismiss?.(sessionId, q.id, 'The user stopped the turn.').catch((e) => log('dismiss failed: ' + e));
+      }
+      if (sessionId && prompting) await backend.interrupt(sessionId).catch((e) => log('interrupt failed: ' + e));
+      return true;
+    },
+
+    /**
+     * The user's answer to the open question; the waiting turn carries on. `answer` null drops the
+     * question, and `said` (what the user typed instead) is passed on to the agent. Images attached to
+     * a typed answer go along as paths (an answer can't carry images).
+     */
+    async answer(id: string, answer: Record<string, QuestionValue> | null, said?: string, images: Attachment[] = []) {
       const q = open;
       if (!q || q.id !== id || !sessionId) {
         emit({ type: 'answered', id, cancelled: true });
@@ -351,16 +414,27 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         return;
       }
       open = null;
+      const note = imagesNote(images, false);
+      const withNote = (s: string) => [s, note].filter(Boolean).join('\n\n');
+      const first = answer && Object.keys(answer)[0];
+      const toAgent = answer && first && note ? { ...answer, [first]: withNote(String(answer[first])) } : answer;
       try {
-        if (answer) await backend.answer!(sessionId, id, answer);
-        else await backend.dismiss?.(sessionId, id, said ? `The user didn't answer the form and wrote instead: ${said}` : undefined);
+        if (toAgent) await backend.answer!(sessionId, id, toAgent);
+        else await backend.dismiss?.(sessionId, id, said || note ? `The user didn't answer the form and wrote instead: ${withNote(said ?? '')}` : undefined);
       } catch (e) {
         log('answering failed: ' + e);
         emit({ type: 'answered', turn: q.turn, id, cancelled: true });
         emit({ type: 'error', turn: q.turn, message: 'Couldn’t pass your answer on: ' + ((e as Error).message ?? e) });
         return;
       }
-      emit({ type: 'answered', turn: q.turn, id, text: answer ? answerText(q, answer) : (said ?? ''), ...(!answer && { cancelled: true }) });
+      emit({
+        type: 'answered',
+        turn: q.turn,
+        id,
+        text: answer ? answerText(q, answer) : (said ?? ''),
+        ...(!answer && { cancelled: true }),
+        ...(images.length && { images: images.map((i) => ({ id: i.id })) }),
+      });
       emit({ type: 'status', turn: q.turn, phase: 'working', text: 'Working…' });
     },
 
@@ -430,11 +504,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     },
 
     attach() {
-      host.onChat = (_deviceId, text) => {
-        chat.send(text).catch((e) => log('turn failed: ' + e));
+      host.onChat = (_deviceId, text, images) => {
+        chat.send(text, images).catch((e) => log('turn failed: ' + e));
       };
       host.onAnswer = (_deviceId, id, answer) => {
         chat.answer(id, answer).catch((e) => log('answer failed: ' + e));
+      };
+      host.onStop = () => {
+        chat.stop().catch((e) => log('stop failed: ' + e));
       };
       host.onUndo = () => {
         chat.undo().catch((e) => log('undo failed: ' + e));
