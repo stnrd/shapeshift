@@ -17,6 +17,7 @@
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
 import { ROOT, summarize, type ChatEventBody, type Question, type QuestionValue, type Summary } from '@shapeshift/protocol';
+import { IDLE, isBusy, patchTurn, startTurn, UNDOING, type Activity } from './activity.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -149,11 +150,16 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   let toldLocale: string | null = null;
   // Turn numbers carry on across host restarts (they label checkpoints; grouping uses Shapeshift-Base).
   let turn = Math.max(0, ...host.checkpoints().map((c) => Number(c.turn) || 0));
-  let busy = false;
-  let inTurn = false; // an agent turn runs (busy is also set while undoing)
-  let stopping = false; // the user stopped the running turn
-  let prompting = false; // the backend's turn has started (sent an event), so it can be interrupted
-  let open: (Question & { turn: number }) | null = null; // the agent's question the turn is waiting on
+  // What the bridge is doing (activity.ts). Only setActivity changes it; the host's busy follows.
+  let activity: Activity = IDLE;
+  const setActivity = (next: Activity) => {
+    activity = next;
+    host.busy = isBusy(next);
+  };
+  const updateTurn = (patch: Parameters<typeof patchTurn>[1]) => setActivity(patchTurn(activity, patch));
+  const running = () => (activity.kind === 'turn' ? activity : null);
+  const openQuestion = () => running()?.question ?? null;
+  const stopping = () => !!running()?.stopping;
   const listeners = new Set<(ev: ChatEmit) => void>();
   const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
   let offDevice: (() => void) | null = null; // attach()'s device listener
@@ -187,17 +193,17 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     }
     let reply = '';
     let end: TurnEnd | undefined;
-    if (stopping) return { type: 'turn-end', outcome: 'interrupted', reply };
+    if (stopping()) return { type: 'turn-end', outcome: 'interrupted', reply };
     const id = sessionId;
-    prompting = false;
+    updateTurn({ prompting: false });
     const prompt = native
       ? backend.prompt(id, text, images.map((i): PromptImage => ({ path: join(directory, i.path), mime: i.mime })))
       : backend.prompt(id, text);
     for await (const ev of prompt) {
-      if (!prompting) {
-        prompting = true;
+      if (!running()?.prompting) {
+        updateTurn({ prompting: true });
         // Stopped before the backend had a turn to interrupt: interrupt it now.
-        if (stopping) backend.interrupt(id).catch((e) => log('interrupt failed: ' + e));
+        if (stopping()) backend.interrupt(id).catch((e) => log('interrupt failed: ' + e));
       }
       if (ev.type === 'text') {
         reply += ev.delta;
@@ -211,14 +217,13 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           continue;
         }
         reply = ''; // what the agent says after the answer is what the turn did
-        open = { ...ev.question, turn };
+        updateTurn({ question: { ...ev.question, turn } });
         log(`question ${ev.question.id}: ${ev.question.title}`);
         emit({ type: 'question', turn, id: ev.question.id, title: ev.question.title, fields: ev.question.fields });
         emit({ type: 'status', turn, phase: 'waiting', text: 'Waiting for your answer…' });
       } else if (ev.type === 'turn-end') end = ev;
     }
-    open = null;
-    prompting = false;
+    updateTurn({ question: null, prompting: false });
     return { ...(end ?? { type: 'turn-end', outcome: 'failed', error: 'the agent ended without a turn-end event' }), reply };
   }
 
@@ -264,6 +269,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     get sessionId() {
       return sessionId;
     },
+    /** What the bridge is doing now (activity.ts). */
+    get activity() {
+      return activity;
+    },
     transcript,
     on(fn: (ev: ChatEmit) => void) {
       listeners.add(fn);
@@ -273,23 +282,20 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     },
 
     async send(text: string, images: Attachment[] = []): Promise<TurnResult | null> {
-      if (open) {
+      const q = openQuestion();
+      if (q) {
         // Typed instead of tapping an option: that's the answer to a one-field question; otherwise
         // the question is dropped and the agent gets the message.
-        const q = open;
         const only = q.fields.length === 1 && q.fields[0]!.type === 'string' ? q.fields[0]! : null;
         if (only) await chat.answer(q.id, { [only.key]: text }, undefined, images);
         else await chat.answer(q.id, null, text, images);
         return null;
       }
-      if (busy) {
+      if (isBusy(activity)) {
         emit({ type: 'error', message: 'The agent is still working on the previous message.' });
         return null;
       }
-      busy = host.busy = true;
-      inTurn = true;
-      stopping = false;
-      turn++;
+      setActivity(startTurn(++turn));
       const t0 = Date.now();
       try {
         emit({ type: 'user', turn, text, ...(images.length && { images: images.map((i) => ({ id: i.id })) }) });
@@ -320,7 +326,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         let lastRound = new Set<string>();
         for (;;) {
           const compileErrors = Object.entries(cp.errors).map(([n, es]) => `plugins/${n}: ${es.join('; ')}`);
-          const deviceRaw = compileErrors.length || stopping ? [] : await deviceErrorsFor(cp, since);
+          const deviceRaw = compileErrors.length || stopping() ? [] : await deviceErrorsFor(cp, since);
           const deviceErrors = deviceRaw.map((e) => `plugin "${e.name}" crashed on the phone: ${e.error}`);
           const problems = [...compileErrors, ...deviceErrors];
           const structured: Problem[] = [
@@ -332,7 +338,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           ];
           lastRound = new Set(structured.map(signatureOf));
           for (const p of structured) if (!seen.has(signatureOf(p))) seen.set(signatureOf(p), p);
-          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded' || stopping) break;
+          if (!problems.length || fixes >= maxFixes || end.outcome !== 'succeeded' || stopping()) break;
           fixes++;
           emit({ type: 'status', turn, phase: 'fixing', text: 'Fixing…', detail: problems.join(' | ') });
           end = await runAgent(
@@ -355,10 +361,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           for (const [sig, p] of seen) feedback.record({ ...p, pluginSource: pluginSource(p.plugin), resolved: !lastRound.has(sig), rounds: fixes });
           feedback.flush().catch(() => {});
         }
+        const stopped = stopping();
         const result: TurnResult = {
           turn,
-          outcome: stopping ? 'interrupted' : end.outcome,
-          ...(stopping ? { stopped: true } : {}),
+          outcome: stopped ? 'interrupted' : end.outcome,
+          ...(stopped ? { stopped: true } : {}),
           changed: !sameLock(lockBefore, cp.lock),
           error: end.error,
           commit: cp.commit,
@@ -375,7 +382,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', turn, message: String((e as Error).message ?? e) });
         throw e;
       } finally {
-        busy = host.busy = inTurn = stopping = false;
+        setActivity(IDLE);
       }
     },
 
@@ -385,19 +392,19 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
      * Returns false when no turn is running.
      */
     async stop() {
-      if (!inTurn) return false;
-      if (stopping) return true;
-      stopping = true;
+      const current = running();
+      if (!current) return false;
+      if (current.stopping) return true;
+      updateTurn({ stopping: true, question: null });
       log(`turn ${turn}: stopped by the user`);
       emit({ type: 'status', turn, phase: 'stopping', text: 'Stopping…' });
       // A question the turn waits on is dropped with it; the interrupt ends the wait.
-      if (open) {
-        const q = open;
-        open = null;
+      const q = current.question;
+      if (q) {
         emit({ type: 'answered', turn: q.turn, id: q.id, cancelled: true });
         if (sessionId) await backend.dismiss?.(sessionId, q.id, 'The user stopped the turn.').catch((e) => log('dismiss failed: ' + e));
       }
-      if (sessionId && prompting) await backend.interrupt(sessionId).catch((e) => log('interrupt failed: ' + e));
+      if (sessionId && running()?.prompting) await backend.interrupt(sessionId).catch((e) => log('interrupt failed: ' + e));
       return true;
     },
 
@@ -407,13 +414,13 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
      * a typed answer go along as paths (an answer can't carry images).
      */
     async answer(id: string, answer: Record<string, QuestionValue> | null, said?: string, images: Attachment[] = []) {
-      const q = open;
+      const q = openQuestion();
       if (!q || q.id !== id || !sessionId) {
         emit({ type: 'answered', id, cancelled: true });
         emit({ type: 'error', message: 'That question is no longer open.' });
         return;
       }
-      open = null;
+      updateTurn({ question: null });
       const note = imagesNote(images, false);
       const withNote = (s: string) => [s, note].filter(Boolean).join('\n\n');
       const first = answer && Object.keys(answer)[0];
@@ -466,7 +473,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
      * state before that undo (redo), since every rollback is itself a commit.
      */
     async undo() {
-      if (busy) {
+      if (isBusy(activity)) {
         emit({ type: 'error', message: 'The agent is still working; undo when it is done.' });
         return null;
       }
@@ -475,7 +482,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'Nothing to undo.' });
         return null;
       }
-      busy = host.busy = true;
+      setActivity(UNDOING);
       try {
         emit({ type: 'status', phase: 'undoing', text: 'Undoing…' });
         return await chat.rollback(target);
@@ -483,7 +490,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'Undo failed: ' + ((e as Error).message ?? e) });
         throw e;
       } finally {
-        busy = host.busy = false;
+        setActivity(IDLE);
       }
     },
 
@@ -492,7 +499,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
      * session. Undo right after a reset brings the plugins and the conversation back.
      */
     reset() {
-      if (busy) {
+      if (isBusy(activity)) {
         emit({ type: 'error', message: 'The agent is still working; reset when it is done.' });
         return null;
       }
@@ -528,7 +535,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       // Crashes while the user is just using the app (no agent turn running) are reported too.
       if (feedback) {
         offDevice = host.on((e) => {
-          if (busy || e.t !== 'event' || !DEVICE_KINDS[e.type]) return;
+          if (isBusy(activity) || e.t !== 'event' || !DEVICE_KINDS[e.type]) return;
           feedback.record({ source: 'device', kind: DEVICE_KINDS[e.type]!, message: e.error, pluginSource: pluginSource(e.name), during: 'use' });
         });
       }
