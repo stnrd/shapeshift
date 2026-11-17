@@ -27,7 +27,7 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
 // `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, ROOT, type CheckpointInfo, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,6 +35,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
+import { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
@@ -58,29 +59,6 @@ export interface Project {
   /** The Studio binary this project's plugins are built and checked for. */
   fingerprint: Fingerprint;
   nativeManifest?: NativeManifest;
-}
-
-export interface Checkpoint {
-  commit: string;
-  subject: string;
-  /** Commit time, ms. */
-  at: number;
-  turn?: string | undefined;
-  session?: string | undefined;
-  message?: string | undefined;
-  'rollback-to'?: string | undefined;
-  /** Set on a reset commit. */
-  reset?: string | undefined;
-  /** HEAD when the turn started (shared by its fix rounds). */
-  base?: string | undefined;
-  title?: string | undefined;
-  summary?: string | undefined;
-}
-
-/** The checkpoint list for the phone, plus the commit undo restores. */
-export interface HistoryResult extends Omit<History, 't'> {
-  /** The commit `undo` rolls back to; null when there is nothing to undo. */
-  undoCommit: string | null;
 }
 
 export type CompileResult =
@@ -395,64 +373,8 @@ export async function createHost({
         });
     },
 
-    /**
-     * The checkpoint list, from git. Walks the log oldest first, tracking which entry the app is on
-     * after each commit:
-     * - a turn's commits (its fix rounds, grouped by Shapeshift-Base) make one entry, if together
-     *   they changed the lock; a turn that only asked or answered something makes none
-     * - a rollback puts the app where it was after the target commit; a reset on the empty app
-     * - a new entry made while the app is on an older one marks the ones after it as skipped
-     * Undo after a turn goes back to where that turn started; after a rollback or reset it undoes
-     * that (redo).
-     */
-    history(): HistoryResult {
-      const cps = host.checkpoints().reverse();
-      const entries: CheckpointInfo[] = [];
-      const pos = new Map<string, number>(); // commit -> entry index the app was on after it (-1 = empty app)
-      const undoOf = new Map<string, string | null>(); // commit -> the commit undo restores
-      let current = -1;
-      let group: { key: string; start: string | undefined; startPos: number; entry: number | null } | null = null;
-      cps.forEach((c, i) => {
-        const prev = cps[i - 1]?.commit;
-        if (c['rollback-to'] || c.reset) {
-          current = c.reset ? -1 : (pos.get(c['rollback-to']!) ?? current);
-          if (current >= 0) delete entries[current]!.skipped;
-          undoOf.set(c.commit, prev ?? null);
-          group = null;
-        } else if (c.turn) {
-          // Old checkpoints have no Base: consecutive commits of the same turn number are one turn.
-          const key = c.base ?? (group && !group.key.startsWith('base:') && cps[i - 1]?.turn === c.turn ? group.key : 'turn:' + c.commit);
-          const k = c.base ? 'base:' + key : key;
-          if (group?.key !== k) group = { key: k, start: prev, startPos: current, entry: null };
-          const changed = lockAt(c.commit) !== lockAt(group.start);
-          if (changed) {
-            if (group.entry === null) {
-              for (let j = current + 1; j < entries.length; j++) entries[j]!.skipped = true;
-              group.entry = entries.push({ id: c.commit, title: '', at: c.at }) - 1;
-            }
-            const title = c.title ?? c.subject.replace(/^turn [^:]*: /, '').replace(/ \(fix \d+\)$/, '');
-            entries[group.entry] = { ...entries[group.entry]!, id: c.commit, title, at: c.at, ...(c.summary && { summary: c.summary }) };
-            current = group.entry;
-            undoOf.set(c.commit, group.start ?? null);
-          } else {
-            if (group.entry !== null && group.entry === entries.length - 1) {
-              // A fix round undid the turn's change after all.
-              entries.pop();
-              group.entry = null;
-              current = group.startPos;
-            }
-            undoOf.set(c.commit, prev ? (undoOf.get(prev) ?? null) : null);
-          }
-        } else {
-          undoOf.set(c.commit, null); // init
-        }
-        pos.set(c.commit, current);
-      });
-      const idAt = (n: number | undefined) => (n === undefined || n < 0 ? ROOT : entries[n]!.id);
-      const head = cps.at(-1)?.commit;
-      const undoCommit = head ? (undoOf.get(head) ?? null) : null;
-      return { checkpoints: entries, current: idAt(current), undo: undoCommit ? idAt(pos.get(undoCommit)) : null, undoCommit };
-    },
+    /** The checkpoint list, from git (rules in history.ts). */
+    history: (): HistoryResult => checkpointHistory(host.checkpoints().reverse(), lockAt),
 
     /**
      * Restore the workspace to checkpoint `target` as a new commit and push that state. Returns the
