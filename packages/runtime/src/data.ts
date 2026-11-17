@@ -6,6 +6,10 @@
 //   data:<key>       { v, data, at, by }    the current record
 //   snap:<key>:<v>   { v, data, at, by }    copy taken just before the record was migrated past v
 //
+// Each app (host workspace) has its own records: with a scope set (setScope, the workspace id)
+// they are stored as  w/<scope>/data:<key>  and  w/<scope>/snap:<key>:<v>. Records without a scope
+// are from before workspaces; the first scope that is set takes them over.
+//
 // Rules (the policy):
 //   - Code rollback keeps the data. Data is never deleted or rewritten by a rollback.
 //   - Older record, newer plugin: migrate step by step (migrate[2], migrate[3], ...). The old record
@@ -106,20 +110,25 @@ export function createData({
     records = new Map(Object.entries(all ?? {}));
   });
 
+  let scope: string | null = null; // the app (workspace) whose records are read and written
+  const stored = (k: string) => (scope === null ? k : `w/${scope}/${k}`);
+
   function loaded(): Map<string, string> {
     if (!records) throw new Error('data store used before it was loaded (await data.ready)');
     return records;
   }
   function read<T = unknown>(k: string): DataRecord<T> | null {
-    const raw = loaded().get(k);
+    const raw = loaded().get(stored(k));
     return raw == null ? null : (JSON.parse(raw) as DataRecord<T>);
   }
-  function write(k: string, value: DataRecord) {
-    const raw = JSON.stringify(value);
-    loaded().set(k, raw);
+  function save(full: string, raw: string) {
+    loaded().set(full, raw);
     pendingWrites.push(
-      Promise.resolve(backend.save(k, raw)).catch((e: unknown) => emit({ type: 'data-write-failed', key: k, error: String(e) })),
+      Promise.resolve(backend.save(full, raw)).catch((e: unknown) => emit({ type: 'data-write-failed', key: full, error: String(e) })),
     );
+  }
+  function write(k: string, value: DataRecord) {
+    save(stored(k), JSON.stringify(value));
   }
   function notify(key: string) {
     // Handles of plugin versions that are no longer mounted stay in the map; they must not act
@@ -232,7 +241,29 @@ export function createData({
     flush: () => Promise.all(pendingWrites.splice(0)),
     record: <T = unknown>(key: string) => read<T>('data:' + key),
     snapshots: (key: string) =>
-      [...loaded().keys()].filter((k) => k.startsWith(`snap:${key}:`)).map((k) => read(k)!),
+      [...loaded().keys()].filter((k) => k.startsWith(stored(`snap:${key}:`))).map((k) => JSON.parse(loaded().get(k)!) as DataRecord),
+    /** The app whose records are read and written (null: the records from before workspaces). */
+    get scope() {
+      return scope;
+    },
+    /**
+     * Switch to the records of another app. Call with no plugin mounted (the device client unloads
+     * them first). The first time a scope is set, records stored without one move into it.
+     */
+    setScope(next: string) {
+      if (next === scope) return;
+      if (scope === null) {
+        for (const [k, raw] of [...loaded()]) {
+          if (!k.startsWith('data:') && !k.startsWith('snap:')) continue;
+          if (loaded().has(`w/${next}/${k}`)) continue; // never overwrite the app's own record
+          save(`w/${next}/${k}`, raw);
+          loaded().delete(k);
+          pendingWrites.push(Promise.resolve(backend.remove(k)).catch(() => {}));
+        }
+      }
+      scope = next;
+      handles.clear();
+    },
     /**
      * Restore the snapshot of `version` as the current record (the user chose "restore data from
      * before the update"). The record that is replaced is snapshotted too, so this can be undone.

@@ -75,6 +75,12 @@ export interface DeviceClientOptions {
   onHistory?: (msg: History) => void;
   /** Called on every status change (connecting / connected / disconnected / rejected). */
   onStatus?: (status: DeviceStatus) => void;
+  /**
+   * The host switched to another workspace (app), or the app starts with the last one. Called with
+   * no plugin loaded, before the plugins of `workspace` are; the Studio switches the app's data
+   * there (runtime.switchApp).
+   */
+  onWorkspace?: (workspace: string) => void | Promise<void>;
   setTimeout?: (fn: () => void, ms: number) => Timer;
   clearTimeout?: (t: Timer) => void;
 }
@@ -103,6 +109,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
   let watchdog: Timer | null = null;
   let lastMsgAt = 0;
   let chatSeq = 0;
+  let workspace: string | null = null; // the workspace whose plugins are loaded
 
   const setState = (state: LinkState) => {
     if (status.state === state) return;
@@ -147,6 +154,18 @@ export function createDeviceClient(o: DeviceClientOptions) {
         if (Object.values(state.plugins).some((h) => !cached.has(h))) return; // still waiting for code
         state.applied = true;
         const results: Record<string, ApplyResult> = {};
+        if (state.workspace && state.workspace !== workspace) {
+          // Another app: none of the current plugins belong to it, even ones with the same name.
+          for (const name of [...loader.current.keys()]) {
+            await loader.unload(name);
+            results[name] = { ok: true, unloaded: true };
+          }
+          // In this order, so an app killed halfway never boots one app's plugins on another's data.
+          await store.set('committed', '{}');
+          await o.onWorkspace?.(state.workspace);
+          workspace = state.workspace;
+          await store.set('workspace', workspace);
+        }
         for (const [name, hash] of Object.entries(state.plugins)) {
           if (loader.current.get(name)?.hash === hash) {
             results[name] = { ok: true, hash, unchanged: true };
@@ -332,6 +351,8 @@ export function createDeviceClient(o: DeviceClientOptions) {
     /** App start: run the last committed plugin set from the cache, without waiting for the host. */
     async boot() {
       await ensureInit();
+      workspace = (await store.get('workspace')) ?? null;
+      if (workspace) await o.onWorkspace?.(workspace);
       const committed = JSON.parse((await store.get('committed')) ?? '{}') as Record<string, string>;
       for (const [name, hash] of Object.entries(committed)) {
         const code = await store.get('code:' + hash);
