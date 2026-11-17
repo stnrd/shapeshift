@@ -169,6 +169,8 @@ describe('offline, restarts and security', () => {
     host2._send('phone-1', { t: 'code', hash: cp[1]!.lock.workouts!, code, mac: '0'.repeat(64) });
     const rejected = () => deviceLog2.filter((e) => e.t === 'event' && e.type === 'code-rejected').map((e) => (e as { reason?: string }).reason);
     expect(await waitFor(() => app2.client.status.codeRejected === 2)).toBe(true);
+    // The phone's reports are still on their way to the host.
+    expect(await waitFor(() => rejected().length === 2)).toBe(true);
     expect(rejected()).toEqual(['hash-mismatch', 'bad-mac']);
   });
 
