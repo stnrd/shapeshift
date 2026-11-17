@@ -4,7 +4,7 @@
 //   + the device link (WebSocket) the Studio app connects to
 //
 // While it runs, a numbered menu (menu.ts) offers: 1 reset the workspace, 2 pair a device, 0 quit.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,9 +13,10 @@ import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
 import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
 import { createChat } from './chat.ts';
-import { createHost, type Host, type Project } from './host.ts';
+import { createHost, type Host } from './host.ts';
 import { createMenu } from './menu.ts';
 import { terminalQr } from './qr.ts';
+import { prepareWorkspace } from './workspaces.ts';
 
 /** Native modules in the Studio binary that plugins may import: name -> version. */
 export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
@@ -82,20 +83,7 @@ export async function main(argv: string[]) {
 
   // ---------- workspace ----------
   const dir = resolve(opt.workspace);
-  mkdirSync(join(dir, 'plugins'), { recursive: true });
-  const projectFile = join(dir, 'shapeshift.json');
-  if (!existsSync(projectFile)) {
-    writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST }, null, 2) + '\n');
-    log(`created workspace ${dir}`);
-  }
-  const project = JSON.parse(readFileSync(projectFile, 'utf8')) as Project;
-  // A workspace made for an older Studio build: move it to the current one. Its plugins only use
-  // what that build had, and the current build has at least that (native modules only get added).
-  if (JSON.stringify(project.fingerprint) !== JSON.stringify(STUDIO_FINGERPRINT) || JSON.stringify(project.nativeManifest ?? {}) !== JSON.stringify(NATIVE_MANIFEST)) {
-    Object.assign(project, { fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST });
-    writeFileSync(projectFile, JSON.stringify(project, null, 2) + '\n');
-    log(`updated workspace to the current Studio build (native: ${STUDIO_FINGERPRINT.native || 'none'})`);
-  }
+  const project = prepareWorkspace(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
 
   // ---------- agent backend ----------
   const agent = opt.agent;
