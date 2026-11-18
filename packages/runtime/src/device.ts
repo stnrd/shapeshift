@@ -7,6 +7,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
   PROTOCOL,
   type ChatEvent,
+  type ChatSnapshot,
   type ChatImage,
   type DeviceMessage,
   type Fingerprint,
@@ -72,6 +73,8 @@ export interface DeviceClientOptions {
   deadMs?: number;
   log?: (msg: string) => void;
   onChat?: (msg: ChatEvent) => void;
+  /** The conversation so far: on connect and after a workspace switch. The chat is built from it, then follows onChat. */
+  onChatSnapshot?: (msg: ChatSnapshot) => void;
   /** The host's checkpoint list; also called at boot with the last one received (kept in the store). */
   onHistory?: (msg: History) => void;
   /** Called on every status change (connecting / connected / disconnected / rejected). */
@@ -109,7 +112,6 @@ export function createDeviceClient(o: DeviceClientOptions) {
   let retryTimer: Timer | null = null;
   let watchdog: Timer | null = null;
   let lastMsgAt = 0;
-  let chatSeq = 0;
   let workspace: string | null = null; // the workspace whose plugins are loaded
 
   const setState = (state: LinkState) => {
@@ -211,7 +213,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
       case 'challenge': {
         // A fresh pairing token wins over a stored secret (re-pairing with another host or workspace).
         const auth = pairToken ? { pairToken } : secret ? { mac: sign(secret, `hello:${msg.nonce}:${deviceId}`) } : { pairToken };
-        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, chatSeq, ...(locale && { locale }) });
+        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, ...(locale && { locale }) });
         break;
       }
       case 'ping':
@@ -248,11 +250,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
         o.onHistory?.(msg);
         await store.set('history', JSON.stringify(msg));
         break;
+      case 'chat-snapshot':
+        o.onChatSnapshot?.(msg);
+        break;
       case 'chat':
-        if (typeof msg.seq === 'number') {
-          if (msg.seq <= chatSeq) break;
-          chatSeq = msg.seq;
-        }
         o.onChat?.(msg);
         break;
       case 'code': {

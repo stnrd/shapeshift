@@ -9,7 +9,7 @@ import { connectDemo, isDemoUrl } from '../demo';
 import { deviceLocale, t } from '../i18n';
 import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
-import { closeQuestions, handleHistory, handleHostEvent, markConnected, type HostEvent } from './events';
+import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from './events';
 import { dismissToast, getState, resetState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
@@ -40,11 +40,6 @@ export const getClient = () => hot.client ?? null;
 
 function onStatus(s: DeviceStatus) {
   const state = getState();
-  const connecting = s.state === 'connected' && state.link !== 'connected';
-  if (connecting) markConnected();
-  // The host isn't working on anything (e.g. it restarted mid-turn): the turn-end we're waiting
-  // for will never come, so stop showing progress and unlock the input.
-  if (connecting && !s.hostBusy && state.progress) update({ progress: null, items: closeQuestions() });
   if (state.pairingTo) {
     if (s.state === 'connected') {
       endPairing();
@@ -92,6 +87,8 @@ export function startStudio() {
       log: (m) => console.log('[shapeshift] ' + m),
       // A client replaced by a phone reset may still report its socket closing: ignore it.
       onChat: (msg) => hot.client === client && handleHostEvent(msg as unknown as HostEvent),
+      // The conversation the computer keeps: the chat is built from it on connect.
+      onChatSnapshot: (msg) => hot.client === client && handleSnapshot(msg),
       onHistory: (h) => hot.client === client && handleHistory(h),
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
       // Each workspace on the computer is its own app, with its own data on the phone.

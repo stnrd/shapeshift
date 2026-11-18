@@ -25,9 +25,9 @@
 //
 // Heartbeat: the host pings every `heartbeatMs`; a device that sends nothing for 3 intervals is
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
-// Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
-// `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+// Chat: the host keeps no chat itself. On connect a device gets the chat bridge's snapshot (the
+// stored conversation, plus the running turn), then the chat events as they happen.
+import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -97,7 +97,6 @@ export interface HostOptions {
   /** The address the phone uses, put in the pairing code. */
   publicUrl?: string | undefined;
   heartbeatMs?: number;
-  chatKeep?: number;
   compileOpts?: CompileOptions;
   /** Reject a device whose Studio build differs from the project's (default). Off: only log it. */
   checkFingerprint?: boolean;
@@ -119,7 +118,6 @@ export async function createHost({
   bind = '127.0.0.1',
   publicUrl,
   heartbeatMs = 10000,
-  chatKeep = 500,
   compileOpts = {},
   checkFingerprint = true,
   log = () => {},
@@ -152,8 +150,6 @@ export async function createHost({
   const sessions = new Map<string, WebSocket>(); // deviceId -> socket
   const listeners = new Set<(e: HostEvent) => void>();
   const stats = { compiles: 0, codeSent: 0, codeBytes: 0 };
-  const chatLog: (ChatEvent & { seq: number })[] = [];
-  let chatSeq = Date.now(); // monotonic across host restarts
   let rev = Date.now(); // monotonic across host restarts, so devices never ignore a restarted host's state
 
   const send = (ws: WebSocket, msg: HostMessage) => ws.send(JSON.stringify(msg));
@@ -267,6 +263,8 @@ export async function createHost({
     /** Set by the chat bridge (chat.ts). */
     /** Set by the chat bridge. `locale`: the language of the phone that sent it (BCP 47, e.g. "nl-NL"), if it said. */
     onChat: null as ((deviceId: string, text: string, images: Attachment[], locale: string | null) => void) | null,
+    /** Set by the chat bridge: the conversation so far, sent to a device when it connects. */
+    chatSnapshot: null as (() => ChatSnapshot) | null,
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
@@ -281,17 +279,8 @@ export async function createHost({
       return address().port;
     },
 
-    /**
-     * Message to every connected device (chat events for the chat sheet). Chat messages are
-     * numbered and kept, so a device that reconnects can catch up.
-     */
+    /** Message to every connected device (chat events and snapshots for the chat sheet). */
     broadcast(msg: HostMessage) {
-      if (msg.t === 'chat') {
-        const numbered = { ...msg, seq: ++chatSeq };
-        chatLog.push(numbered);
-        if (chatLog.length > chatKeep) chatLog.splice(0, chatLog.length - chatKeep);
-        msg = numbered;
-      }
       for (const ws of sessions.values()) send(ws, msg);
     },
 
@@ -505,8 +494,8 @@ export async function createHost({
         send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
         send(ws, stateMessage());
         send(ws, historyMessage());
-        const since = typeof msg.chatSeq === 'number' ? msg.chatSeq : 0;
-        for (const m of chatLog) if (m.seq > since) send(ws, m);
+        const snapshot = host.chatSnapshot?.();
+        if (snapshot) send(ws, snapshot);
         log(`device ${deviceId} ${newSecret ? 'paired' : 'connected'} from ${req.socket.remoteAddress}`);
         return;
       }

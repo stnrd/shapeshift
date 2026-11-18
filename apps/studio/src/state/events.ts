@@ -1,6 +1,9 @@
 // Turning what the host tells the Studio into wrapper state: chat items, progress, change cards,
 // checkpoints and the notification.
-import type { History, QuestionField } from '@shapeshift/runtime';
+//
+// The chat is built from the host's snapshot (the stored conversation, on connect and after a
+// workspace switch), then follows the chat events as they happen. Both go through handleHostEvent.
+import type { ChatEntry, ChatSnapshot, History, QuestionField } from '@shapeshift/runtime';
 import { t } from '../i18n';
 import { getState, nextId, pushItem, sentImages, showToast, update, ROOT_ID, type Item, type SentImage, type StudioState, type Step } from './store';
 import { summarize, type Summary } from './summary';
@@ -40,13 +43,11 @@ const PHASE_STEP: Record<string, Step> = { fixing: 'fixing', undoing: 'undoing',
 const WRITES = /write|edit|patch/i;
 const pluginOf = (path: string | undefined) => path?.match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
 
-// The host replays its recent chat when the phone connects. Those events rebuild the chat and
-// the checkpoints, but must not pop up a notification or close the sheet.
-let connectedAt = 0;
-export const markConnected = () => {
-  connectedAt = Date.now();
-};
-const isReplay = () => Date.now() - connectedAt < 1500;
+// While a snapshot is built: what it replays happened earlier, so it doesn't pop up a notification
+// or close the sheet.
+let quiet = false;
+// The notice of a workspace switch, kept when the new workspace's snapshot replaces the chat.
+let switchNotice: Item | null = null;
 
 type Reply = Extract<Item, { kind: 'reply' }>;
 type QuestionItem = Extract<Item, { kind: 'question' }>;
@@ -73,26 +74,30 @@ export function handleHistory(h: History) {
   update({ checkpoints: h.checkpoints, currentId: h.current, undoId: h.undo });
 }
 
-export function handleHostEvent(ev: HostEvent) {
+/** One chat event. `at`: when it happened (a snapshot's entries happened earlier). */
+export function handleHostEvent(ev: HostEvent, at = Date.now()) {
   const state = getState();
+  // After a switch the new workspace's snapshot comes first; anything else means it isn't coming.
+  if (!quiet && !(ev.type === 'status' && ev.phase === 'workspace')) switchNotice = null;
   switch (ev.type) {
     case 'user':
-      pushItem({ kind: 'user', id: nextId('u'), text: ev.text, ...imagesOf(ev.images), at: Date.now() });
-      update({ progress: { turn: ev.turn, step: 'thinking', startedAt: Date.now() }, suggestions: [] });
+      pushItem({ kind: 'user', id: nextId('u'), text: ev.text, ...imagesOf(ev.images), at: at });
+      update({ progress: { turn: ev.turn, step: 'thinking', startedAt: at }, suggestions: [] });
       break;
 
     case 'status': {
       // A reset is done when it is announced: no turn follows, so don't show progress.
       if (ev.phase === 'reset') {
         update({ progress: null, items: closeQuestions() });
-        pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Started from scratch: all plugins are removed. Undo brings them back.'), at: Date.now() });
+        pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Started from scratch: all plugins are removed. Undo brings them back.'), at: at });
         break;
       }
       // The computer switched to another workspace: a different app, with its own checkpoints and data.
       if (ev.phase === 'workspace') {
         update({ progress: null, items: closeQuestions() });
-        pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Switched to the app “{{name}}”.', { name: ev.text ?? '' }), at: Date.now() });
-        if (!isReplay()) showToast({ title: t('Switched to “{{name}}”', { name: ev.text ?? '' }), undo: false });
+        switchNotice = { kind: 'notice', id: nextId('n'), tone: 'info', text: t('Switched to the app “{{name}}”.', { name: ev.text ?? '' }), at };
+        pushItem(switchNotice);
+        if (!quiet) showToast({ title: t('Switched to “{{name}}”', { name: ev.text ?? '' }), undo: false });
         break;
       }
       const p = state.progress;
@@ -101,7 +106,7 @@ export function handleHostEvent(ev: HostEvent) {
       const carryOn: Step = p?.asked === 'fixing' ? 'fixing' : p?.plugins?.length ? 'writing' : 'thinking';
       const step = PHASE_STEP[ev.phase] ?? (p?.step === 'waiting' ? carryOn : (p?.step ?? 'thinking'));
       const asked = p?.step === 'waiting' ? p.asked : p?.step;
-      update({ progress: { ...p, turn, step, ...(asked && { asked }), startedAt: p?.startedAt ?? Date.now() } });
+      update({ progress: { ...p, turn, step, ...(asked && { asked }), startedAt: p?.startedAt ?? at } });
       break;
     }
 
@@ -123,10 +128,10 @@ export function handleHostEvent(ev: HostEvent) {
         title: ev.title,
         fields: ev.fields ?? [],
         state: 'open',
-        at: Date.now(),
+        at: at,
       };
       pushItem(item);
-      if (!isReplay() && !state.sheet.open) {
+      if (!quiet && !state.sheet.open) {
         const ask = item.fields[0]?.description ?? item.fields[0]?.title;
         showToast({ title: t('A question for you'), ...(ask ? { detail: ask } : {}), undo: false });
       }
@@ -135,7 +140,7 @@ export function handleHostEvent(ev: HostEvent) {
 
     case 'answered': {
       const items = closeQuestions(state.items, ev.id);
-      if (ev.text || ev.images?.length) items.push({ kind: 'user', id: nextId('u'), text: ev.text ?? '', ...imagesOf(ev.images), at: Date.now() });
+      if (ev.text || ev.images?.length) items.push({ kind: 'user', id: nextId('u'), text: ev.text ?? '', ...imagesOf(ev.images), at: at });
       update({ items });
       break;
     }
@@ -143,7 +148,7 @@ export function handleHostEvent(ev: HostEvent) {
     case 'text': {
       // After a question and its answer the reply carries on in a new bubble, below them.
       const i = lastReplyOf(state.items, ev.turn);
-      if (i < 0 || state.items.slice(i + 1).some((it) => it.kind === 'question' || it.kind === 'user')) pushItem({ kind: 'reply', id: nextId('r'), turn: ev.turn, text: ev.delta, at: Date.now() });
+      if (i < 0 || state.items.slice(i + 1).some((it) => it.kind === 'question' || it.kind === 'user')) pushItem({ kind: 'reply', id: nextId('r'), turn: ev.turn, text: ev.delta, at: at });
       else {
         const items = state.items.slice();
         const it = items[i] as Reply;
@@ -154,27 +159,27 @@ export function handleHostEvent(ev: HostEvent) {
     }
 
     case 'turn-end':
-      turnEnded(state, ev);
+      turnEnded(state, ev, at);
       break;
 
     case 'rolled-back': {
       const title = ev.current === ROOT_ID ? t('an empty app') : ev.title ? t('“{{title}}”', { title: ev.title }) : t('the previous version');
       // Which checkpoint the app is on now comes with the host's history message.
       update({ progress: null, items: closeQuestions() });
-      pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Went back to {{title}}. Your data is kept.', { title }), at: Date.now() });
-      if (!isReplay()) showToast({ title: t('Went back to {{title}}', { title }), detail: t('Your data is kept'), undo: false });
+      pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Went back to {{title}}. Your data is kept.', { title }), at: at });
+      if (!quiet) showToast({ title: t('Went back to {{title}}', { title }), detail: t('Your data is kept'), undo: false });
       break;
     }
 
     case 'error':
       // An error mid-turn (e.g. a stale answer) doesn't end the turn: keep waiting on its question.
       if (state.progress?.step !== 'waiting') update({ progress: null });
-      pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: ev.message, at: Date.now() });
+      pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: ev.message, at: at });
       break;
   }
 }
 
-function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end' }>) {
+function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end' }>, at: number) {
   const replyIdx = lastReplyOf(state.items, ev.turn);
   const reply = replyIdx >= 0 ? (state.items[replyIdx] as Reply).text : '';
   const items = closeQuestions(replyIdx >= 0 ? state.items.filter((_, i) => i !== replyIdx) : state.items.slice());
@@ -182,7 +187,6 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
   const userText = [...items].reverse().find((i) => i.kind === 'user')?.text;
   const retry = userText ? { retry: userText } : {};
   const patch: Partial<StudioState> = { items, progress: null, suggestions: ev.suggestions ?? [] };
-  const at = Date.now();
 
   if (ev.stopped) {
     // What the agent said so far stays; what it changed so far is kept, and undo takes it back.
@@ -196,7 +200,7 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
       at,
     });
     update(patch);
-    if (kept && !isReplay()) showToast({ title: t('Stopped'), detail: t('What I changed so far is kept'), undo: true });
+    if (kept && !quiet) showToast({ title: t('Stopped'), detail: t('What I changed so far is kept'), undo: true });
   } else if (ev.outcome && ev.outcome !== 'succeeded') {
     items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('I couldn’t finish that, so your app is unchanged.'), ...retry, at });
     update(patch);
@@ -215,7 +219,7 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
     // The checkpoint itself arrives in the host's history message.
     items.push({ kind: 'change', id: nextId('c'), checkpointId: ev.commit, title: summary.title, details: summary.details, at });
     update(patch);
-    if (!isReplay()) {
+    if (!quiet) {
       // The "my app changed" moment: close the window so the change is visible.
       update({ sheet: { ...getState().sheet, open: false } });
       showToast({ title: summary.title, ...(summary.details[0] ? { detail: summary.details[0] } : {}), undo: true });
@@ -224,5 +228,40 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
     // A plain answer without a change (a question, an explanation).
     if (reply) items.push({ kind: 'reply', id: nextId('r'), turn: ev.turn, text: reply, at });
     update(patch);
+  }
+}
+
+/** A conversation entry as the chat event the host sends for it live. */
+function eventOf(entry: ChatEntry): HostEvent {
+  switch (entry.type) {
+    case 'reply':
+      return { type: 'text', turn: entry.turn, delta: entry.text };
+    case 'reset':
+      return { type: 'status', phase: 'reset' };
+    default:
+      return entry as HostEvent;
+  }
+}
+
+/**
+ * The host's conversation, on connect and after a workspace switch: the chat is built from it again
+ * (it replaces what was shown), and `live` is the turn running now. A snapshot without one means
+ * the host isn't working on anything, so no progress is shown and no question can be answered.
+ */
+export function handleSnapshot(s: ChatSnapshot) {
+  const notice = switchNotice;
+  switchNotice = null;
+  quiet = true;
+  try {
+    update({ items: [], progress: null });
+    for (const { at, entry } of s.entries) handleHostEvent(eventOf(entry), at);
+    const live = s.live;
+    if (live) {
+      if (live.text && live.turn !== undefined) handleHostEvent({ type: 'text', turn: live.turn, delta: live.text });
+      handleHostEvent({ type: 'status', ...(live.turn !== undefined && { turn: live.turn }), phase: live.phase });
+    } else update({ progress: null, items: closeQuestions() });
+    if (notice) pushItem(notice);
+  } finally {
+    quiet = false;
   }
 }

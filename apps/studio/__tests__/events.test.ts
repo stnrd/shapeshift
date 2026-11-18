@@ -1,5 +1,6 @@
 // The host's chat events turned into the Studio's chat, progress, toast and sheet.
-import { handleHostEvent, markConnected } from '../src/state/events';
+import type { ChatEntry, ChatSnapshot } from '@shapeshift/runtime';
+import { handleHostEvent, handleSnapshot } from '../src/state/events';
 import { getState, update, type Item } from '../src/state/store';
 
 jest.useFakeTimers();
@@ -9,8 +10,26 @@ const kinds = () => getState().items.map((i) => (i.kind === 'question' ? `questi
 const last = () => getState().items.at(-1) as Item & Record<string, unknown>;
 const questionStates = () => getState().items.flatMap((i) => (i.kind === 'question' ? [`${i.questionId}:${i.state}`] : []));
 
+const snapshot = (entries: ChatEntry[], live?: ChatSnapshot['live']): ChatSnapshot => ({
+  t: 'chat-snapshot',
+  entries: entries.map((entry, i) => ({ seq: i + 1, at: 1000 + i, entry })),
+  ...(live && { live }),
+});
+const turnEnd = (turn: number, o: { commit?: string; changed?: boolean; title?: string; outcome?: 'succeeded' | 'failed' | 'interrupted'; stopped?: boolean } = {}): ChatEntry => ({
+  type: 'turn-end',
+  turn,
+  outcome: o.outcome ?? 'succeeded',
+  changed: o.changed ?? false,
+  commit: o.commit ?? 'c0',
+  summary: { title: o.title ?? '', details: [] },
+  errors: {},
+  held: [],
+  fixes: 0,
+  ms: 1,
+  ...(o.stopped && { stopped: true }),
+});
+
 beforeEach(() => {
-  jest.advanceTimersByTime(10_000); // out of the replay window of an earlier markConnected()
   update({ items: [], progress: null, checkpoints: [], currentId: null, undoId: null, suggestions: [], toast: null, sheet: { open: true, tab: 'checkpoints' } });
 });
 
@@ -56,12 +75,10 @@ describe('questions', () => {
     expect(getState().toast).toMatchObject({ title: 'A question for you', detail: 'Which colour?', undo: false });
   });
 
-  it('shows no toast for the chat the host replays right after connecting', () => {
+  it('shows no toast for a question in the snapshot, but does for the next one', () => {
     update({ sheet: { open: false, tab: 'chat' } });
-    markConnected();
-    handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'hi' }, { type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] }], { turn: 1, phase: 'waiting', text: '' }));
     expect(getState().toast).toBeNull();
-    jest.advanceTimersByTime(2000);
     handleHostEvent({ type: 'question', turn: 1, id: 'q2', title: 'Questions', fields: [field] });
     expect(getState().toast).toMatchObject({ title: 'A question for you' });
   });
@@ -177,12 +194,11 @@ describe('the end of a turn', () => {
     expect(getState().toast).toMatchObject({ title: 'No connection' });
   });
 
-  it('a change replayed after connecting leaves the sheet and toast alone', () => {
-    markConnected();
-    handleHostEvent({ type: 'turn-end', turn: 1, commit: 'c1', changed: true, summary: { title: 'Added a list', details: [] } });
+  it('a change in the snapshot leaves the sheet and toast alone', () => {
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'add a list' }, turnEnd(1, { commit: 'c1', changed: true, title: 'Added a list' })]));
+    expect(kinds()).toEqual(['user', 'change']);
     expect(getState().sheet.open).toBe(true);
     expect(getState().toast).toBeNull();
-    jest.advanceTimersByTime(2000);
   });
 
   it('a turn without an outcome that made a commit is a change', () => {
@@ -229,6 +245,72 @@ describe('the end of a turn', () => {
   it('a turn with no reply and no change adds nothing', () => {
     handleHostEvent({ type: 'user', turn: 1, text: 'hm' });
     handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'succeeded', changed: false });
+    expect(kinds()).toEqual(['user']);
+  });
+});
+
+describe('snapshot', () => {
+  it('builds the chat from the stored conversation, with the times it happened', () => {
+    handleSnapshot(
+      snapshot([
+        { type: 'user', turn: 1, text: 'what can you do?' },
+        { type: 'reply', turn: 1, text: 'Lots.' },
+        turnEnd(1),
+        { type: 'user', turn: 2, text: 'add a list' },
+        turnEnd(2, { commit: 'c2', changed: true, title: 'Added a list' }),
+        { type: 'rolled-back', commit: 'c3', to: 'c0', current: 'root', title: 'x' },
+        { type: 'reset' },
+      ]),
+    );
+    expect(kinds()).toEqual(['user', 'reply', 'user', 'change', 'notice', 'notice']);
+    expect(getState().items.map((i) => i.at)).toEqual([1000, 1002, 1003, 1004, 1005, 1006]); // a reply moves below its turn's end, as live
+    expect(getState().items[1]).toMatchObject({ kind: 'reply', text: 'Lots.' });
+    expect(getState().progress).toBeNull();
+    expect(getState().toast).toBeNull();
+  });
+
+  it('replaces what the chat showed', () => {
+    handleHostEvent({ type: 'user', turn: 7, text: 'old' });
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'new' }, turnEnd(1)]));
+    expect(getState().items).toMatchObject([{ kind: 'user', text: 'new' }]);
+  });
+
+  it('without a running turn: no progress, and an open question is closed', () => {
+    update({ progress: { turn: 1, step: 'writing', startedAt: 0 } });
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'hi' }, { type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] }]));
+    expect(getState().progress).toBeNull();
+    expect(questionStates()).toEqual(['q1:closed']);
+  });
+
+  it('mid-turn: shows what the agent said so far and carries on with the live events', () => {
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'add a list' }], { turn: 1, phase: 'working', text: 'Sure, ' }));
+    expect(getState().progress).toMatchObject({ turn: 1, step: 'thinking' });
+    handleHostEvent({ type: 'text', turn: 1, delta: 'adding it.' });
+    expect(getState().items).toMatchObject([{ kind: 'user' }, { kind: 'reply', text: 'Sure, adding it.' }]);
+  });
+
+  it('mid-turn while waiting for an answer: the question stays open', () => {
+    handleSnapshot(
+      snapshot(
+        [
+          { type: 'user', turn: 1, text: 'add a list' },
+          { type: 'reply', turn: 1, text: 'One thing first.' },
+          { type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] },
+        ],
+        { turn: 1, phase: 'waiting', text: '' },
+      ),
+    );
+    expect(kinds()).toEqual(['user', 'reply', 'question:open']);
+    expect(getState().progress).toMatchObject({ step: 'waiting' });
+  });
+
+  it('after a workspace switch, keeps the switch notice below the new chat', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'in the old app' });
+    handleHostEvent({ type: 'status', phase: 'workspace', text: 'Groceries' });
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'in the new app' }, turnEnd(1)]));
+    expect(getState().items).toMatchObject([{ kind: 'user', text: 'in the new app' }, { kind: 'notice', tone: 'info' }]);
+    // only once: a later snapshot (a reconnect) doesn't bring it back
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'in the new app' }, turnEnd(1)]));
     expect(kinds()).toEqual(['user']);
   });
 });

@@ -1,6 +1,6 @@
 // Shared test setup: throwaway workspaces, a scripted agent backend, and a "phone" (the real
 // runtime + device client from @shapeshift/runtime) that talks to the host over a real WebSocket.
-import type { ChatEvent, History } from '@shapeshift/protocol';
+import type { ChatEvent, ChatSnapshot, History } from '@shapeshift/protocol';
 import { createDeviceClient, createRuntime, type DeviceStore } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -138,6 +138,7 @@ export function startPhone({
   const h = React.createElement;
   const r = TestRenderer.create(h(() => h('View', null, h(rt.Slot, { name: 'screen:home', fallback: h('Text', { testID: 'title' }, 'blank') }))));
   const chat: ChatEvent[] = [];
+  const snapshots: ChatSnapshot[] = [];
   const histories: History[] = [];
   const statuses: string[] = [];
   const client = createDeviceClient({
@@ -150,6 +151,7 @@ export function startPhone({
     ...(deadMs !== undefined && { deadMs }),
     ...(locale !== undefined && { locale }),
     onChat: (m) => chat.push(m),
+    onChatSnapshot: (m) => snapshots.push(m),
     onHistory: (h) => histories.push(h),
     onStatus: (s) => statuses.push(s.state),
     onWorkspace: (w) => rt.switchApp(w), // as the Studio does: each workspace has its own data
@@ -165,6 +167,7 @@ export function startPhone({
     client,
     store,
     chat,
+    snapshots,
     histories,
     statuses,
     title,

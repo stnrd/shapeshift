@@ -76,9 +76,7 @@ it('every agent round is its own checkpoint', () => {
   expect(host.checkpoints().filter((c) => c.turn)).toHaveLength(5);
 });
 
-it('the phone saw the turn in its chat, numbered in order', () => {
-  const seqs = phone.chat.map((m) => m.seq!);
-  expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+it('the phone saw the turns in its chat', () => {
   expect(phone.chat.filter((m) => m.type === 'turn-end')).toHaveLength(3);
   expect(phone.chat.some((m) => m.type === 'tool' && m.path === 'plugins/home/index.tsx')).toBe(true);
 });
