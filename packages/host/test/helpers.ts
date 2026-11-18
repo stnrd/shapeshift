@@ -145,6 +145,7 @@ export function startPhone({
     onChat: (m) => chat.push(m),
     onHistory: (h) => histories.push(h),
     onStatus: (s) => statuses.push(s.state),
+    onWorkspace: (w) => rt.switchApp(w), // as the Studio does: each workspace has its own data
   });
   const title = () => {
     const n = r.root.findAll((x) => x.props.testID === 'title' && typeof x.type === 'string')[0];

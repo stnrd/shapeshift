@@ -10,7 +10,7 @@ import { summarize, type Summary } from './summary';
 export type HostEvent =
   /** images: the attached images, by the id the phone gave them. */
   | { type: 'user'; turn: number; text: string; images?: { id: string }[] }
-  | { type: 'status'; turn?: number; phase: string }
+  | { type: 'status'; turn?: number; phase: string; text?: string }
   | { type: 'text'; turn: number; delta: string }
   /** The agent called a tool; `path` is the file it works on, if any. */
   | { type: 'tool'; turn?: number; name?: string; path?: string }
@@ -86,6 +86,13 @@ export function handleHostEvent(ev: HostEvent) {
       if (ev.phase === 'reset') {
         update({ progress: null, items: closeQuestions() });
         pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Started from scratch: all plugins are removed. Undo brings them back.'), at: Date.now() });
+        break;
+      }
+      // The computer switched to another workspace: a different app, with its own checkpoints and data.
+      if (ev.phase === 'workspace') {
+        update({ progress: null, items: closeQuestions() });
+        pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Switched to the app “{{name}}”.', { name: ev.text ?? '' }), at: Date.now() });
+        if (!isReplay()) showToast({ title: t('Switched to “{{name}}”', { name: ev.text ?? '' }), undo: false });
         break;
       }
       const p = state.progress;

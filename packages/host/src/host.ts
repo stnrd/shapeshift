@@ -5,8 +5,13 @@
 //   shapeshift.json              { fingerprint: { runtime, rn, hermes, native } } this project expects
 //   plugins.lock.json            name -> content hash of the compiled plugin (committed)
 //   .shapeshift/cache/<hash>.js  compiled code + .map, content-addressed (not committed)
-//   .shapeshift/devices.json     paired devices and their secrets (not committed)
+//   .shapeshift/devices.json     paired devices and their secrets (not committed), unless the host
+//                                has several workspaces (workspaces.ts): then they are kept outside
 //   .shapeshift/attachments/     images attached to chat messages (attachments.ts; not committed)
+//
+// One workspace is served at a time; switchWorkspace() serves another one over the same link
+// (devices stay connected and paired). `state` carries the workspace id, so the phone keeps each
+// workspace's data apart and knows a switch from a change.
 //
 // Checkpoint = one git commit per agent turn (and per fix round), with trailers that tie it to the
 // conversation: Shapeshift-Turn, Shapeshift-Session (harness:sessionId), Shapeshift-Message (last
@@ -27,7 +32,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
@@ -104,6 +109,10 @@ export type HostEvent =
 
 export interface HostOptions {
   dir: string;
+  /** The workspace's id, sent to the phone with every state. Default: the folder's name. */
+  workspace?: string;
+  /** Where pairings are kept. Default: <dir>/.shapeshift/devices.json. */
+  devicesFile?: string;
   port?: number;
   bind?: string;
   /** The address the phone uses, put in the pairing code. */
@@ -124,7 +133,9 @@ interface Device {
 export type Host = Awaited<ReturnType<typeof createHost>>;
 
 export async function createHost({
-  dir,
+  dir: firstDir,
+  workspace: firstWorkspace,
+  devicesFile = join(firstDir, '.shapeshift', 'devices.json'),
   port = 0,
   bind = '127.0.0.1',
   publicUrl,
@@ -134,19 +145,29 @@ export async function createHost({
   checkFingerprint = true,
   log = () => {},
 }: HostOptions) {
+  // The workspace being served; switchWorkspace() replaces all four.
+  let dir = firstDir;
+  let workspace = firstWorkspace ?? basename(firstDir);
+  let cacheDir = '';
+  let project: Project = { fingerprint: {} };
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Shapeshift', '-c', 'user.email=shapeshift@localhost', ...args], { cwd: dir, encoding: 'utf8' }).trim();
-  const cacheDir = join(dir, '.shapeshift', 'cache');
-  mkdirSync(cacheDir, { recursive: true });
-  if (!existsSync(join(dir, '.git'))) {
-    git('init', '-q', '-b', 'main');
-    writeFileSync(join(dir, '.gitignore'), '.shapeshift/\nnode_modules/\n.opencode/\n');
-    if (!existsSync(join(dir, 'plugins.lock.json'))) writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'init');
+  function openWorkspace() {
+    cacheDir = join(dir, '.shapeshift', 'cache');
+    mkdirSync(cacheDir, { recursive: true });
+    if (!existsSync(join(dir, '.git'))) {
+      git('init', '-q', '-b', 'main');
+      writeFileSync(join(dir, '.gitignore'), '.shapeshift/\nnode_modules/\n.opencode/\n');
+      if (!existsSync(join(dir, 'plugins.lock.json'))) writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'init');
+    }
+    project = JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')) as Project;
+    locks.clear();
   }
-  const project = JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')) as Project;
-  const devicesFile = join(dir, '.shapeshift', 'devices.json');
+  const locks = new Map<string, string>(); // commit -> its plugins.lock.json (commits don't change)
+  openWorkspace();
+  mkdirSync(join(devicesFile, '..'), { recursive: true });
   const devices: Record<string, Device> = existsSync(devicesFile) ? JSON.parse(readFileSync(devicesFile, 'utf8')) : {};
   const pairTokens = new Set<string>();
   const sessions = new Map<string, WebSocket>(); // deviceId -> socket
@@ -203,9 +224,8 @@ export async function createHost({
     return git('rev-parse', 'HEAD');
   }
 
-  const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
+  const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, workspace, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
 
-  const locks = new Map<string, string>(); // commit -> its plugins.lock.json (commits don't change)
   const lockAt = (commit: string | undefined) => {
     if (!commit) return '{}';
     let lock = locks.get(commit);
@@ -247,9 +267,17 @@ export async function createHost({
   const address = () => wss.address() as AddressInfo;
 
   const host = {
-    dir,
-    /** shapeshift.json as read at start. */
-    project,
+    /** The workspace being served. */
+    get dir() {
+      return dir;
+    },
+    get workspace() {
+      return workspace;
+    },
+    /** shapeshift.json of the workspace, as read when it was opened. */
+    get project() {
+      return project;
+    },
     stats,
     deviceLog,
     devices,
@@ -459,6 +487,26 @@ export async function createHost({
       const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });
       pushState({ force: true });
       return { commit: sha };
+    },
+
+    /**
+     * Serve another workspace (an existing folder with shapeshift.json; a git repo is made if it
+     * has none). Devices stay connected: they get its plugins (a forced state, with its id, so the
+     * phone unloads the old app and switches to the new app's data) and its checkpoint list. Not
+     * while an agent turn or undo runs. The chat bridge belongs to one workspace: make a new one.
+     */
+    switchWorkspace(next: { dir: string; workspace: string }) {
+      if (host.busy) throw new Error('an agent turn is running; wait for it or stop it first');
+      const prev = { dir, workspace };
+      ({ dir, workspace } = next);
+      try {
+        openWorkspace();
+      } catch (e) {
+        ({ dir, workspace } = prev); // still serving the old one
+        openWorkspace();
+        throw e;
+      }
+      return pushState({ force: true });
     },
 
     /** Test hook: send a raw message to a device (used to simulate tampering). */

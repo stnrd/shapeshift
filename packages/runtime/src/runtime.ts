@@ -522,5 +522,20 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     await data.clear();
   }
 
-  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset };
+  /**
+   * Switch to another app (host workspace): unload every plugin, forget the last good versions and
+   * the shell state, and read and write that app's data from now on. Its data is kept, like the
+   * data of the app switched away from.
+   */
+  async function switchApp(workspace: string) {
+    await data.ready;
+    if (data.scope === workspace) return;
+    for (const name of [...loader.current.keys()]) await loader.unload(name);
+    loader.lastGood.clear();
+    delete loader.pendingRollback;
+    ui().stores.clear();
+    data.setScope(workspace);
+  }
+
+  return { root, loader, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp };
 }

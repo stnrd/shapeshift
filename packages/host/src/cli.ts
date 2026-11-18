@@ -3,8 +3,10 @@
 //   workspace (git checkpoints) + compiler + pre-checks + chat bridge -> OpenCode -> LLM
 //   + the device link (WebSocket) the Studio app connects to
 //
-// While it runs, a numbered menu (menu.ts) offers: 1 reset the workspace, 2 pair a device, 0 quit.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// While it runs, a numbered menu (menu.ts) offers: 1 reset the workspace, 2 pair a device, 0 quit,
+// and /workspace-* commands to list the workspaces (apps) and switch between them (workspaces.ts).
+// Each workspace has its own agent: a switch closes it and starts one in the new workspace.
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -12,10 +14,11 @@ import { parseArgs } from 'node:util';
 import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
 import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
-import { createChat } from './chat.ts';
-import { createHost, type Host, type Project } from './host.ts';
-import { createMenu } from './menu.ts';
+import { createChat, type Chat } from './chat.ts';
+import { createHost, type Host } from './host.ts';
+import { createMenu, type MenuItem } from './menu.ts';
 import { terminalQr } from './qr.ts';
+import { openWorkspaces, prepareWorkspace, type Workspace } from './workspaces.ts';
 
 /** Native modules in the Studio binary that plugins may import: name -> version. */
 export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
@@ -25,7 +28,10 @@ const HELP = `Usage: shapeshift [serve] [options]
 
   Runs the host (serve is the default command).
 
-  --workspace <dir>   project workspace (git repo of plugins)   default ~/.shapeshift/default
+  --home <dir>        where the workspaces (apps) and pairings are kept  default ~/.shapeshift
+                      /workspace-list, -new, -open and -rename (in the menu) switch between them
+  --workspace <dir>   serve only this workspace (git repo of plugins), no switching;
+                      pairings are kept inside it (one host per user, see docs/prototype-to-poc.md)
   --port <n>          device link port                            default 8787
   --host <addr>       interface to listen on                      default 127.0.0.1
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)
@@ -57,7 +63,8 @@ export async function main(argv: string[]) {
   const { values: opt } = parseArgs({
     args,
     options: {
-      workspace: { type: 'string', default: join(homedir(), '.shapeshift', 'default') },
+      home: { type: 'string', default: join(homedir(), '.shapeshift') },
+      workspace: { type: 'string' },
       port: { type: 'string', default: '8787' },
       host: { type: 'string', default: '127.0.0.1' },
       url: { type: 'string' },
@@ -81,21 +88,10 @@ export async function main(argv: string[]) {
   };
 
   // ---------- workspace ----------
-  const dir = resolve(opt.workspace);
-  mkdirSync(join(dir, 'plugins'), { recursive: true });
-  const projectFile = join(dir, 'shapeshift.json');
-  if (!existsSync(projectFile)) {
-    writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST }, null, 2) + '\n');
-    log(`created workspace ${dir}`);
-  }
-  const project = JSON.parse(readFileSync(projectFile, 'utf8')) as Project;
-  // A workspace made for an older Studio build: move it to the current one. Its plugins only use
-  // what that build had, and the current build has at least that (native modules only get added).
-  if (JSON.stringify(project.fingerprint) !== JSON.stringify(STUDIO_FINGERPRINT) || JSON.stringify(project.nativeManifest ?? {}) !== JSON.stringify(NATIVE_MANIFEST)) {
-    Object.assign(project, { fingerprint: STUDIO_FINGERPRINT, nativeManifest: NATIVE_MANIFEST });
-    writeFileSync(projectFile, JSON.stringify(project, null, 2) + '\n');
-    log(`updated workspace to the current Studio build (native: ${STUDIO_FINGERPRINT.native || 'none'})`);
-  }
+  // --workspace: just that one. Otherwise the workspaces in --home, starting with the active one.
+  const workspaces = opt.workspace ? null : openWorkspaces(resolve(opt.home));
+  const dir = opt.workspace ? resolve(opt.workspace) : workspaces!.active().dir;
+  prepareWorkspace(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
 
   // ---------- agent backend ----------
   const agent = opt.agent;
@@ -116,7 +112,7 @@ export async function main(argv: string[]) {
     log('preparing pre-check bundle (first time ~10 s)…');
     await ensureBundle();
     log(`pre-checks ready in ${Date.now() - t} ms`);
-    precheck = (ws) => precheckWorkspace(ws, { nativeManifest: project.nativeManifest ?? {} });
+    precheck = (ws) => precheckWorkspace(ws, { nativeManifest: host.project.nativeManifest ?? {} });
   }
 
   // ---------- host + chat ----------
@@ -124,58 +120,73 @@ export async function main(argv: string[]) {
   const publicUrl = opt.url ?? `ws://localhost:${port}`;
   let host: Host;
   try {
-    host = await createHost({ dir, port, bind: opt.host, publicUrl, checkFingerprint: !opt['ignore-fingerprint'], log });
+    host = await createHost({
+      dir,
+      ...(workspaces && { workspace: workspaces.active().id, devicesFile: workspaces.devicesFile }),
+      port,
+      bind: opt.host,
+      publicUrl,
+      checkFingerprint: !opt['ignore-fingerprint'],
+      log,
+    });
   } catch (e) {
     return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
   }
   if ('experimental' in harness) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
   log(`starting ${harness.title}${bin ? ` (${bin})` : ''}…`);
+  // The agent and the chat bridge work in one workspace: a switch replaces both (startAgent).
   let backend: AgentBackend;
+  let chat: Chat;
+  const harnessName = agent;
+  const checks = precheck;
+  async function startAgent(workspaceDir: string) {
+    backend = await createBackend(harnessName, { bin, model: modelName, workspace: workspaceDir, log });
+    const c = createChat({ host, backend, precheck: checks, maxFixes: Number(opt['max-fixes']), log });
+    chat = c;
+    c.attach();
+    c.on((ev) => {
+      switch (ev.type) {
+        case 'user':
+          log(`turn ${ev.turn} ← "${ev.text}"`);
+          break;
+        case 'text':
+          if (opt.verbose) process.stdout.write(String(ev.delta));
+          break;
+        case 'tool':
+          log(`   agent: ${ev.name}${ev.path ? ' ' + String(ev.path).replace(host.dir + '/', '') : ''}`);
+          break;
+        case 'status':
+          log(`   ${ev.text}${ev.detail ? ' ' + ev.detail.slice(0, 400) : ''}`);
+          break;
+        case 'turn-end': {
+          const reply = c.transcript
+            .filter((e) => e.type === 'text' && e.turn === ev.turn)
+            .map((e) => e.delta)
+            .join('')
+            .trim();
+          if (reply) log(`   reply: ${reply.slice(0, 300)}`);
+          log(
+            `turn ${ev.turn} ${ev.outcome} in ${ev.ms} ms, fixes ${ev.fixes}` +
+              (ev.held?.length ? `, held back: ${ev.held.join(', ')}` : '') +
+              (Object.keys(ev.errors ?? {}).length ? `, errors in: ${Object.keys(ev.errors!).join(', ')}` : '') +
+              `, commit ${String(ev.commit).slice(0, 8)}`,
+          );
+          break;
+        }
+        case 'rolled-back':
+          log(`rolled back to ${String(ev.to).slice(0, 8)} (new commit ${String(ev.commit).slice(0, 8)})`);
+          break;
+        case 'error':
+          log(`   error: ${ev.message}`);
+          break;
+      }
+    });
+  }
   try {
-    backend = await createBackend(agent, { bin, model: modelName, workspace: dir, log });
+    await startAgent(dir);
   } catch (e) {
     return fail(`${harness.title} didn't start: ${(e as Error).message ?? e}\n  install: ${harness.install}`);
   }
-  const chat = createChat({ host, backend, precheck, maxFixes: Number(opt['max-fixes']), log });
-  chat.attach();
-
-  chat.on((ev) => {
-    switch (ev.type) {
-      case 'user':
-        log(`turn ${ev.turn} ← "${ev.text}"`);
-        break;
-      case 'text':
-        if (opt.verbose) process.stdout.write(String(ev.delta));
-        break;
-      case 'tool':
-        log(`   agent: ${ev.name}${ev.path ? ' ' + String(ev.path).replace(dir + '/', '') : ''}`);
-        break;
-      case 'status':
-        log(`   ${ev.text}${ev.detail ? ' ' + ev.detail.slice(0, 400) : ''}`);
-        break;
-      case 'turn-end': {
-        const reply = chat.transcript
-          .filter((e) => e.type === 'text' && e.turn === ev.turn)
-          .map((e) => e.delta)
-          .join('')
-          .trim();
-        if (reply) log(`   reply: ${reply.slice(0, 300)}`);
-        log(
-          `turn ${ev.turn} ${ev.outcome} in ${ev.ms} ms, fixes ${ev.fixes}` +
-            (ev.held?.length ? `, held back: ${ev.held.join(', ')}` : '') +
-            (Object.keys(ev.errors ?? {}).length ? `, errors in: ${Object.keys(ev.errors!).join(', ')}` : '') +
-            `, commit ${String(ev.commit).slice(0, 8)}`,
-        );
-        break;
-      }
-      case 'rolled-back':
-        log(`rolled back to ${String(ev.to).slice(0, 8)} (new commit ${String(ev.commit).slice(0, 8)})`);
-        break;
-      case 'error':
-        log(`   error: ${ev.message}`);
-        break;
-    }
-  });
 
   // Bytes per change: code sent to devices between two turns.
   let bytesSinceTurn = 0;
@@ -215,16 +226,16 @@ export async function main(argv: string[]) {
 `);
   }
 
-  const banner = `
+  const banner = () => `
   shapeshift serve
-    workspace:  ${dir}
+    workspace:  ${workspaces ? `${workspaces.active().name} (${host.dir})` : host.dir}
     agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
 
   /** Clear the terminal and show the banner, a fresh pairing code and the menu. */
   async function showScreen() {
     if (process.stdout.isTTY) console.clear();
-    console.log(banner);
+    console.log(banner());
     await printPairing();
     console.log(menu.render());
   }
@@ -240,6 +251,95 @@ export async function main(argv: string[]) {
   }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+
+  // ---------- workspaces ----------
+  const day = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : 'never');
+  function listWorkspaces() {
+    const list = workspaces!.list();
+    const width = Math.max(...list.map((w) => w.name.length));
+    console.log(
+      '\n  Workspaces\n' +
+        list.map((w, i) => `  ${w.id === host.workspace ? '*' : ' '} ${String(i + 1).padStart(2)}  ${w.name.padEnd(width)}  opened ${day(w.openedAt)}  ${w.dir}`).join('\n') +
+        '\n  /workspace-open <number> switches; /workspace-new <name> makes a new one.\n',
+    );
+  }
+
+  // Serve another workspace: the phone gets its plugins, checkpoints and data; the agent restarts in it.
+  let switching = false;
+  async function openWorkspace(w: Workspace) {
+    if (w.id === host.workspace) return log(`already in "${w.name}"`);
+    if (switching) return log('already switching, wait a moment');
+    if (host.busy) return log('the agent is working; wait for the turn to end (or stop it on the phone) and try again');
+    switching = true;
+    const old = backend;
+    try {
+      prepareWorkspace(w.dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
+      chat.detach();
+      host.switchWorkspace({ dir: w.dir, workspace: w.id });
+      workspaces!.activate(w.id);
+      host.broadcast({ t: 'chat', type: 'status', phase: 'workspace', text: w.name });
+      log(`switched to "${w.name}" (${w.dir})`);
+    } catch (e) {
+      chat.attach(); // still in the old workspace
+      switching = false;
+      return log('switch failed: ' + (e as Error).message);
+    }
+    try {
+      await old.close?.();
+      log(`starting ${harness.title} in "${w.name}"…`);
+      await startAgent(w.dir);
+    } catch (e) {
+      log(`${harness.title} didn't start: ${(e as Error).message ?? e}; the phone's messages go nowhere until it does (restart shapeshift)`);
+    } finally {
+      switching = false;
+    }
+  }
+
+  /** "<ref> <name…>" (rename): a workspace (number, id or a name without spaces) and the rest. */
+  const withWorkspace = (args: string, run: (w: Workspace, rest: string) => void) => {
+    const [ref = '', ...rest] = args.split(/\s+/);
+    if (!ref) return log('which workspace? Give its number from /workspace-list');
+    try {
+      run(workspaces!.find(ref), rest.join(' '));
+    } catch (e) {
+      log((e as Error).message);
+    }
+  };
+  const workspaceItems: MenuItem[] = workspaces
+    ? [
+        { key: '3', name: 'workspace-list', label: 'list the workspaces (one app each)', run: listWorkspaces },
+        {
+          name: 'workspace-new',
+          args: '<name>',
+          label: 'make a new, empty workspace and switch to it',
+          run: (args) => void openWorkspace(workspaces.create(args)),
+        },
+        {
+          name: 'workspace-open',
+          args: '<number|name>',
+          label: 'switch to a workspace; the phone switches with it',
+          run: (args) => {
+            if (!args) return log('which workspace? Give its number from /workspace-list');
+            try {
+              void openWorkspace(workspaces.find(args)); // the whole line: names may have spaces
+            } catch (e) {
+              log((e as Error).message);
+            }
+          },
+        },
+        {
+          name: 'workspace-rename',
+          args: '<number> <name>',
+          label: 'rename a workspace',
+          run: (args) =>
+            withWorkspace(args, (w, name) => {
+              const old = w.name;
+              workspaces.rename(w.id, name);
+              log(`renamed "${old}" to "${w.name}"`);
+            }),
+        },
+      ]
+    : [];
 
   const menu = createMenu([
     {
@@ -257,6 +357,7 @@ export async function main(argv: string[]) {
       },
     },
     { key: '2', name: 'pair', label: 'pair a device (new one-time code)', run: () => void showScreen() },
+    ...workspaceItems,
     { key: '0', name: 'quit', label: 'quit', run: () => void shutdown() },
   ]);
   await showScreen();

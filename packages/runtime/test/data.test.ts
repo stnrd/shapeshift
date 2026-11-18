@@ -1,7 +1,7 @@
 // Versioned app data through the real runtime: hot swap with migration, code rollback with newer
 // data, restore, app restart, broken migrations. Ported from the spike's test/data-suite.js.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { memoryBackend, type MemoryBackend } from '../src';
+import { createData, memoryBackend, type MemoryBackend } from '../src';
 import { boot, plugin } from './helpers';
 
 const v1 = plugin(`
@@ -134,5 +134,40 @@ describe('broken migrations', () => {
     await d.load('workouts', v3MissingStep);
     expect(d.events('render-error')[0]?.error).toMatch(/migrate\[3\]/);
     d.r.unmount();
+  });
+});
+
+describe('one data store per app (host workspace)', () => {
+  const rec = (data: unknown, v = 1) => JSON.stringify({ v, data, at: 1, by: null });
+
+  it('each scope reads and writes its own records', async () => {
+    const backend = memoryBackend();
+    const data = createData({ backend });
+    await data.ready;
+    data.setScope('a');
+    data.open('count', { initial: 0 }).set(5);
+    data.setScope('b');
+    expect(data.open('count', { initial: 0 }).get()).toBe(0);
+    data.open('count', { initial: 0 }).set(7);
+    data.setScope('a');
+    expect(data.open('count', { initial: 0 }).get()).toBe(5);
+    await data.flush();
+    expect([...backend.map.keys()].sort()).toEqual(['w/a/data:count', 'w/b/data:count']);
+  });
+
+  it('records from before workspaces move to the first scope set, without overwriting its own', async () => {
+    const backend = memoryBackend({ 'data:notes': rec(['old']), 'snap:notes:1': rec(['older']), 'data:count': rec(1), 'w/a/data:count': rec(9) });
+    const data = createData({ backend });
+    await data.ready;
+    expect(data.scope).toBe(null);
+    data.setScope('a');
+    expect(data.record('notes')?.data).toEqual(['old']);
+    expect(data.snapshots('notes').map((s) => s.data)).toEqual([['older']]);
+    expect(data.record('count')?.data).toBe(9); // the app's own record wins
+    data.setScope('b');
+    expect(data.record('notes')).toBe(null); // moved to a, not copied to every app
+    await data.flush();
+    expect(backend.map.has('data:notes')).toBe(false);
+    expect(backend.map.has('data:count')).toBe(true); // left where it was, nothing lost
   });
 });

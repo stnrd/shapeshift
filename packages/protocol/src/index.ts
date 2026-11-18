@@ -5,7 +5,7 @@
 //   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
 //   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry)
 //   host   -> device  welcome   { secret?, busy? } secret only on first pairing; busy = an agent turn is running
-//   host   -> device  state     { rev, checkpoint, plugins: { name: hash } }   desired state
+//   host   -> device  state     { rev, workspace, checkpoint, plugins: { name: hash } }   desired state
 //   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
 //   device -> host    need      { hashes[] }       code missing from the device cache
 //   host   -> device  code      { hash, code, mac } mac = HMAC(secret, 'code:' + hash)
@@ -83,6 +83,11 @@ export interface Welcome {
 export interface State {
   t: "state";
   rev: number;
+  /**
+   * The host workspace (app) the plugins belong to. The device keeps each app's data apart, and
+   * a state for another workspace is a switch: the device unloads every plugin first.
+   */
+  workspace?: string;
   checkpoint?: string;
   plugins: PluginSet;
   /** Apply even if rev is not newer, and retry hashes that failed on this device before. */

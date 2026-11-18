@@ -94,6 +94,8 @@ export function startStudio() {
       onChat: (msg) => hot.client === client && handleHostEvent(msg as unknown as HostEvent),
       onHistory: (h) => hot.client === client && handleHistory(h),
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
+      // Each workspace on the computer is its own app, with its own data on the phone.
+      onWorkspace: (w) => runtime.switchApp(w),
     }));
     // Offline first: run the last good plugin set from the cache before the host answers.
     try {
