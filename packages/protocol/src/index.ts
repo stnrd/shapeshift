@@ -12,12 +12,13 @@
 //   device -> host    applied   { rev, results: { name: { ok, hash, error?, skipped? } } }
 //   device -> host    event     loader events: loaded, load-failed, render-error, rolled-back, committed, code-rejected
 //   device -> host    chat      { text, images? }  a message typed in the chat sheet, with attached images (base64)
-//   host   -> device  chat      { seq, type, ... } chat events, see ChatEvent
+//   host   -> device  chat-snapshot { entries[], live? }   the conversation so far, on connect and after a workspace switch
+//   host   -> device  chat      { type, ... }      chat events as they happen, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
 //   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
 //   device -> host    reset     start from scratch: remove every plugin from the workspace (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
-//   host   -> device  ping      heartbeat; device answers pong. hello.chatSeq = last chat seq seen (catch-up)
+//   host   -> device  ping      heartbeat; device answers pong
 //
 // The host sends desired state, not commands: rollback, reconnect and first boot all use the
 // same path. Code is content-addressed, so a rollback to a version the device has seen
@@ -216,11 +217,9 @@ export interface Question {
 /** One step of the agent's turn, streamed to the chat sheet. */
 export interface ChatEvent extends ChatEventBody {
   t: "chat";
-  /** Set by the host when it sends the event; a reconnecting device catches up from it. */
-  seq?: number;
 }
 
-/** A chat event as the chat bridge produces it, before the host numbers and sends it. */
+/** A chat event as the chat bridge produces it, before the host sends it. */
 export interface ChatEventBody {
   type: ChatEventType;
   turn?: number;
@@ -301,6 +300,26 @@ export interface NumberedEntry {
   entry: ChatEntry;
 }
 
+/**
+ * The conversation so far, sent on connect and after a workspace switch: the phone builds its chat
+ * from it (replacing what it showed), then follows the chat events. `live` is the turn (or undo)
+ * running now: what the agent has said since its last entry, and the last status phase, so a phone
+ * that connects mid-turn still sees it.
+ */
+export interface ChatSnapshot {
+  t: "chat-snapshot";
+  entries: NumberedEntry[];
+  live?: LiveTurn;
+}
+
+export interface LiveTurn {
+  turn?: number;
+  /** The last status phase: working, checking, fixing, waiting, stopping, undoing. */
+  phase: string;
+  /** What the agent has said so far and isn't an entry yet. */
+  text: string;
+}
+
 export type HostMessage =
   | Challenge
   | Reject
@@ -309,6 +328,7 @@ export type HostMessage =
   | Code
   | Ping
   | History
+  | ChatSnapshot
   | ChatEvent;
 
 // ---------------- device -> host ----------------
@@ -320,7 +340,6 @@ export interface Hello {
   fingerprint: Fingerprint;
   have: string[];
   auth: { pairToken: string | undefined } | { mac: string };
-  chatSeq: number;
   /** The phone's language as a BCP 47 tag (e.g. "nl-NL"), so the agent writes the app in it. Optional: older Studios don't send it. */
   locale?: string;
 }

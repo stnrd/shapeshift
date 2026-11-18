@@ -16,7 +16,7 @@
 //                          or, if it can't take images, the prompt names the files for its read tool
 //
 // The bridge only uses the AgentBackend interface (agent/backend.ts).
-import { ROOT, summarize, type ChatEntry, type ChatEventBody, type PluginSet, type Question, type QuestionValue, type TurnEndEntry } from '@shapeshift/protocol';
+import { ROOT, summarize, type ChatEntry, type ChatEventBody, type ChatSnapshot, type LiveTurn, type PluginSet, type Question, type QuestionValue, type TurnEndEntry } from '@shapeshift/protocol';
 import { IDLE, isBusy, patchTurn, startTurn, UNDOING, type Activity } from './activity.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ const QUESTIONS_REPLY =
   "  and don't change the app in that reply; they answer in their next message. Don't ask what you can\n" +
   '  reasonably decide yourself.';
 
-/** What the chat sheet shows: a protocol chat event, before the host numbers and sends it. */
+/** What the chat sheet shows: a protocol chat event, before the host sends it. */
 export type ChatEmit = ChatEventBody;
 
 /** How a turn ended (the conversation's turn-end entry), plus the plugin set it left. */
@@ -152,6 +152,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   const setActivity = (next: Activity) => {
     activity = next;
     host.busy = isBusy(next);
+    if (next.kind !== 'turn') live = { phase: '', text: '' };
   };
   const updateTurn = (patch: Parameters<typeof patchTurn>[1]) => setActivity(patchTurn(activity, patch));
   const running = () => (activity.kind === 'turn' ? activity : null);
@@ -161,8 +162,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   const transcript: ChatEmit[] = []; // everything emitted, for tests / a chat history screen
   let offDevice: (() => void) | null = null; // attach()'s device listener
 
+  // The turn (or undo) running now, as far as it isn't in the conversation yet: what the agent said
+  // since its last reply entry and the last status phase. A phone that connects gets it in the snapshot.
+  let live: LiveTurn = { phase: '', text: '' };
+
   function emit(ev: ChatEmit) {
     transcript.push(ev);
+    if (ev.type === 'text') live.text += ev.delta ?? '';
+    else if (ev.type === 'status' && ev.phase) live = { ...live, ...(ev.turn !== undefined && { turn: ev.turn }), phase: ev.phase };
     host.broadcast({ t: 'chat', ...ev });
     for (const fn of listeners) fn(ev);
   }
@@ -170,7 +177,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   /** A conversation entry: kept, and sent to the phone as the chat event it has always been. */
   function add(entry: ChatEntry) {
     conversation.add(entry);
-    if (entry.type === 'reply') return; // the phone had it as text deltas
+    if (entry.type === 'user') live = { turn: entry.turn, phase: 'working', text: '' };
+    if (entry.type === 'reply') {
+      live.text = '';
+      return; // the phone had it as text deltas
+    }
     if (entry.type === 'reset') emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
     else emit(entry as unknown as ChatEmit);
   }
@@ -293,6 +304,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     /** The conversation so far (conversation.ts). */
     get entries() {
       return conversation.entries;
+    },
+    /** The conversation so far and the running turn, as the phone gets it when it connects. */
+    snapshot(): ChatSnapshot {
+      const busy = isBusy(activity) && live.phase;
+      return { t: 'chat-snapshot', entries: conversation.entries.slice(), ...(busy && { live: { ...live } }) };
     },
     /** What the bridge is doing now (activity.ts). */
     get activity() {
@@ -536,7 +552,10 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       return r;
     },
 
+    /** Handle the phone's messages, and send the phones this conversation (a new workspace's, after a switch). */
     attach() {
+      host.chatSnapshot = () => chat.snapshot();
+      host.broadcast(chat.snapshot());
       host.onChat = (_deviceId, text, images, locale) => {
         chat.send(text, images, { locale }).catch((e) => log('turn failed: ' + e));
       };
@@ -570,6 +589,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     /** Stop handling the phone's messages (the host switches to another workspace). */
     detach() {
       host.onChat = host.onAnswer = host.onStop = host.onUndo = host.onReset = null;
+      host.chatSnapshot = null;
       offDevice?.();
       offDevice = null;
     },

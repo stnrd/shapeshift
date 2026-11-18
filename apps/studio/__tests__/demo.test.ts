@@ -8,11 +8,11 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { createDeviceClient, createRuntime, ROOT, type ChatEvent, type DeviceClient, type History } from '@shapeshift/runtime';
+import { createDeviceClient, createRuntime, ROOT, type ChatEvent, type ChatSnapshot, type DeviceClient, type History } from '@shapeshift/runtime';
 import { BUNDLES } from '../src/demo/bundles.generated';
 import { createDemoHost } from '../src/demo/host';
 import { demoScript } from '../src/demo/script';
-import { handleHistory, handleHostEvent, type HostEvent } from '../src/state/events';
+import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '../src/state/events';
 import { dismissToast, getState, update } from '../src/state/store';
 
 const NO_PAUSES = { start: 0, think: 0, write: 0, word: 0, undo: 0 };
@@ -38,6 +38,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
   const store = { get: async (k: string) => kv.get(k), set: async (k: string, v: string) => void kv.set(k, v) };
   const host = createDemoHost({ script: demoScript, store, pace });
   const chat: ChatEvent[] = [];
+  const snapshots: ChatSnapshot[] = [];
   let history: History | null = null;
   const client = createDeviceClient({
     loader: rt.loader,
@@ -47,6 +48,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
     healthMs: 0,
     connect: () => host.connect(),
     onChat: (ev) => chat.push(ev),
+    onChatSnapshot: (s) => snapshots.push(s),
     onHistory: (h) => (history = h),
   });
   clients.push(client);
@@ -58,6 +60,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
     kv,
     client,
     chat,
+    snapshots,
     history: () => history!,
     plugins: () => Object.fromEntries([...rt.loader.current].map(([name, p]) => [name, p.hash])),
     screens: () => rt.screens().map((s) => s.name).sort(),
@@ -117,7 +120,7 @@ it('answers anything else with what the demo can do and how to leave it', async 
   const p = await demo();
   const end = await p.say('Add a leaderboard with my friends');
   expect(end).toMatchObject({ changed: false, suggestions: ['Change the background colour to red', 'Add a to-do list'] });
-  expect(end.commit).toBeUndefined();
+  expect(end.commit).toBe('demo-1'); // the checkpoint it stayed on, as with a real host
   const reply = p.chat.filter((e) => e.type === 'text' && e.turn === end.turn).map((e) => e.delta).join('');
   expect(reply).toContain('You’re in demo mode');
   expect(reply).toContain('- Change the background colour to red\n- Add a to-do list');
@@ -199,6 +202,19 @@ it('is still there after the app restarts, and does not send the opening message
   await again.client.idle();
   expect(again.plugins()).toEqual({ snake: BUNDLES.snakeRed.hash });
   expect(again.chat).toEqual([]);
+  // The chat comes back as a snapshot of the conversation, not as replayed events.
+  const kept = again.snapshots.at(-1)!;
+  expect(kept.live).toBeUndefined();
+  expect(kept.entries.map((e) => e.entry.type)).toEqual(['user', 'turn-end', 'user', 'turn-end']);
+  update({ items: [], progress: null, toast: null, sheet: { open: true, tab: 'chat' } });
+  handleSnapshot(kept);
+  expect(getState().items).toMatchObject([
+    { kind: 'user', text: 'Build a Snake game in Nokia 3310 style' },
+    { kind: 'change', checkpointId: 'demo-1' },
+    { kind: 'user', text: 'Make it red' },
+    { kind: 'change', checkpointId: 'demo-2' },
+  ]);
+  expect(getState().toast).toBeNull();
   expect(await again.say('Make it a to-do app')).toMatchObject({ commit: 'demo-3' });
 });
 

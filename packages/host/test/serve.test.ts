@@ -2,7 +2,7 @@
 //   - pre-checks run inside the chat turn: a plugin with a raw-text bug is held back (the phone
 //     keeps the previous version), the problem goes to the agent, the fix is pushed
 //   - undo from the phone rolls back the whole last turn (incl. fix rounds); undo again = redo
-//   - chat catch-up: a device that reconnects receives the chat messages it missed
+//   - chat catch-up: a device that reconnects gets the conversation as a snapshot
 //   - heartbeat: the host pings, the device answers; a device that hears nothing reconnects on its
 //     own, and the host drops a device that stops answering
 //   - wake(): reconnect immediately instead of after the backoff
@@ -110,15 +110,18 @@ describe('chat turns from the phone', () => {
 });
 
 describe('connection', () => {
-  it('a reconnecting phone gets the chat messages it missed, once', async () => {
+  it('a reconnecting phone gets the conversation as a snapshot; live events it missed are gone', async () => {
     phone.client.close();
     await waitFor(() => phone.client.status.state === 'disconnected');
     host.broadcast({ t: 'chat', type: 'text', turn: 99, delta: 'missed while offline' });
-    const before = phone.chat.length;
+    const chatBefore = phone.chat.length;
+    const snapshotsBefore = phone.snapshots.length;
     phone.client.connect();
-    expect(await waitFor(() => phone.chat.some((m) => m.delta === 'missed while offline'))).toBe(true);
+    expect(await waitFor(() => phone.snapshots.length > snapshotsBefore)).toBe(true);
+    expect(phone.snapshots.at(-1)).toEqual({ t: 'chat-snapshot', entries: [...chat.entries] });
     await sleep(300);
-    expect(phone.chat.length - before).toBe(1);
+    expect(phone.chat.length).toBe(chatBefore);
+    expect(phone.snapshots.length).toBe(snapshotsBefore + 1);
   });
 
   it('device side: a silent host is detected and the phone reconnects by itself', async () => {

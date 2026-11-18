@@ -5,9 +5,10 @@
 //
 // It has no agent and no compiler. What a message does comes from a script (script.ts): either a
 // change, made of plugins that were compiled when the app was built, or a plain answer. Checkpoints
-// follow the real host's rules (packages/host/src/host.ts, history()) and are kept in the store, so
-// the demo is still there after the app restarts.
-import { ROOT, sign, type ChatEvent, type DeviceMessage, type DeviceStore, type History, type HostMessage, type Socket } from '@shapeshift/runtime';
+// follow the real host's rules (packages/host/src/host.ts, history()) and are kept in the store, and
+// so is the conversation (like the real host's conversation.jsonl), so the demo is still there after
+// the app restarts.
+import { ROOT, sign, type ChatEntry, type ChatEvent, type ChatSnapshot, type DeviceMessage, type DeviceStore, type History, type HostMessage, type NumberedEntry, type Socket } from '@shapeshift/runtime';
 
 /** A compiled plugin: its code and the content hash of that code. */
 export interface Bundle {
@@ -46,6 +47,8 @@ interface Saved<App> {
   checkpoints: Checkpoint<App>[];
   current: number;
   undo: number | null;
+  /** The conversation, sent to the phone on connect. */
+  entries: NumberedEntry[];
 }
 
 export interface DemoHostOptions<App> {
@@ -64,14 +67,14 @@ const randomHex = () => Array.from({ length: 8 }, () => Math.floor(Math.random()
 
 export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOptions<App>) {
   const pace = { ...PACE, ...paceOpt };
-  const fresh = (): Saved<App> => ({ secret: randomHex(), checkpoints: [], current: -1, undo: null });
+  const fresh = (): Saved<App> => ({ secret: randomHex(), checkpoints: [], current: -1, undo: null, entries: [] });
   let saved = fresh();
   let loaded: Promise<void> | null = null;
   let live: Socket | null = null; // the device's current connection
   let pinger: ReturnType<typeof setInterval> | null = null;
   let busy = false;
   let rev = 0;
-  let seq = 0;
+  let running: NonNullable<ChatSnapshot['live']> | null = null; // the running turn or undo, for a snapshot
   let turns = 0;
   let pairing = 0; // a turn started under an earlier pairing stops
   let stops = 0; // and so does a turn the user stopped
@@ -81,14 +84,45 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     (loaded ??= (async () => {
       try {
         const kept = JSON.parse((await store.get(KEY)) ?? 'null') as Saved<App> | null;
-        if (kept?.secret) saved = kept;
+        if (kept?.secret) saved = { ...kept, entries: kept.entries ?? [] };
       } catch {}
     })());
   const save = () => store.set(KEY, JSON.stringify(saved)).catch(() => {});
   const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
   const send = (msg: HostMessage) => live?.onmessage?.({ data: JSON.stringify(msg) });
-  const chat = (ev: Omit<ChatEvent, 't' | 'seq'>) => send({ ...ev, t: 'chat', seq: ++seq } as ChatEvent);
+  const chat = (ev: Omit<ChatEvent, 't'>) => {
+    if (running && ev.type === 'text') running.text += ev.delta ?? '';
+    if (running && ev.type === 'status' && ev.phase) running.phase = String(ev.phase);
+    send({ ...ev, t: 'chat' } as ChatEvent);
+  };
+  /** A conversation entry: kept, and sent as the chat event the phone gets live (a reply came as text). */
+  const add = (entry: ChatEntry & { suggestions?: string[] }) => {
+    saved.entries.push({ seq: saved.entries.length + 1, at: Date.now(), entry });
+    save();
+    if (entry.type === 'reply') {
+      if (running) running.text = '';
+    } else chat(entry.type === 'reset' ? { type: 'status', phase: 'reset' } : (entry as Omit<ChatEvent, 't'>));
+  };
+  /** What the agent said so far in the running turn (a stopped turn keeps it). */
+  const said = (turn: number) => {
+    if (running?.text.trim()) add({ type: 'reply', turn, text: running.text });
+  };
+  /** How a turn ended, as the conversation keeps it. The demo has no checks, so most fields are empty. */
+  const ended = (turn: number, r: { outcome: 'succeeded' | 'interrupted'; changed: boolean; title?: string; details?: string[]; stopped?: boolean }): ChatEntry & { suggestions: string[] } => ({
+    type: 'turn-end',
+    turn,
+    outcome: r.outcome,
+    changed: r.changed,
+    ...(r.stopped && { stopped: true }),
+    commit: idOf(saved.current),
+    summary: { title: r.title ?? '', details: r.details ?? [] },
+    errors: {},
+    held: [],
+    fixes: 0,
+    ms: 0,
+    suggestions: script.suggestions(app()),
+  });
 
   const app = () => saved.checkpoints[saved.current]?.app ?? script.empty;
   const idOf = (i: number) => saved.checkpoints[i]?.id ?? ROOT;
@@ -131,7 +165,8 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     const stale = () => mine !== pairing || stopped !== stops;
     const turn = ++turns;
     try {
-      chat({ type: 'user', turn, text, ...(images?.length && { images: images.map(({ id }) => ({ id })) }) });
+      running = { turn, phase: 'working', text: '' };
+      add({ type: 'user', turn, text, ...(images?.length && { images: images.map(({ id }) => ({ id })) }) });
       chat({ type: 'status', turn, phase: 'working' });
       const r = script.respond(app(), text);
       await wait(pace.think);
@@ -145,7 +180,8 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
           await wait(pace.word);
           if (stale()) return;
         }
-        chat({ type: 'turn-end', turn, outcome: 'succeeded', changed: false, suggestions: script.suggestions(app()) });
+        said(turn);
+        add(ended(turn, { outcome: 'succeeded', changed: false }));
         return;
       }
 
@@ -158,9 +194,12 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
       saved.checkpoints.push({ id, title: r.title, summary: r.details.join('. '), at: Date.now(), app: r.app });
       goTo(saved.checkpoints.length - 1);
       sendHistory();
-      chat({ type: 'turn-end', turn, outcome: 'succeeded', commit: id, changed: true, summary: { title: r.title, details: r.details }, suggestions: script.suggestions(app()) });
+      add(ended(turn, { outcome: 'succeeded', changed: true, title: r.title, details: r.details }));
     } finally {
-      if (!stale()) busy = inTurn = false;
+      if (!stale()) {
+        busy = inTurn = false;
+        running = null;
+      }
     }
   }
 
@@ -171,29 +210,34 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     chat({ type: 'status', turn: turns, phase: 'stopping' });
     await wait(pace.undo);
     busy = inTurn = false;
-    chat({ type: 'turn-end', turn: turns, outcome: 'interrupted', stopped: true, changed: false, suggestions: script.suggestions(app()) });
+    said(turns);
+    running = null;
+    add(ended(turns, { outcome: 'interrupted', changed: false, stopped: true }));
   }
 
   async function undo() {
     if (busy) return chat({ type: 'error', message: 'The agent is still working; undo when it is done.' });
     if (saved.undo === null) return chat({ type: 'error', message: 'Nothing to undo.' });
     busy = true;
+    running = { phase: 'undoing', text: '' };
     const mine = pairing;
     chat({ type: 'status', phase: 'undoing' });
     await wait(pace.undo);
     if (mine !== pairing) return;
     busy = false;
+    running = null;
+    const from = idOf(saved.current);
     const to = saved.undo;
     goTo(to);
     const title = saved.checkpoints[to]?.title;
-    chat({ type: 'rolled-back', to: idOf(to), current: idOf(to), ...(title && { title }) });
+    add({ type: 'rolled-back', commit: from, to: idOf(to), current: idOf(to), ...(title && { title }) });
     sendHistory();
   }
 
   function reset() {
     if (busy) return chat({ type: 'error', message: 'The agent is still working; reset when it is done.' });
     goTo(-1);
-    chat({ type: 'status', phase: 'reset' });
+    add({ type: 'reset' });
     sendHistory();
   }
 
@@ -207,11 +251,13 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
           saved = fresh();
           pairing++;
           busy = inTurn = false;
+          running = null;
           await save();
         }
         send({ t: 'welcome', ...(first && { secret: saved.secret }), busy });
         sendState();
         sendHistory();
+        send({ t: 'chat-snapshot', entries: saved.entries, ...(running && { live: { ...running } }) });
         if (first) {
           const mine = pairing;
           await wait(pace.start);
