@@ -27,7 +27,7 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat catch-up: chat messages carry a `seq`; a device that reconnects sends the last seq it saw in
 // `hello.chatSeq` and gets what it missed (from an in-memory buffer of the last `chatKeep`).
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, ROOT, type CheckpointInfo, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatEvent, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,6 +35,8 @@ import type { AddressInfo } from 'node:net';
 import { basename, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
+import { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
+import { LOCK_FILE, pluginSetKey, readPluginSet, writePluginSet } from './plugin-set.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
@@ -58,29 +60,6 @@ export interface Project {
   /** The Studio binary this project's plugins are built and checked for. */
   fingerprint: Fingerprint;
   nativeManifest?: NativeManifest;
-}
-
-export interface Checkpoint {
-  commit: string;
-  subject: string;
-  /** Commit time, ms. */
-  at: number;
-  turn?: string | undefined;
-  session?: string | undefined;
-  message?: string | undefined;
-  'rollback-to'?: string | undefined;
-  /** Set on a reset commit. */
-  reset?: string | undefined;
-  /** HEAD when the turn started (shared by its fix rounds). */
-  base?: string | undefined;
-  title?: string | undefined;
-  summary?: string | undefined;
-}
-
-/** The checkpoint list for the phone, plus the commit undo restores. */
-export interface HistoryResult extends Omit<History, 't'> {
-  /** The commit `undo` rolls back to; null when there is nothing to undo. */
-  undoCommit: string | null;
 }
 
 export type CompileResult =
@@ -158,7 +137,7 @@ export async function createHost({
     if (!existsSync(join(dir, '.git'))) {
       git('init', '-q', '-b', 'main');
       writeFileSync(join(dir, '.gitignore'), '.shapeshift/\nnode_modules/\n.opencode/\n');
-      if (!existsSync(join(dir, 'plugins.lock.json'))) writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+      if (!existsSync(join(dir, LOCK_FILE))) writePluginSet(dir, {});
       git('add', '-A');
       git('commit', '-q', '-m', 'init');
     }
@@ -175,14 +154,13 @@ export async function createHost({
   const stats = { compiles: 0, codeSent: 0, codeBytes: 0 };
   const chatLog: (ChatEvent & { seq: number })[] = [];
   let chatSeq = Date.now(); // monotonic across host restarts
-  const deviceLog: HostEvent[] = []; // feed for the agent's "get errors / get logs" tool (item 15)
   let rev = Date.now(); // monotonic across host restarts, so devices never ignore a restarted host's state
 
   const send = (ws: WebSocket, msg: HostMessage) => ws.send(JSON.stringify(msg));
   const emit = (e: HostEvent) => {
     for (const fn of listeners) fn(e);
   };
-  const readLock = () => JSON.parse(readFileSync(join(dir, 'plugins.lock.json'), 'utf8')) as PluginSet;
+  const readLock = () => readPluginSet(dir);
   const pluginNames = () =>
     existsSync(join(dir, 'plugins'))
       ? readdirSync(join(dir, 'plugins'), { withFileTypes: true })
@@ -227,13 +205,13 @@ export async function createHost({
   const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, workspace, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
 
   const lockAt = (commit: string | undefined) => {
-    if (!commit) return '{}';
+    if (!commit) return pluginSetKey({});
     let lock = locks.get(commit);
     if (lock === undefined) {
       try {
-        lock = JSON.stringify(Object.entries(JSON.parse(git('show', `${commit}:plugins.lock.json`)) as PluginSet).sort());
+        lock = pluginSetKey(JSON.parse(git('show', `${commit}:${LOCK_FILE}`)) as PluginSet);
       } catch {
-        lock = '[]';
+        lock = pluginSetKey({});
       }
       locks.set(commit, lock);
     }
@@ -279,7 +257,6 @@ export async function createHost({
       return project;
     },
     stats,
-    deviceLog,
     devices,
     on(fn: (e: HostEvent) => void) {
       listeners.add(fn);
@@ -288,7 +265,8 @@ export async function createHost({
       };
     },
     /** Set by the chat bridge (chat.ts). */
-    onChat: null as ((deviceId: string, text: string, images: Attachment[]) => void) | null,
+    /** Set by the chat bridge. `locale`: the language of the phone that sent it (BCP 47, e.g. "nl-NL"), if it said. */
+    onChat: null as ((deviceId: string, text: string, images: Attachment[], locale: string | null) => void) | null,
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
@@ -299,8 +277,6 @@ export async function createHost({
     /** Set by the chat bridge: the user answered the agent's question. */
     onAnswer: null as ((deviceId: string, id: string, answer: Record<string, QuestionValue>) => void) | null,
     connected: () => [...sessions.keys()],
-    /** The language of the phone that connected last (BCP 47, e.g. "nl-NL"); null if it didn't say. */
-    locale: null as string | null,
     get port() {
       return address().port;
     },
@@ -359,7 +335,7 @@ export async function createHost({
       const lock = readLock();
       for (const [name, r] of Object.entries(results)) if (r.ok) lock[name] = r.hash;
       for (const name of Object.keys(lock)) if (!pluginNames().includes(name)) delete lock[name];
-      writeFileSync(join(dir, 'plugins.lock.json'), JSON.stringify(lock, null, 2) + '\n');
+      writePluginSet(dir, lock);
       const sha = commit(`turn ${turn ?? '?'}: ${prompt.split('\n')[0]!.slice(0, 72)}`, {
         'Shapeshift-Turn': turn,
         'Shapeshift-Session': session,
@@ -395,64 +371,8 @@ export async function createHost({
         });
     },
 
-    /**
-     * The checkpoint list, from git. Walks the log oldest first, tracking which entry the app is on
-     * after each commit:
-     * - a turn's commits (its fix rounds, grouped by Shapeshift-Base) make one entry, if together
-     *   they changed the lock; a turn that only asked or answered something makes none
-     * - a rollback puts the app where it was after the target commit; a reset on the empty app
-     * - a new entry made while the app is on an older one marks the ones after it as skipped
-     * Undo after a turn goes back to where that turn started; after a rollback or reset it undoes
-     * that (redo).
-     */
-    history(): HistoryResult {
-      const cps = host.checkpoints().reverse();
-      const entries: CheckpointInfo[] = [];
-      const pos = new Map<string, number>(); // commit -> entry index the app was on after it (-1 = empty app)
-      const undoOf = new Map<string, string | null>(); // commit -> the commit undo restores
-      let current = -1;
-      let group: { key: string; start: string | undefined; startPos: number; entry: number | null } | null = null;
-      cps.forEach((c, i) => {
-        const prev = cps[i - 1]?.commit;
-        if (c['rollback-to'] || c.reset) {
-          current = c.reset ? -1 : (pos.get(c['rollback-to']!) ?? current);
-          if (current >= 0) delete entries[current]!.skipped;
-          undoOf.set(c.commit, prev ?? null);
-          group = null;
-        } else if (c.turn) {
-          // Old checkpoints have no Base: consecutive commits of the same turn number are one turn.
-          const key = c.base ?? (group && !group.key.startsWith('base:') && cps[i - 1]?.turn === c.turn ? group.key : 'turn:' + c.commit);
-          const k = c.base ? 'base:' + key : key;
-          if (group?.key !== k) group = { key: k, start: prev, startPos: current, entry: null };
-          const changed = lockAt(c.commit) !== lockAt(group.start);
-          if (changed) {
-            if (group.entry === null) {
-              for (let j = current + 1; j < entries.length; j++) entries[j]!.skipped = true;
-              group.entry = entries.push({ id: c.commit, title: '', at: c.at }) - 1;
-            }
-            const title = c.title ?? c.subject.replace(/^turn [^:]*: /, '').replace(/ \(fix \d+\)$/, '');
-            entries[group.entry] = { ...entries[group.entry]!, id: c.commit, title, at: c.at, ...(c.summary && { summary: c.summary }) };
-            current = group.entry;
-            undoOf.set(c.commit, group.start ?? null);
-          } else {
-            if (group.entry !== null && group.entry === entries.length - 1) {
-              // A fix round undid the turn's change after all.
-              entries.pop();
-              group.entry = null;
-              current = group.startPos;
-            }
-            undoOf.set(c.commit, prev ? (undoOf.get(prev) ?? null) : null);
-          }
-        } else {
-          undoOf.set(c.commit, null); // init
-        }
-        pos.set(c.commit, current);
-      });
-      const idAt = (n: number | undefined) => (n === undefined || n < 0 ? ROOT : entries[n]!.id);
-      const head = cps.at(-1)?.commit;
-      const undoCommit = head ? (undoOf.get(head) ?? null) : null;
-      return { checkpoints: entries, current: idAt(current), undo: undoCommit ? idAt(pos.get(undoCommit)) : null, undoCommit };
-    },
+    /** The checkpoint list, from git (rules in history.ts). */
+    history: (): HistoryResult => checkpointHistory(host.checkpoints().reverse(), lockAt),
 
     /**
      * Restore the workspace to checkpoint `target` as a new commit and push that state. Returns the
@@ -483,7 +403,7 @@ export async function createHost({
     reset(): { commit: string } {
       rmSync(join(dir, 'plugins'), { recursive: true, force: true });
       mkdirSync(join(dir, 'plugins'), { recursive: true });
-      writeFileSync(join(dir, 'plugins.lock.json'), '{}\n');
+      writePluginSet(dir, {});
       const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });
       pushState({ force: true });
       return { commit: sha };
@@ -539,6 +459,7 @@ export async function createHost({
   wss.on('connection', (ws, req) => {
     const nonce = randomBytes(16).toString('hex');
     let deviceId: string | null = null;
+    let locale: string | null = null; // this phone's language, from its hello
     lastSeen.set(ws, Date.now());
     const reject = (reason: string, extra: Record<string, unknown> = {}) => {
       log(`device rejected (${reason}) from ${req.socket.remoteAddress}${Object.keys(extra).length ? ' ' + JSON.stringify(extra) : ''}`);
@@ -578,7 +499,7 @@ export async function createHost({
         }
         deviceId = id;
         // Goes into the agent's prompt, so only a well-formed language tag is accepted.
-        if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) host.locale = msg.locale;
+        if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) locale = msg.locale;
         sessions.get(deviceId)?.terminate();
         sessions.set(deviceId, ws);
         send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
@@ -606,7 +527,7 @@ export async function createHost({
         const { saved, problems } = saveAttachments(dir, msg.images);
         for (const message of problems) host.broadcast({ t: 'chat', type: 'error', message });
         if (problems.length) log(`chat images: ${problems.join(' ')}`);
-        host.onChat?.(deviceId, String(msg.text ?? ''), saved);
+        host.onChat?.(deviceId, String(msg.text ?? ''), saved, locale);
       } else if (msg.t === 'answer' && typeof msg.id === 'string' && msg.answer && typeof msg.answer === 'object') {
         host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {
@@ -617,7 +538,6 @@ export async function createHost({
         host.onReset?.(deviceId);
       } else if (msg.t === 'applied' || msg.t === 'event') {
         const entry = { deviceId, at: Date.now(), ...msg } as HostEvent;
-        deviceLog.push(entry);
         emit(entry);
       }
     });

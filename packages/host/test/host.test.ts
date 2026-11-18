@@ -6,8 +6,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sign } from '../src/crypto.ts';
-import { createHost, type Host } from '../src/host.ts';
-import { makeWorkspace, memoryStore, quietConsoleError, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
+import { createHost, type Host, type HostEvent } from '../src/host.ts';
+import { makeWorkspace, memoryStore, quietConsoleError, recordEvents, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
 
 const fingerprint = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: 'fake-haptics@14.0.0' };
 const ws = makeWorkspace({ name: 'demo', fingerprint, nativeManifest: { 'fake-haptics': '14.0.0' } });
@@ -16,6 +16,7 @@ const committed = () => JSON.parse(store.kv.get('committed') ?? '{}') as Record<
 const turn = (n: number, prompt: string) => host.checkpoint({ turn: n, prompt, session: 'claude-agent-sdk:sess-A', message: `msg-${n}` });
 
 let host: Host;
+let deviceLog: HostEvent[];
 let pairing: { url: string; token: string };
 let app: ReturnType<typeof startPhone>;
 let restore: () => void;
@@ -24,6 +25,7 @@ const cp: Record<number, Awaited<ReturnType<Host['checkpoint']>>> = {};
 beforeAll(async () => {
   restore = quietConsoleError(/agent wrote a bug|The above error|react-test-renderer is deprecated/); // the crash is on purpose
   host = await createHost({ dir: ws.dir });
+  deviceLog = recordEvents(host);
   pairing = host.pairing();
   app = startPhone({ fingerprint, store });
 });
@@ -55,9 +57,9 @@ describe('turns, crashes and checkpoints', () => {
   it('turn 3: a render crash rolls the phone back to v2 and the host gets the error', async () => {
     ws.copy('workouts', 'plugins/workouts-broken.tsx');
     cp[3] = await turn(3, 'make it fancy');
-    expect(await waitFor(() => host.deviceLog.some((e) => e.t === 'event' && e.type === 'rolled-back' && e.hash === cp[2]!.lock.workouts))).toBe(true);
+    expect(await waitFor(() => deviceLog.some((e) => e.t === 'event' && e.type === 'rolled-back' && e.hash === cp[2]!.lock.workouts))).toBe(true);
     expect(app.title()).toBe('Workouts v2');
-    const crash = host.deviceLog.find((e) => e.t === 'event' && e.type === 'render-error');
+    const crash = deviceLog.find((e) => e.t === 'event' && e.type === 'render-error');
     expect(crash).toMatchObject({ error: 'agent wrote a bug', hash: cp[3]!.lock.workouts });
   });
 
@@ -95,7 +97,7 @@ describe('turns, crashes and checkpoints', () => {
 
   it('rolling back to a broken checkpoint retries it; the phone falls back again', async () => {
     await host.rollback(cp[3]!.commit);
-    expect(await waitFor(() => host.deviceLog.filter((e) => e.t === 'event' && e.type === 'render-error').length === 2)).toBe(true);
+    expect(await waitFor(() => deviceLog.filter((e) => e.t === 'event' && e.type === 'render-error').length === 2)).toBe(true);
     expect(await waitFor(() => app.title() === 'Workouts v2')).toBe(true);
     await host.rollback(cp[2]!.commit);
     await waitFor(() => committed().workouts === cp[2]!.lock.workouts);
@@ -117,6 +119,7 @@ describe('offline, restarts and security', () => {
   });
 
   let host2: Host;
+  let deviceLog2: HostEvent[];
   let app2: ReturnType<typeof startPhone>;
 
   it('app restart while the host is down: runs the last committed plugins from the cache', async () => {
@@ -131,9 +134,10 @@ describe('offline, restarts and security', () => {
 
   it('restarted host: the phone signs in with its stored secret and downloads nothing', async () => {
     host2 = await createHost({ dir: ws.dir });
+    deviceLog2 = recordEvents(host2);
     app2.client.connect(host2.pairing().url);
     expect(await waitFor(() => app2.client.status.state === 'connected')).toBe(true);
-    expect(await waitFor(() => host2.deviceLog.some((e) => e.t === 'applied'))).toBe(true);
+    expect(await waitFor(() => deviceLog2.some((e) => e.t === 'applied'))).toBe(true);
     expect(host2.stats.codeSent).toBe(0);
   });
 
@@ -163,8 +167,10 @@ describe('offline, restarts and security', () => {
     host2._send('phone-1', { t: 'code', hash: 'deadbeefdeadbeef', code: 'module.exports = 1', mac: 'x' });
     const code = readFileSync(join(ws.dir, '.shapeshift/cache', cp[1]!.lock.workouts + '.js'), 'utf8');
     host2._send('phone-1', { t: 'code', hash: cp[1]!.lock.workouts!, code, mac: '0'.repeat(64) });
-    const rejected = () => host2.deviceLog.filter((e) => e.t === 'event' && e.type === 'code-rejected').map((e) => (e as { reason?: string }).reason);
+    const rejected = () => deviceLog2.filter((e) => e.t === 'event' && e.type === 'code-rejected').map((e) => (e as { reason?: string }).reason);
     expect(await waitFor(() => app2.client.status.codeRejected === 2)).toBe(true);
+    // The phone's reports are still on their way to the host.
+    expect(await waitFor(() => rejected().length === 2)).toBe(true);
     expect(rejected()).toEqual(['hash-mismatch', 'bad-mac']);
   });
 
