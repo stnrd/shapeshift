@@ -1,3 +1,6 @@
 packages:
   - packages/*
   - apps/*
+
+patchedDependencies:
+  react-native-webview@17.1.0: patches/react-native-webview@17.1.0.patch
