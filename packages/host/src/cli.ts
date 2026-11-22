@@ -313,7 +313,13 @@ export async function main(argv: string[]) {
           name: 'workspace-new',
           args: '<name>',
           label: 'make a new, empty workspace and switch to it',
-          run: (args, reply) => void openWorkspace(workspaces.create(args), reply),
+          run: (args, reply) => {
+            try {
+              void openWorkspace(workspaces.create(args), reply);
+            } catch (e) {
+              reply((e as Error).message);
+            }
+          },
         },
         {
           name: 'workspace-open',
