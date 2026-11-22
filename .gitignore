@@ -5,3 +5,6 @@ dist/
 
 # Built by the host at run time (pre-check bundle)
 packages/host/build/
+
+# Confidential planning notes, kept out of git
+docs/
