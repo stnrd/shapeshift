@@ -27,7 +27,7 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat: the host keeps no chat itself. On connect a device gets the chat bridge's snapshot (the
 // stored conversation, plus the running turn), then the chat events as they happen.
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatSnapshot, type CommandInfo, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -272,6 +272,10 @@ export async function createHost({
     onStop: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the phone asked to start from scratch (/reset). */
     onReset: null as ((deviceId: string) => void) | null,
+    /** Set by the CLI: the menu commands a phone may run (sent in welcome), and what runs them. */
+    commands: [] as CommandInfo[],
+    /** `reply` sends what the command prints to the phone that ran it; it may be called later, or more than once. */
+    onCommand: null as ((deviceId: string, name: string, args: string, reply: (text: string) => void) => void) | null,
     /** Set by the chat bridge: the user answered the agent's question. */
     onAnswer: null as ((deviceId: string, id: string, answer: Record<string, QuestionValue>) => void) | null,
     connected: () => [...sessions.keys()],
@@ -491,7 +495,7 @@ export async function createHost({
         if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) locale = msg.locale;
         sessions.get(deviceId)?.terminate();
         sessions.set(deviceId, ws);
-        send(ws, { t: 'welcome', busy: host.busy, ...(newSecret && { secret: newSecret }) });
+        send(ws, { t: 'welcome', busy: host.busy, commands: host.commands, ...(newSecret && { secret: newSecret }) });
         send(ws, stateMessage());
         send(ws, historyMessage());
         const snapshot = host.chatSnapshot?.();
@@ -525,6 +529,9 @@ export async function createHost({
         host.onStop?.(deviceId);
       } else if (msg.t === 'reset') {
         host.onReset?.(deviceId);
+      } else if (msg.t === 'command' && host.commands.some((c) => c.name === msg.name)) {
+        const name = msg.name;
+        host.onCommand?.(deviceId, name, String(msg.args ?? '').trim(), (text) => send(ws, { t: 'command-reply', name, text }));
       } else if (msg.t === 'applied' || msg.t === 'event') {
         const entry = { deviceId, at: Date.now(), ...msg } as HostEvent;
         emit(entry);

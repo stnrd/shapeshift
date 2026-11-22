@@ -56,6 +56,8 @@ export {
   type ChatEvent,
   type ChatImage,
   type ChatSnapshot,
+  type CommandInfo,
+  type CommandReply,
   type DeviceMessage,
   type History,
   type HostMessage,

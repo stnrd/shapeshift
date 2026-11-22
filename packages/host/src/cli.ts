@@ -6,6 +6,7 @@
 // While it runs, a numbered menu (menu.ts) offers: 1 reset the workspace, 2 pair a device, 0 quit,
 // and /workspace-* commands to list the workspaces (apps) and switch between them (workspaces.ts).
 // Each workspace has its own agent: a switch closes it and starts one in the new workspace.
+// The /workspace-* commands also run from the phone's chat bar ("/" lists them there).
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -308,11 +309,12 @@ export async function main(argv: string[]) {
   };
   const workspaceItems: MenuItem[] = workspaces
     ? [
-        { key: '3', name: 'workspace-list', label: 'list the workspaces (one app each)', run: listWorkspaces },
+        { key: '3', name: 'workspace-list', label: 'list the workspaces (one app each)', phone: true, run: listWorkspaces },
         {
           name: 'workspace-new',
           args: '<name>',
           label: 'make a new, empty workspace and switch to it',
+          phone: true,
           run: (args, reply) => {
             try {
               void openWorkspace(workspaces.create(args), reply);
@@ -325,6 +327,7 @@ export async function main(argv: string[]) {
           name: 'workspace-open',
           args: '<number|name>',
           label: 'switch to a workspace; the phone switches with it',
+          phone: true,
           run: (args, reply) => {
             if (!args) return reply('which workspace? Give its number from /workspace-list');
             try {
@@ -338,6 +341,7 @@ export async function main(argv: string[]) {
           name: 'workspace-rename',
           args: '<number> <name>',
           label: 'rename a workspace',
+          phone: true,
           run: (args, reply) =>
             withWorkspace(args, reply, (w, name) => {
               const old = w.name;
@@ -367,6 +371,16 @@ export async function main(argv: string[]) {
     ...workspaceItems,
     { key: '0', name: 'quit', label: 'quit', run: () => void shutdown() },
   ], console.log, log);
+  // The phone lists the same commands when "/" is typed in its chat bar; what they print goes to
+  // the terminal too.
+  host.commands = menu.phone();
+  host.onCommand = (deviceId, name, args, reply) => {
+    log(`device ${deviceId}: /${name}${args ? ' ' + args : ''}`);
+    menu.run(name, args, (text) => {
+      log(text);
+      reply(text);
+    });
+  };
   await showScreen();
 
   if (process.stdin.isTTY || !process.stdin.readableEnded) {

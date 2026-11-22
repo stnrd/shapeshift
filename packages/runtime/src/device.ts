@@ -8,6 +8,8 @@ import {
   PROTOCOL,
   type ChatEvent,
   type ChatSnapshot,
+  type CommandInfo,
+  type CommandReply,
   type ChatImage,
   type DeviceMessage,
   type Fingerprint,
@@ -75,6 +77,10 @@ export interface DeviceClientOptions {
   onChat?: (msg: ChatEvent) => void;
   /** The conversation so far: on connect and after a workspace switch. The chat is built from it, then follows onChat. */
   onChatSnapshot?: (msg: ChatSnapshot) => void;
+  /** The host's menu commands the phone may run (from its welcome, on every connect); [] from an older host. */
+  onCommands?: (commands: CommandInfo[]) => void;
+  /** What a command this phone ran (command()) printed. */
+  onCommandReply?: (msg: CommandReply) => void;
   /** The host's checkpoint list; also called at boot with the last one received (kept in the store). */
   onHistory?: (msg: History) => void;
   /** Called on every status change (connecting / connected / disconnected / rejected). */
@@ -235,6 +241,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
         backoff = 250;
         status.attempts = 0;
         status.hostBusy = msg.busy === true;
+        o.onCommands?.(Array.isArray(msg.commands) ? msg.commands : []);
         setState('connected');
         break;
       case 'state': {
@@ -255,6 +262,9 @@ export function createDeviceClient(o: DeviceClientOptions) {
         break;
       case 'chat':
         o.onChat?.(msg);
+        break;
+      case 'command-reply':
+        o.onCommandReply?.(msg);
         break;
       case 'code': {
         const okHash = contentHash(msg.code) === msg.hash;
@@ -420,6 +430,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
     /** Remove every plugin from the workspace on the computer (undoable). */
     reset() {
       send({ t: 'reset' });
+    },
+    /** Run one of the host's menu commands (onCommands): `/workspace-open 2` is ('workspace-open', '2'). */
+    command(name: string, args = '') {
+      send({ t: 'command', name, args });
     },
     /** Answer the agent's open question (chat event 'question'): field key -> value. */
     answer(id: string, answer: Record<string, QuestionValue>) {

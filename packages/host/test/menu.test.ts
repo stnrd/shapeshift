@@ -74,6 +74,30 @@ describe('serve menu', () => {
     expect(out.at(-1)).toContain('unknown command "/nope"');
   });
 
+  it('offers the phone items without a confirm, and runs only those for it', () => {
+    const calls: string[] = [];
+    const replies: string[] = [];
+    const menu = createMenu(
+      [
+        { key: '1', name: 'reset', label: 'reset', confirm: 'Sure?', phone: true, run: () => calls.push('reset') },
+        { key: '2', name: 'pair', label: 'pair', run: () => calls.push('pair') },
+        { key: '3', name: 'workspace-list', label: 'list', phone: true, run: (_a, reply) => reply('the list') },
+        { name: 'workspace-open', args: '<number|name>', label: 'open', phone: true, run: (a) => calls.push('open:' + a) },
+      ],
+      () => {},
+    );
+    expect(menu.phone()).toEqual([
+      { name: 'workspace-list', label: 'list' },
+      { name: 'workspace-open', label: 'open', args: '<number|name>' },
+    ]);
+    expect(menu.run('workspace-open', '2', (t) => replies.push(t))).toBe(true);
+    expect(menu.run('workspace-list', '', (t) => replies.push(t))).toBe(true);
+    expect(menu.run('reset', '', (t) => replies.push(t))).toBe(false);
+    expect(menu.run('pair', '', (t) => replies.push(t))).toBe(false);
+    expect(calls).toEqual(['open:2']);
+    expect(replies).toEqual(['the list']);
+  });
+
   it('items print to `reply`, the menu itself to `out`', () => {
     const out: string[] = [];
     const replies: string[] = [];

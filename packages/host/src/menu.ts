@@ -4,6 +4,12 @@
 // name is passed to the item (`/workspace-open 2`). Items without a number are only listed as
 // commands. An item with `confirm` asks first and only runs if the next line is "y" (reset is one
 // keystroke away, so it is not run by accident).
+//
+// Items marked `phone` can also be run from the phone's chat bar (`/workspace-open 2`): the host
+// sends their names and labels to the phone, which lists them when "/" is typed (phone()), and runs
+// them with run() when the phone asks. What they print goes back to the phone.
+
+import type { CommandInfo } from '@shapeshift/protocol';
 
 export interface MenuItem {
   /** The number to type; items without one are commands only (`/name`). */
@@ -14,6 +20,8 @@ export interface MenuItem {
   args?: string;
   /** Question asked before running; the item runs only if the answer is yes. */
   confirm?: string;
+  /** Also offered on the phone. Not for items with `confirm`: the phone doesn't ask. */
+  phone?: boolean;
   /**
    * `args`: the rest of the line after the name, trimmed ("" after a number). `reply`: where to
    * print what it has to say (the terminal, or the phone that ran it).
@@ -55,5 +63,16 @@ export function createMenu(items: MenuItem[], out: (text: string) => void = cons
     item.run(item.key === input ? '' : args, reply);
   }
 
-  return { render, handle };
+  const phoneItems = items.filter((i) => i.phone && !i.confirm);
+  /** The commands the phone may run, for its list. */
+  const phone = (): CommandInfo[] => phoneItems.map(({ name, label, args }) => ({ name, label, ...(args && { args }) }));
+  /** Run a command the phone asked for; false if it isn't one of phone(). */
+  function run(name: string, args: string, reply: (text: string) => void) {
+    const item = phoneItems.find((i) => i.name === name);
+    if (!item) return false;
+    item.run(args, reply);
+    return true;
+  }
+
+  return { render, handle, phone, run };
 }

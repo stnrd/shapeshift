@@ -4,7 +4,7 @@
 //   host   -> device  challenge { nonce, hostId }
 //   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
 //   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry)
-//   host   -> device  welcome   { secret?, busy? } secret only on first pairing; busy = an agent turn is running
+//   host   -> device  welcome   { secret?, busy?, commands? } secret only on first pairing; busy = an agent turn is running
 //   host   -> device  state     { rev, workspace, checkpoint, plugins: { name: hash } }   desired state
 //   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
 //   device -> host    need      { hashes[] }       code missing from the device cache
@@ -18,6 +18,8 @@
 //   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
 //   device -> host    reset     start from scratch: remove every plugin from the workspace (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
+//   device -> host    command   { name, args }     a /command typed in the chat bar (one of welcome.commands)
+//   host   -> device  command-reply { name, text }  what the command printed; may come more than once, or later
 //   host   -> device  ping      heartbeat; device answers pong
 //
 // The host sends desired state, not commands: rollback, reconnect and first boot all use the
@@ -79,6 +81,11 @@ export interface Welcome {
    * would otherwise keep waiting for the end of a turn the host no longer knows about.
    */
   busy?: boolean;
+  /**
+   * The host's terminal menu commands the phone may run too (`command`), in menu order. The phone
+   * lists them when "/" is typed in the chat bar, next to its own (/unpair).
+   */
+  commands?: CommandInfo[];
 }
 
 export interface State {
@@ -320,6 +327,22 @@ export interface LiveTurn {
   text: string;
 }
 
+/** A command of the host's terminal menu (`/name args`), as the phone lists it. */
+export interface CommandInfo {
+  name: string;
+  /** What it does, as the terminal menu says it. */
+  label: string;
+  /** What it takes, e.g. "<name>"; missing when it takes nothing. */
+  args?: string;
+}
+
+/** What a command the phone ran printed, for the device that ran it. */
+export interface CommandReply {
+  t: "command-reply";
+  name: string;
+  text: string;
+}
+
 export type HostMessage =
   | Challenge
   | Reject
@@ -329,6 +352,7 @@ export type HostMessage =
   | Ping
   | History
   | ChatSnapshot
+  | CommandReply
   | ChatEvent;
 
 // ---------------- device -> host ----------------
@@ -422,6 +446,14 @@ export interface Answer {
   answer: Record<string, QuestionValue>;
 }
 
+/** Run a command of the host's menu (one of welcome.commands): `/workspace-open 2`. */
+export interface Command {
+  t: "command";
+  name: string;
+  /** The rest of the line after the name, trimmed. */
+  args: string;
+}
+
 export interface Pong {
   t: "pong";
   at: number;
@@ -437,4 +469,5 @@ export type DeviceMessage =
   | Stop
   | Reset
   | Answer
+  | Command
   | Pong;
