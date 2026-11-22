@@ -62,10 +62,11 @@ export function sendMessage(text: string) {
     return false;
   }
   const images = getState().attachments;
+  // The host echoes only the ids; the chat shows the images from here. Set before sending: an echo
+  // can arrive inside client.chat() (the demo host does), and it must find them.
+  for (const { id, uri, width, height } of images) sentImages.set(id, { id, uri, width, height });
   if (images.length) client.chat(text, images.map(({ id, mime, base64 }) => ({ id, mime, data: base64 })));
   else client.chat(text);
-  // The host echoes only the ids; the chat shows the images from here.
-  for (const { id, uri, width, height } of images) sentImages.set(id, { id, uri, width, height });
   if (images.length) update({ attachments: [] });
   return true;
 }

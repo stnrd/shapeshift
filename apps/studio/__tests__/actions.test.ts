@@ -38,6 +38,21 @@ it('sends picked images with the message and shows them when the host echoes the
   });
 });
 
+it('shows the images when the host echoes the message before the chat call returns', async () => {
+  // The demo host answers synchronously, so its echo arrives inside client.chat().
+  (launchImageLibrary as jest.Mock).mockResolvedValueOnce({ assets: [asset(1)] });
+  await attachImages('library');
+  const [a] = getState().attachments;
+  mockClient.chat.mockImplementationOnce((text: string) => handleHostEvent({ type: 'user', turn: 1, text, images: [{ id: a!.id }] }));
+
+  sendMessage('echoed at once');
+  expect(getState().items.at(-1)).toMatchObject({
+    kind: 'user',
+    text: 'echoed at once',
+    images: [{ id: a!.id, uri: 'file:///p1.jpg', width: 1200, height: 800 }],
+  });
+});
+
 it('picks no more than 4 images per message', async () => {
   (launchImageLibrary as jest.Mock).mockResolvedValueOnce({ assets: [asset(1), asset(2), asset(3)] });
   await attachImages('library');
