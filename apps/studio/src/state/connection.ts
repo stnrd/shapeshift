@@ -10,7 +10,7 @@ import { deviceLocale, t } from '../i18n';
 import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from './events';
-import { dismissToast, getState, resetState, showToast, update } from './store';
+import { dismissToast, getState, nextId, pushItem, resetState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
 
@@ -90,6 +90,9 @@ export function startStudio() {
       // The conversation the computer keeps: the chat is built from it on connect.
       onChatSnapshot: (msg) => hot.client === client && handleSnapshot(msg),
       onHistory: (h) => hot.client === client && handleHistory(h),
+      // The computer's terminal menu, so "/" in the chat bar lists the same commands.
+      onCommands: (commands) => hot.client === client && update({ hostCommands: commands }),
+      onCommandReply: (m) => hot.client === client && pushItem({ kind: 'output', id: nextId('o'), command: m.name, text: m.text, at: Date.now() }),
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
       // Each workspace on the computer is its own app, with its own data on the phone.
       onWorkspace: (w) => runtime.switchApp(w),

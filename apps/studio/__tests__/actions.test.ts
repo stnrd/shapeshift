@@ -1,10 +1,10 @@
 // What the UI can do, with a fake connection to the host.
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { answerQuestion, attachImages, closeSheet, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
+import { answerQuestion, attachImages, closeSheet, commands, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
 import { handleHostEvent } from '../src/state/events';
 import { getState, update, type Item } from '../src/state/store';
 
-const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), reset: jest.fn(), stop: jest.fn() };
+const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
 let mockOnline = true;
 jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn() }));
 
@@ -13,7 +13,7 @@ const question = (questionId: string, state: 'open' | 'sent' | 'closed'): Item =
 beforeEach(() => {
   mockOnline = true;
   jest.clearAllMocks();
-  update({ items: [], progress: null, undoId: 'aaa', link: 'connected', toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
+  update({ items: [], progress: null, undoId: 'aaa', link: 'connected', hostCommands: [], toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
 });
 
 const asset = (n: number) => ({ uri: `file:///p${n}.jpg`, base64: `AAA${n}`, type: 'image/jpeg', width: 1200, height: 800 });
@@ -84,10 +84,44 @@ it('sends a message only while connected', () => {
   expect(getState().items.at(-1)).toMatchObject({ kind: 'notice', tone: 'error' });
 });
 
-it('knows the hidden commands, whatever their case and spacing', () => {
+it('knows the commands, whatever their case and spacing', () => {
   expect(isCommand(' /RESET ')).toBe(true);
   expect(isCommand('/unpair')).toBe(true);
   expect(isCommand('reset')).toBe(false);
+  expect(isCommand('/reset everything')).toBe(false); // takes nothing: a message for the agent
+  expect(isCommand('/workspace-list')).toBe(false); // not until the computer offers it
+});
+
+const hostCommands = [
+  { name: 'workspace-list', label: 'list the workspaces (one app each)' },
+  { name: 'workspace-open', label: 'switch to a workspace; the phone switches with it', args: '<number|name>' },
+];
+
+it('lists the commands in the terminal menu order: reset, the computer’s, unpair', () => {
+  expect(commands().map((c) => c.name)).toEqual(['reset', 'unpair']);
+  update({ hostCommands: [...hostCommands, { name: 'reset', label: 'from the computer' }] });
+  expect(commands().map((c) => c.name)).toEqual(['reset', 'workspace-list', 'workspace-open', 'unpair']);
+  expect(commands()[2]).toEqual(hostCommands[1]);
+});
+
+it('runs the computer’s commands there, with what follows the name', () => {
+  update({ hostCommands });
+  expect(sendMessage('/Workspace-Open  Snake game ')).toBe(true);
+  expect(sendMessage('/workspace-list')).toBe(true);
+  expect(mockClient.command.mock.calls).toEqual([
+    ['workspace-open', 'Snake game'],
+    ['workspace-list', ''],
+  ]);
+  expect(mockClient.chat).not.toHaveBeenCalled();
+  sendMessage('/workspace-delete 2'); // not a command: the agent gets it
+  expect(mockClient.chat).toHaveBeenCalledWith('/workspace-delete 2');
+});
+
+it('says so when a computer command can’t run offline', () => {
+  update({ hostCommands, link: 'reconnecting' as never });
+  expect(sendMessage('/workspace-list')).toBe(true);
+  expect(mockClient.command).not.toHaveBeenCalled();
+  expect(getState().items.at(-1)).toMatchObject({ kind: 'notice', tone: 'error', text: 'Not connected to your computer, so /workspace-list didn’t run.' });
 });
 
 it('marks only the open question as sent', () => {

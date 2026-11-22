@@ -10,13 +10,56 @@ import { dismissToast, getState, nextId, pushItem, sentImages, update, type Tab 
 const connected = () => getState().link === 'connected';
 const idle = () => connected() && !getState().progress;
 
-// Hidden commands for power users, typed in the chat bar and handled on the phone (never sent to
-// the agent as a message):
+// Commands typed in the chat bar, never sent to the agent as a message. "/" lists them (commands()),
+// the same ones as the computer's terminal menu:
 //   /reset    remove every plugin from the workspace on the computer (undo brings them back)
+//   ...       the computer's menu commands it lets the phone run (/workspace-list, -new, -open,
+//             -rename); they run on the computer and what they print shows in the chat
 //   /unpair   forget the pairing and delete the app data on this phone (works offline)
-const COMMANDS: Record<string, () => void> = { '/reset': resetWorkspace, '/unpair': unpair };
-const commandOf = (text: string) => COMMANDS[text.trim().toLowerCase()];
+// /reset and /unpair are handled here (/reset asks first), the others are sent to the computer.
+
+/** A command as "/" lists it: `/name args  label`. */
+export interface CommandItem {
+  name: string;
+  label: string;
+  args?: string;
+}
+
+const LOCAL = new Map<string, () => void>([
+  ['reset', resetWorkspace],
+  ['unpair', unpair],
+]);
+
+/** The commands, in the terminal menu's order: /reset, the computer's, then this phone's /unpair. */
+export function commands(hostCommands: CommandItem[] = getState().hostCommands): CommandItem[] {
+  return [
+    { name: 'reset', label: t('reset workspace (remove all plugins, start from scratch)') },
+    ...hostCommands.filter((c) => !LOCAL.has(c.name)),
+    { name: 'unpair', label: t('forget the pairing and delete the app data on this phone') },
+  ];
+}
+
+/** "/workspace-open 2" -> what runs it; null when the text isn't a command. */
+function commandOf(text: string): (() => void) | null {
+  const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
+  if (!m) return null;
+  const name = m[1]!.toLowerCase();
+  const args = m[2]!.trim();
+  const local = LOCAL.get(name);
+  if (local) return args ? null : local;
+  if (getState().hostCommands.some((c) => c.name === name)) return () => runOnComputer(name, args);
+  return null;
+}
 export const isCommand = (text: string) => !!commandOf(text);
+
+function runOnComputer(name: string, args: string) {
+  const client = getClient();
+  if (!client || !connected()) {
+    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so /{{name}} didn’t run.', { name }), at: Date.now() });
+    return;
+  }
+  client.command(name, args);
+}
 
 function resetWorkspace() {
   const client = getClient();

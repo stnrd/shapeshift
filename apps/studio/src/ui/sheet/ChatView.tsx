@@ -1,6 +1,7 @@
 // The Chat tab: what you asked (with any images), what changed (change cards), live progress while
 // a change is being made, the agent's questions, plain-language notices when something didn't
-// work, suggestions and the input (with the images to send).
+// work, suggestions and the input (with the images to send). Typing "/" lists the commands, the
+// same ones as the computer's terminal menu.
 import React, { useEffect, useRef } from 'react';
 import {
   ActionSheetIOS,
@@ -19,7 +20,7 @@ import {
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
-import { attachImages, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
+import { attachImages, commands, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
@@ -69,6 +70,13 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
     }
   };
 
+  // "/" lists the commands whose name starts with what's typed; once the name is followed by a
+  // space only that one stays, as a reminder of what it takes.
+  const slash = /^\/(\S*)(\s?)/.exec(draft);
+  const matches = slash && !draft.includes('\n') ? commands(s.hostCommands).filter((c) => (slash[2] ? c.name === slash[1]!.toLowerCase() : c.name.startsWith(slash[1]!.toLowerCase()))) : [];
+  // A command that takes nothing runs at once; otherwise the name goes in the input, for its arguments.
+  const pick = (c: { name: string; args?: string }) => (c.args ? setDraft(`/${c.name} `) : send(`/${c.name}`));
+
   const suggestions = s.items.length === 0 ? [t('Change the colours'), t('Add a new screen'), t('Make the text bigger')] : s.suggestions;
   // Progress goes right under the message being worked on, above the agent's streamed reply.
   const progressAfter = s.progress && s.progress.step !== 'undoing' ? s.items.map((i) => i.kind).lastIndexOf('user') : -1;
@@ -105,7 +113,19 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
       </ScrollView>
 
       <View style={styles.foot}>
-        {suggestions.length && !s.progress ? (
+        {matches.length ? (
+          <View style={styles.commands} testID="chat-commands">
+            {matches.map((c) => (
+              <Pressable key={c.name} onPress={() => pick(c)} style={({ pressed }) => [styles.command, pressed && styles.commandPressed]} testID={`chat-command-${c.name}`}>
+                <Text style={[type.smallStrong, styles.commandName]}>
+                  /{c.name}
+                  {c.args ? <Text style={[type.small, styles.commandArgs]}> {c.args}</Text> : null}
+                </Text>
+                <Text style={[type.small, styles.commandLabel]}>{c.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : suggestions.length && !s.progress ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
             {suggestions.map((text) => (
               <Chip key={text} label={text} icon={<Spark size={11} />} onPress={() => send(text)} />
@@ -203,6 +223,14 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
       return <ChangeCard item={item} s={s} />;
     case 'question':
       return <QuestionCard item={item} />;
+    case 'output':
+      // As the terminal prints it: fixed-width, scrolls sideways when a line is too wide.
+      return (
+        <AgentMessage>
+          <Text style={type.label}>/{item.command}</Text>
+          <Markdown text={'```\n' + item.text.replace(/^\s*\n|\s+$/g, '') + '\n```'} />
+        </AgentMessage>
+      );
     case 'notice':
       if (item.tone === 'info')
         return (
@@ -238,6 +266,8 @@ function SentPicture({ image }: { image: SentImage }) {
     );
   return <Image source={{ uri: image.uri }} style={[styles.sentImage, { aspectRatio: ratio }]} accessibilityLabel={t('Image')} accessibilityIgnoresInvertColors />;
 }
+
+const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -275,6 +305,12 @@ const styles = StyleSheet.create({
   info: { alignSelf: 'center', paddingHorizontal: space.lg },
   foot: { paddingHorizontal: space.md, paddingTop: space.xs, gap: space.sm },
   chips: { gap: 6 },
+  commands: { backgroundColor: color.raised, borderRadius: radius.card, paddingVertical: space.xs, overflow: 'hidden' },
+  command: { paddingHorizontal: space.md, paddingVertical: 7, gap: 1 },
+  commandPressed: { backgroundColor: color.line },
+  commandName: { color: color.ink, fontFamily: mono },
+  commandArgs: { color: color.muted, fontFamily: mono },
+  commandLabel: { color: color.muted },
   input: {
     flexDirection: 'row',
     alignItems: 'flex-end',
