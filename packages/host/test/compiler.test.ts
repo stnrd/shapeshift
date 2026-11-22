@@ -1,4 +1,5 @@
 // The plugin compiler and its import guard. Ported from the spike's test/compile.mjs.
+import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CompileError, compilePlugin, ImportError, lowerHelpersForHermes } from '../src/compiler.ts';
 import { makeProject, removeProjects } from './helpers.ts';
@@ -42,6 +43,43 @@ describe('compilePlugin', () => {
     const err = await compile(fixture).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ImportError);
     expect((err as ImportError).problems[0]?.kind).toBe(kind);
+  });
+
+  // Reanimated and gesture-handler callbacks run on the UI thread from a code string the Worklets
+  // Babel plugin makes, as Metro does for the Studio itself.
+  it('turns animation and gesture callbacks into worklets when the Studio has react-native-worklets', async () => {
+    ws.write(
+      'swipe',
+      `import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
+export function Card() {
+  const x = useSharedValue(0)
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }))
+  const pan = usePanGesture({ onUpdate: (e) => { x.value = e.translationX }, onDeactivate: () => { x.value = withSpring(0) } })
+  return <GestureDetector gesture={pan}><Animated.View style={style} /></GestureDetector>
+}`,
+    );
+    const entry = join(ws.dir, 'plugins', 'swipe', 'index.tsx');
+    const out = await compilePlugin(entry, { nativeManifest: { ...NATIVE_MODULES } });
+    expect(out.imports.native).toEqual(['react-native-gesture-handler', 'react-native-reanimated']);
+    expect(out.code.match(/__workletHash = \d+/g)).toHaveLength(3);
+    expect(out.code).toContain('x.value=e.translationX');
+    expect(out.code).not.toMatch(/location:|__pluginVersion|__stackDetails/); // release mode: no host paths, no version stamp
+    const without = await compilePlugin(entry, { nativeManifest: { 'react-native-reanimated': '4.7.1', 'react-native-gesture-handler': '3.4.0' } });
+    expect(without.code).not.toContain('__workletHash');
+  });
+
+  it('rejects a subpath of a native module (the Studio only provides the package itself)', async () => {
+    ws.write('deep', `import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable'\nexport const S = Swipeable`);
+    const err = await compilePlugin(join(ws.dir, 'plugins', 'deep', 'index.tsx'), { nativeManifest: { ...NATIVE_MODULES } }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ImportError);
+    expect((err as ImportError).problems[0]).toMatchObject({ kind: 'native-subpath', module: 'react-native-gesture-handler/ReanimatedSwipeable' });
+  });
+
+  it('uses the Worklets Babel plugin of the version in the Studio binary', async () => {
+    const { createRequire } = await import('node:module');
+    const installed = createRequire(import.meta.url)('react-native-worklets/package.json') as { version: string };
+    expect(installed.version).toBe(NATIVE_MODULES['react-native-worklets']);
   });
 
   it('tells the agent which native modules it can use instead', async () => {

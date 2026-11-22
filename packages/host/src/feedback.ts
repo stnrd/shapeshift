@@ -190,6 +190,8 @@ const KNOWN_RULES: [RegExp, string][] = [
   [/^timeout\|/, 'Loops must always make progress; avoid while-loops in handlers and render.'],
   [/^type\|TS2353\|/, 'Use style properties that exist for that component (text styles only on <Text>).'],
   [/^(compile|not-installed|native-missing)\|/, 'Only import react, react-native and @shapeshift/runtime.'],
+  [/^native-subpath\|/, 'Import native modules by their package name, never a subpath.'],
+  [/^(render|handler)\|.*non-worklet function/, 'Gesture callbacks and animation worklets run on the UI thread: call setState and other JS functions there with scheduleOnRN from react-native-worklets.'],
 ];
 
 export function summarize(reports: FeedbackReport[]) {

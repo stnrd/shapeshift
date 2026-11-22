@@ -30,6 +30,12 @@ import { barcodeScanner, visionCamera } from './native/camera.js';
 import { webview } from './native/webview.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { haptics } from './native/haptics.js';
+// @ts-expect-error plain JS mocks (see native/)
+import { reactNativeSvg } from './native/svg.js';
+// @ts-expect-error plain JS mocks (see native/)
+import { flushLater, reanimated, worklets } from './native/reanimated.js';
+// @ts-expect-error plain JS mocks (see native/)
+import { gestureHandler } from './native/gestures.js';
 import type { PrecheckProblem, SmokeResult } from './types.ts';
 
 // Every native module in the Studio binary, mocked (native/). Missing one is a type error.
@@ -38,6 +44,10 @@ const NATIVE_MOCKS = {
   'react-native-vision-camera-barcode-scanner': barcodeScanner,
   'react-native-webview': webview,
   'react-native-haptic-feedback': haptics,
+  'react-native-svg': reactNativeSvg,
+  'react-native-reanimated': reanimated,
+  'react-native-worklets': worklets,
+  'react-native-gesture-handler': gestureHandler,
 } satisfies Record<NativeModuleId, unknown>;
 
 const TEXT_HOSTS = new Set(['RCTText', 'RCTVirtualText', 'AndroidTextInput', 'RCTSinglelineTextInputView', 'RCTMultilineTextInputView']);
@@ -129,6 +139,11 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
         add({ kind: 'render', plugin, slot, message: errorText(e) });
         continue;
       }
+      try {
+        act(flushLater); // animation callbacks and scheduleOnRN from the first render
+      } catch (e) {
+        add({ kind: 'handler', plugin, slot, message: errorText(e), during: 'first render (animation callback)' });
+      }
       const scan = (during: string) => {
         for (const e of eventsSince('render-error')) add({ kind: 'render', plugin: e.name ?? plugin, slot, message: String(e.error), during });
         for (const e of eventsSince('nav-error')) add({ kind: 'nav', plugin: e.name ?? plugin, slot, message: String(e.error), during });
@@ -166,6 +181,7 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
               out.catch((e: unknown) => add({ kind: 'handler', plugin, slot, message: errorText(e), during: phase }));
             }
           });
+          act(flushLater);
         } catch (e) {
           add({ kind: 'handler', plugin, slot, message: errorText(e), during: phase });
         }
