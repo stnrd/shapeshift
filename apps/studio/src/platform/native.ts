@@ -7,10 +7,18 @@ import * as visionCamera from 'react-native-vision-camera';
 import * as barcodeScanner from 'react-native-vision-camera-barcode-scanner';
 import * as webview from 'react-native-webview';
 import * as haptics from 'react-native-haptic-feedback';
+import * as svg from 'react-native-svg';
+import * as reanimated from 'react-native-reanimated';
+import * as worklets from 'react-native-worklets';
+import * as gestureHandler from 'react-native-gesture-handler';
 
 export const nativeModules = {
   'react-native-vision-camera': visionCamera,
   'react-native-vision-camera-barcode-scanner': barcodeScanner,
   'react-native-webview': webview,
   'react-native-haptic-feedback': haptics,
+  'react-native-svg': svg,
+  'react-native-reanimated': reanimated,
+  'react-native-worklets': worklets,
+  'react-native-gesture-handler': gestureHandler,
 } satisfies Record<NativeModuleId, unknown>;
