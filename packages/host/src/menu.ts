@@ -14,11 +14,15 @@ export interface MenuItem {
   args?: string;
   /** Question asked before running; the item runs only if the answer is yes. */
   confirm?: string;
-  /** `args`: the rest of the line after the name, trimmed ("" after a number). */
-  run(args: string): void;
+  /**
+   * `args`: the rest of the line after the name, trimmed ("" after a number). `reply`: where to
+   * print what it has to say (the terminal, or the phone that ran it).
+   */
+  run(args: string, reply: (text: string) => void): void;
 }
 
-export function createMenu(items: MenuItem[], out: (text: string) => void = console.log) {
+/** `out`: where the menu is printed; `reply`: where the items print what they have to say. */
+export function createMenu(items: MenuItem[], out: (text: string) => void = console.log, reply = out) {
   let pending: { item: MenuItem; args: string } | null = null;
 
   const numbered = items.filter((i) => i.key);
@@ -34,7 +38,7 @@ export function createMenu(items: MenuItem[], out: (text: string) => void = cons
     if (pending) {
       const { item, args } = pending;
       pending = null;
-      if (/^y(es)?$/i.test(input)) item.run(args);
+      if (/^y(es)?$/i.test(input)) item.run(args, reply);
       else out('  cancelled');
       return;
     }
@@ -48,7 +52,7 @@ export function createMenu(items: MenuItem[], out: (text: string) => void = cons
       pending = { item, args: item.key === input ? '' : args };
       return out('  ' + item.confirm);
     }
-    item.run(item.key === input ? '' : args);
+    item.run(item.key === input ? '' : args, reply);
   }
 
   return { render, handle };

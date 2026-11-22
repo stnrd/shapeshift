@@ -73,4 +73,14 @@ describe('serve menu', () => {
     menu.handle('/nope');
     expect(out.at(-1)).toContain('unknown command "/nope"');
   });
+
+  it('items print to `reply`, the menu itself to `out`', () => {
+    const out: string[] = [];
+    const replies: string[] = [];
+    const menu = createMenu([{ key: '3', name: 'workspace-list', label: 'list', run: (_a, reply) => reply('the list') }], (t) => out.push(t), (t) => replies.push(t));
+    menu.handle('3');
+    menu.handle('?');
+    expect(replies).toEqual(['the list']);
+    expect(out).toHaveLength(1);
+  });
 });

@@ -254,10 +254,10 @@ export async function main(argv: string[]) {
 
   // ---------- workspaces ----------
   const day = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : 'never');
-  function listWorkspaces() {
+  function listWorkspaces(_args: string, reply: (text: string) => void) {
     const list = workspaces!.list();
     const width = Math.max(...list.map((w) => w.name.length));
-    console.log(
+    reply(
       '\n  Workspaces\n' +
         list.map((w, i) => `  ${w.id === host.workspace ? '*' : ' '} ${String(i + 1).padStart(2)}  ${w.name.padEnd(width)}  opened ${day(w.openedAt)}  ${w.dir}`).join('\n') +
         '\n  /workspace-open <number> switches; /workspace-new <name> makes a new one.\n',
@@ -266,10 +266,11 @@ export async function main(argv: string[]) {
 
   // Serve another workspace: the phone gets its plugins, checkpoints and data; the agent restarts in it.
   let switching = false;
-  async function openWorkspace(w: Workspace) {
-    if (w.id === host.workspace) return log(`already in "${w.name}"`);
-    if (switching) return log('already switching, wait a moment');
-    if (host.busy) return log('the agent is working; wait for the turn to end (or stop it on the phone) and try again');
+  // `reply`: the outcome, for whoever asked (the terminal or the phone); the steps go to the log.
+  async function openWorkspace(w: Workspace, reply: (text: string) => void) {
+    if (w.id === host.workspace) return reply(`already in "${w.name}"`);
+    if (switching) return reply('already switching, wait a moment');
+    if (host.busy) return reply('the agent is working; wait for the turn to end (or stop it on the phone) and try again');
     switching = true;
     const old = backend;
     try {
@@ -278,31 +279,31 @@ export async function main(argv: string[]) {
       host.switchWorkspace({ dir: w.dir, workspace: w.id });
       workspaces!.activate(w.id);
       host.broadcast({ t: 'chat', type: 'status', phase: 'workspace', text: w.name });
-      log(`switched to "${w.name}" (${w.dir})`);
+      reply(`switched to "${w.name}" (${w.dir})`);
     } catch (e) {
       chat.attach(); // still in the old workspace
       switching = false;
-      return log('switch failed: ' + (e as Error).message);
+      return reply('switch failed: ' + (e as Error).message);
     }
     try {
       await old.close?.();
       log(`starting ${harness.title} in "${w.name}"…`);
       await startAgent(w.dir);
     } catch (e) {
-      log(`${harness.title} didn't start: ${(e as Error).message ?? e}; the phone's messages go nowhere until it does (restart shapeshift)`);
+      reply(`${harness.title} didn't start: ${(e as Error).message ?? e}; the phone's messages go nowhere until it does (restart shapeshift)`);
     } finally {
       switching = false;
     }
   }
 
   /** "<ref> <name…>" (rename): a workspace (number, id or a name without spaces) and the rest. */
-  const withWorkspace = (args: string, run: (w: Workspace, rest: string) => void) => {
+  const withWorkspace = (args: string, reply: (text: string) => void, run: (w: Workspace, rest: string) => void) => {
     const [ref = '', ...rest] = args.split(/\s+/);
-    if (!ref) return log('which workspace? Give its number from /workspace-list');
+    if (!ref) return reply('which workspace? Give its number from /workspace-list');
     try {
       run(workspaces!.find(ref), rest.join(' '));
     } catch (e) {
-      log((e as Error).message);
+      reply((e as Error).message);
     }
   };
   const workspaceItems: MenuItem[] = workspaces
@@ -312,18 +313,18 @@ export async function main(argv: string[]) {
           name: 'workspace-new',
           args: '<name>',
           label: 'make a new, empty workspace and switch to it',
-          run: (args) => void openWorkspace(workspaces.create(args)),
+          run: (args, reply) => void openWorkspace(workspaces.create(args), reply),
         },
         {
           name: 'workspace-open',
           args: '<number|name>',
           label: 'switch to a workspace; the phone switches with it',
-          run: (args) => {
-            if (!args) return log('which workspace? Give its number from /workspace-list');
+          run: (args, reply) => {
+            if (!args) return reply('which workspace? Give its number from /workspace-list');
             try {
-              void openWorkspace(workspaces.find(args)); // the whole line: names may have spaces
+              void openWorkspace(workspaces.find(args), reply); // the whole line: names may have spaces
             } catch (e) {
-              log((e as Error).message);
+              reply((e as Error).message);
             }
           },
         },
@@ -331,11 +332,11 @@ export async function main(argv: string[]) {
           name: 'workspace-rename',
           args: '<number> <name>',
           label: 'rename a workspace',
-          run: (args) =>
-            withWorkspace(args, (w, name) => {
+          run: (args, reply) =>
+            withWorkspace(args, reply, (w, name) => {
               const old = w.name;
               workspaces.rename(w.id, name);
-              log(`renamed "${old}" to "${w.name}"`);
+              reply(`renamed "${old}" to "${w.name}"`);
             }),
         },
       ]
@@ -359,7 +360,7 @@ export async function main(argv: string[]) {
     { key: '2', name: 'pair', label: 'pair a device (new one-time code)', run: () => void showScreen() },
     ...workspaceItems,
     { key: '0', name: 'quit', label: 'quit', run: () => void shutdown() },
-  ]);
+  ], console.log, log);
   await showScreen();
 
   if (process.stdin.isTTY || !process.stdin.readableEnded) {
