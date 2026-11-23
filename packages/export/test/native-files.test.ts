@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { filterDependencies, nativeFiles, plistFile, selectPackages, STUDIO_APP, type AppIdentity } from '../src/native-files.ts';
+import { filterDependencies, nativeFiles, plistFile, selectPackages, STUDIO_APP, type AppIdentity } from '../src/index.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const STUDIO = join(ROOT, 'apps', 'studio');
@@ -132,11 +132,8 @@ describe('selectPackages', () => {
 describe('nativeFiles for the Studio', () => {
   const { files } = nativeFiles({ app: STUDIO_APP, target: 'studio' });
 
-  it("matches the Studio's checked-in Info.plist, apart from the empty location string", () => {
+  it("matches the Studio's checked-in Info.plist", () => {
     const checkedIn = parsePlist(readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio', 'Info.plist'), 'utf8')) as Record<string, unknown>;
-    // Nothing uses location, and App Review flags empty usage strings (docs/export.md §4.5).
-    expect(checkedIn.NSLocationWhenInUseUsageDescription).toBe('');
-    delete checkedIn.NSLocationWhenInUseUsageDescription;
     expect(parsePlist(file(files, 'ios/ShapeshiftStudio/Info.studio.plist'))).toEqual(checkedIn);
   });
 
