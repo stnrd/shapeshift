@@ -1,8 +1,8 @@
-// shapeshift native-files: write the generated native files (native-files.ts) into an app folder.
+// shapeshift native-files: write the generated native files (@shapeshift/export) into an app folder.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { nativeFiles, STUDIO_APP, type AppIdentity, type NativeTarget } from './native-files.ts';
+import { nativeFiles, STUDIO_APP, type AppIdentity, type NativeTarget } from '@shapeshift/export';
 
 const HELP = `Usage: shapeshift native-files [options]
 

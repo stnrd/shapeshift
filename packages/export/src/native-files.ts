@@ -38,7 +38,7 @@ export interface AppIdentity {
 
 /** The Studio itself. */
 export const STUDIO_APP: AppIdentity = {
-  name: 'ShapeshiftStudio',
+  name: 'Shapeshift Studio',
   bundleId: 'com.stenraadschelders.shapeshiftstudio',
   androidId: 'com.shapeshiftstudio',
   version: '1.0',
@@ -46,7 +46,7 @@ export const STUDIO_APP: AppIdentity = {
   languages: ['en', 'nl'],
   usage: {
     NSCameraUsageDescription: {
-      en: 'Shapeshift Studio uses the camera to scan the pairing code your computer shows, and to take a photo to show in the chat.',
+      en: 'Shapeshift Studio uses the camera to scan the pairing code your computer shows, to take a photo to show in the chat, and in the apps you build that use the camera.',
     },
   },
 };

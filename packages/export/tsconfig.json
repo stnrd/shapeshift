@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Run as TypeScript source by Node (through the host's CLI) and Vitest, so: no emit, relative
+    // imports with their .ts extension, and only syntax Node can strip. The source itself uses no
+    // Node APIs (it returns file contents); the tests read the Studio's files.
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}
