@@ -1,6 +1,7 @@
 // What the UI can do, with a fake connection to the host.
+import { Alert } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { answerQuestion, attachImages, closeSheet, commands, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
+import { answerQuestion, attachImages, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
 import { handleHostEvent } from '../src/state/events';
 import { getState, update, type Item } from '../src/state/store';
 
@@ -92,16 +93,30 @@ it('knows the commands, whatever their case and spacing', () => {
   expect(isCommand('/workspace-list')).toBe(false); // not until the computer offers it
 });
 
-const hostCommands = [
-  { name: 'workspace-list', label: 'list the workspaces (one app each)' },
-  { name: 'workspace-open', label: 'switch to a workspace; the phone switches with it', args: '<number|name>' },
-];
+const hostCommands = ['workspace-list', 'workspace-open'];
 
-it('lists the commands in the terminal menu order: reset, the computer’s, unpair', () => {
-  expect(commands().map((c) => c.name)).toEqual(['reset', 'unpair']);
-  update({ hostCommands: [...hostCommands, { name: 'reset', label: 'from the computer' }] });
-  expect(commands().map((c) => c.name)).toEqual(['reset', 'workspace-list', 'workspace-open', 'unpair']);
-  expect(commands()[2]).toEqual(hostCommands[1]);
+it('lists the commands matching a "/" being typed, in the shared list’s order, with what they do', () => {
+  const names = (text: string) => commandSuggestions(text).map((c) => c.name);
+  expect(names('/')).toEqual(['reset', 'unpair']);
+  update({ hostCommands: [...hostCommands, 'workspace-from-a-newer-host'] });
+  expect(names('/')).toEqual(['reset', 'workspace-list', 'workspace-open', 'unpair']);
+  expect(names('/RE')).toEqual(['reset']);
+  expect(names('/pair')).toEqual(['unpair']); // contains; /pair itself is the terminal's
+  expect(names('/workspace-open ')).toEqual(['workspace-open']); // the name is complete: what it takes
+  expect(names('/zzz')).toEqual([]);
+  expect(names('reset')).toEqual([]);
+  expect(commandSuggestions('/workspace-o')[0]).toMatchObject({ args: '<number|name>', summary: expect.stringContaining('Switch') });
+});
+
+it('asks before /reset, and only then resets the computer', () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  sendMessage('/reset');
+  expect(alert).toHaveBeenCalledWith('Start from scratch?', expect.any(String), expect.any(Array));
+  expect(mockClient.reset).not.toHaveBeenCalled();
+  alert.mock.calls[0]![2]!.find((b) => b.style === 'destructive')!.onPress!();
+  expect(mockClient.reset).toHaveBeenCalled();
+  expect(mockClient.chat).not.toHaveBeenCalled();
+  alert.mockRestore();
 });
 
 it('runs the computer’s commands there, with what follows the name', () => {
@@ -118,10 +133,15 @@ it('runs the computer’s commands there, with what follows the name', () => {
 });
 
 it('says so when a computer command can’t run offline', () => {
+  const alert = jest.spyOn(Alert, 'alert');
   update({ hostCommands, link: 'reconnecting' as never });
   expect(sendMessage('/workspace-list')).toBe(true);
+  expect(sendMessage('/reset')).toBe(true);
+  expect(alert).not.toHaveBeenCalled(); // not asked when it can't run anyway
   expect(mockClient.command).not.toHaveBeenCalled();
-  expect(getState().items.at(-1)).toMatchObject({ kind: 'notice', tone: 'error', text: 'Not connected to your computer, so /workspace-list didn’t run.' });
+  expect(mockClient.reset).not.toHaveBeenCalled();
+  alert.mockRestore();
+  expect(getState().items.at(-2)).toMatchObject({ kind: 'notice', tone: 'error', text: 'Not connected to your computer, so /workspace-list didn’t run.' });
 });
 
 it('marks only the open question as sent', () => {

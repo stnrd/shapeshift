@@ -8,7 +8,6 @@ import {
   PROTOCOL,
   type ChatEvent,
   type ChatSnapshot,
-  type CommandInfo,
   type CommandReply,
   type ChatImage,
   type DeviceMessage,
@@ -77,8 +76,8 @@ export interface DeviceClientOptions {
   onChat?: (msg: ChatEvent) => void;
   /** The conversation so far: on connect and after a workspace switch. The chat is built from it, then follows onChat. */
   onChatSnapshot?: (msg: ChatSnapshot) => void;
-  /** The host's menu commands the phone may run (from its welcome, on every connect); [] from an older host. */
-  onCommands?: (commands: CommandInfo[]) => void;
+  /** The names of the commands the host runs for the phone (from its welcome, on every connect); [] from an older host. */
+  onCommands?: (names: string[]) => void;
   /** What a command this phone ran (command()) printed. */
   onCommandReply?: (msg: CommandReply) => void;
   /** The host's checkpoint list; also called at boot with the last one received (kept in the store). */
@@ -241,7 +240,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
         backoff = 250;
         status.attempts = 0;
         status.hostBusy = msg.busy === true;
-        o.onCommands?.(Array.isArray(msg.commands) ? msg.commands : []);
+        o.onCommands?.(Array.isArray(msg.commands) ? msg.commands.filter((n) => typeof n === 'string') : []);
         setState('connected');
         break;
       case 'state': {
@@ -431,7 +430,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
     reset() {
       send({ t: 'reset' });
     },
-    /** Run one of the host's menu commands (onCommands): `/workspace-open 2` is ('workspace-open', '2'). */
+    /** Have the host run one of its commands (onCommands): `/workspace-open 2` is ('workspace-open', '2'). */
     command(name: string, args = '') {
       send({ t: 'command', name, args });
     },

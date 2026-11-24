@@ -34,6 +34,11 @@ i18n.use(initReactI18next).init({
 });
 
 export const t = i18n.t.bind(i18n);
+/**
+ * Translate an English text that comes from a shared package rather than a t('…') literal: the
+ * command list (COMMANDS in @shapeshift/protocol). The i18n test checks those texts by name.
+ */
+export const tShared = (text: string) => i18n.t(text);
 /** The locale for formatting dates: the phone's, unless the UI fell back to another language. */
 export function uiLocale() {
   const locale = deviceLocale();

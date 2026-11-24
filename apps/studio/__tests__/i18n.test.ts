@@ -1,9 +1,13 @@
 /// <reference types="node" />
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
+import { COMMANDS } from '@shapeshift/runtime';
 import i18n, { languageOf, uiLocale } from '../src/i18n';
 import { en } from '../src/i18n/en';
 import { nl } from '../src/i18n/nl';
+import { phoneCommands } from '../src/state/actions';
+
+jest.mock('../src/state/connection', () => ({ getClient: () => null, unpairPhone: jest.fn() }));
 
 afterEach(() => i18n.changeLanguage('en'));
 
@@ -24,6 +28,10 @@ for (const { code } of sources)
     const text = m[1]!.replace(/\\(.)/g, '$1');
     used.set(text, !!m[2] || used.get(text) === true);
   }
+// The texts of the commands the phone can list (tShared: they come from @shapeshift/protocol),
+// with every command a computer may offer it.
+for (const { summary, confirm } of phoneCommands(COMMANDS.filter((c) => 'phone' in c && c.phone).map((c) => c.name)))
+  for (const text of [summary, ...(confirm ? [confirm.question, confirm.detail, confirm.yes] : [])]) if (!used.has(text)) used.set(text, false);
 
 it('picks Dutch for any Dutch locale and English for everything else', () => {
   expect(languageOf('nl-NL')).toBe('nl');

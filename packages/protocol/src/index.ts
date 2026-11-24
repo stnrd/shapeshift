@@ -82,10 +82,10 @@ export interface Welcome {
    */
   busy?: boolean;
   /**
-   * The host's terminal menu commands the phone may run too (`command`), in menu order. The phone
-   * lists them when "/" is typed in the chat bar, next to its own (/unpair).
+   * The commands (COMMANDS) this host runs for the phone (`command`). The phone lists them when "/"
+   * is typed in the chat bar, next to its own; names it doesn't know are left out.
    */
-  commands?: CommandInfo[];
+  commands?: string[];
 }
 
 export interface State {
@@ -327,15 +327,6 @@ export interface LiveTurn {
   text: string;
 }
 
-/** A command of the host's terminal menu (`/name args`), as the phone lists it. */
-export interface CommandInfo {
-  name: string;
-  /** What it does, as the terminal menu says it. */
-  label: string;
-  /** What it takes, e.g. "<name>"; missing when it takes nothing. */
-  args?: string;
-}
-
 /** What a command the phone ran printed, for the device that ran it. */
 export interface CommandReply {
   t: "command-reply";
@@ -446,8 +437,8 @@ export interface Answer {
   answer: Record<string, QuestionValue>;
 }
 
-/** Run a command of the host's menu (one of welcome.commands): `/workspace-open 2`. */
-export interface Command {
+/** Run one of the commands the host offers (welcome.commands): `/workspace-open 2`. */
+export interface RunCommand {
   t: "command";
   name: string;
   /** The rest of the line after the name, trimmed. */
@@ -469,5 +460,97 @@ export type DeviceMessage =
   | Stop
   | Reset
   | Answer
-  | Command
+  | RunCommand
   | Pong;
+
+// ---------------- commands ----------------
+// Every command a user can type: in the phone's chat bar ("/reset") and in the terminal of
+// `shapeshift serve` ("reset" or "/reset"). This is the one list of them: what each is called,
+// what it takes, what it does and what to ask before running it. How they are shown (the
+// terminal's menu, suggestions above the chat bar) and what runs them belong to each side, which
+// takes the commands it can run with bindCommands. The texts are English; the phone translates them.
+
+/** Asked before a command runs; it runs only on yes. */
+export interface CommandConfirm {
+  question: string;
+  detail: string;
+  /** The button (or answer) that runs it. */
+  yes: string;
+}
+
+export interface CommandSpec {
+  /** Lower case, typed with or without a leading "/". */
+  name: string;
+  /** What it does, in one line. */
+  summary: string;
+  /** What it takes after the name (e.g. "<name>"); a command without it takes nothing. */
+  args?: string;
+  confirm?: CommandConfirm;
+  /** What it acts on: the computer (the phone needs a connection to run it) or the phone. */
+  on: "computer" | "phone";
+  /** The phone may have the computer run it (`command`). /reset has a message of its own. */
+  phone?: boolean;
+}
+
+export const COMMANDS = [
+  {
+    name: "reset",
+    summary: "Start from scratch: remove every plugin (undo brings them back)",
+    confirm: {
+      question: "Start from scratch?",
+      detail: "All plugins are removed from the app and the next message starts a new conversation. Undo brings them back.",
+      yes: "Reset",
+    },
+    on: "computer",
+  },
+  { name: "pair", summary: "Pair a device (new one-time code)", on: "computer" },
+  { name: "workspace-list", summary: "List the workspaces (one app each)", on: "computer", phone: true },
+  { name: "workspace-new", args: "<name>", summary: "Make a new, empty workspace and switch to it", on: "computer", phone: true },
+  { name: "workspace-open", args: "<number|name>", summary: "Switch to a workspace; the phone switches with it", on: "computer", phone: true },
+  { name: "workspace-rename", args: "<number> <name>", summary: "Rename a workspace", on: "computer", phone: true },
+  {
+    name: "unpair",
+    summary: "Forget your computer and delete the app data on this phone",
+    confirm: {
+      question: "Unpair this phone?",
+      detail:
+        "It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.",
+      yes: "Unpair",
+    },
+    on: "phone",
+  },
+  { name: "quit", summary: "Quit", on: "computer" },
+] as const satisfies readonly CommandSpec[];
+
+export type CommandName = (typeof COMMANDS)[number]["name"];
+/** A command with what runs it on one side. */
+export type BoundCommand<Run> = CommandSpec & { name: CommandName; run: Run };
+
+/** The commands one side can run, in the list's order, each with what runs it there. */
+export function bindCommands<Run>(runs: Partial<Record<CommandName, Run>>): BoundCommand<Run>[] {
+  return COMMANDS.flatMap((c: CommandSpec & { name: CommandName }) => {
+    const run = runs[c.name];
+    return run ? [{ ...c, run }] : [];
+  });
+}
+
+/**
+ * The command a line calls and the rest of the line, single-spaced ("/workspace-open 2" ->
+ * workspace-open, "2"). The name is case-insensitive; with `slash` it has to start with "/". Null
+ * when the line isn't one of `commands`, or passes something to a command that takes nothing.
+ */
+export function parseCommand<C extends CommandSpec>(commands: readonly C[], line: string, opts: { slash?: boolean } = {}) {
+  const [word = "", ...rest] = line.trim().split(/\s+/);
+  if (opts.slash && !word.startsWith("/")) return null;
+  const command = commands.find((c) => c.name === word.replace(/^\//, "").toLowerCase());
+  const args = rest.join(" ");
+  if (!command || (args && !command.args)) return null;
+  return { command, args };
+}
+
+/** The commands matching a name being typed ("re" -> reset): those starting with it, then those containing it. */
+export function matchCommands<C extends CommandSpec>(commands: readonly C[], typed: string): C[] {
+  const q = typed.toLowerCase();
+  const starts = commands.filter((c) => c.name.startsWith(q));
+  return [...starts, ...commands.filter((c) => !starts.includes(c) && c.name.includes(q))];
+}

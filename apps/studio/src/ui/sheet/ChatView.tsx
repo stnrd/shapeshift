@@ -1,7 +1,7 @@
 // The Chat tab: what you asked (with any images), what changed (change cards), live progress while
 // a change is being made, the agent's questions, plain-language notices when something didn't
-// work, suggestions and the input (with the images to send). Typing "/" lists the commands, the
-// same ones as the computer's terminal menu.
+// work, suggestions and the input (with the images to send). Typing "/" lists the commands (the
+// list is shared with the computer's terminal menu).
 import React, { useEffect, useRef } from 'react';
 import {
   ActionSheetIOS,
@@ -20,7 +20,8 @@ import {
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
-import { attachImages, commands, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
+import { attachImages, commandSuggestions, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
+import { tShared } from '../../i18n';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
@@ -70,10 +71,8 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
     }
   };
 
-  // "/" lists the commands whose name starts with what's typed; once the name is followed by a
-  // space only that one stays, as a reminder of what it takes.
-  const slash = /^\/(\S*)(\s?)/.exec(draft);
-  const matches = slash && !draft.includes('\n') ? commands(s.hostCommands).filter((c) => (slash[2] ? c.name === slash[1]!.toLowerCase() : c.name.startsWith(slash[1]!.toLowerCase()))) : [];
+  // "/" lists the commands matching what's typed, above the input.
+  const matches = commandSuggestions(draft, s.hostCommands);
   // A command that takes nothing runs at once; otherwise the name goes in the input, for its arguments.
   const pick = (c: { name: string; args?: string }) => (c.args ? setDraft(`/${c.name} `) : send(`/${c.name}`));
 
@@ -121,7 +120,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
                   /{c.name}
                   {c.args ? <Text style={[type.small, styles.commandArgs]}> {c.args}</Text> : null}
                 </Text>
-                <Text style={[type.small, styles.commandLabel]}>{c.label}</Text>
+                <Text style={[type.small, styles.commandLabel]}>{tShared(c.summary)}</Text>
               </Pressable>
             ))}
           </View>

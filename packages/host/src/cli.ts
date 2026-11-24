@@ -12,12 +12,12 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
+import { bindCommands, NATIVE_MODULES, STUDIO_FINGERPRINT, type CommandName } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
 import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
 import { createChat, type Chat } from './chat.ts';
 import { createHost, type Host } from './host.ts';
-import { createMenu, type MenuItem } from './menu.ts';
+import { createMenu, type MenuRun } from './menu.ts';
 import { terminalQr } from './qr.ts';
 import { openWorkspaces, prepareWorkspace, type Workspace } from './workspaces.ts';
 
@@ -307,58 +307,37 @@ export async function main(argv: string[]) {
       reply((e as Error).message);
     }
   };
-  const workspaceItems: MenuItem[] = workspaces
-    ? [
-        { key: '3', name: 'workspace-list', label: 'list the workspaces (one app each)', phone: true, run: listWorkspaces },
-        {
-          name: 'workspace-new',
-          args: '<name>',
-          label: 'make a new, empty workspace and switch to it',
-          phone: true,
-          run: (args, reply) => {
-            try {
-              void openWorkspace(workspaces.create(args), reply);
-            } catch (e) {
-              reply((e as Error).message);
-            }
-          },
+  // The commands typed in the terminal (the list is COMMANDS in @shapeshift/protocol, shared with
+  // the phone), with the number the menu shows for some.
+  const workspaceRuns: Partial<Record<CommandName, MenuRun>> = workspaces
+    ? {
+        'workspace-list': listWorkspaces,
+        'workspace-new': (args, reply) => {
+          try {
+            void openWorkspace(workspaces.create(args), reply);
+          } catch (e) {
+            reply((e as Error).message);
+          }
         },
-        {
-          name: 'workspace-open',
-          args: '<number|name>',
-          label: 'switch to a workspace; the phone switches with it',
-          phone: true,
-          run: (args, reply) => {
-            if (!args) return reply('which workspace? Give its number from /workspace-list');
-            try {
-              void openWorkspace(workspaces.find(args), reply); // the whole line: names may have spaces
-            } catch (e) {
-              reply((e as Error).message);
-            }
-          },
+        'workspace-open': (args, reply) => {
+          if (!args) return reply('which workspace? Give its number from /workspace-list');
+          try {
+            void openWorkspace(workspaces.find(args), reply); // the whole line: names may have spaces
+          } catch (e) {
+            reply((e as Error).message);
+          }
         },
-        {
-          name: 'workspace-rename',
-          args: '<number> <name>',
-          label: 'rename a workspace',
-          phone: true,
-          run: (args, reply) =>
-            withWorkspace(args, reply, (w, name) => {
-              const old = w.name;
-              workspaces.rename(w.id, name);
-              reply(`renamed "${old}" to "${w.name}"`);
-            }),
-        },
-      ]
-    : [];
-
-  const menu = createMenu([
-    {
-      key: '1',
-      name: 'reset',
-      label: 'reset workspace (remove all plugins, start from scratch)',
-      confirm: 'Reset the workspace? All plugins are removed; undo on the phone brings them back. [y/N]',
-      run() {
+        'workspace-rename': (args, reply) =>
+          withWorkspace(args, reply, (w, name) => {
+            const old = w.name;
+            workspaces.rename(w.id, name);
+            reply(`renamed "${old}" to "${w.name}"`);
+          }),
+      }
+    : {};
+  const menu = createMenu(
+    bindCommands<MenuRun>({
+      reset() {
         try {
           const r = chat.reset();
           if (r) log(`workspace reset (commit ${r.commit.slice(0, 8)}); undo on the phone brings it back`);
@@ -366,11 +345,14 @@ export async function main(argv: string[]) {
           log('reset failed: ' + (e as Error).message);
         }
       },
-    },
-    { key: '2', name: 'pair', label: 'pair a device (new one-time code)', run: () => void showScreen() },
-    ...workspaceItems,
-    { key: '0', name: 'quit', label: 'quit', run: () => void shutdown() },
-  ], console.log, log);
+      pair: () => void showScreen(),
+      ...workspaceRuns,
+      quit: () => void shutdown(),
+    }),
+    { reset: '1', pair: '2', 'workspace-list': '3', quit: '0' },
+    console.log,
+    log,
+  );
   // The phone lists the same commands when "/" is typed in its chat bar; what they print goes to
   // the terminal too.
   host.commands = menu.phone();

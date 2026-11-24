@@ -1,16 +1,15 @@
 // The serve menu: numbers and names both work, commands take arguments, and reset only runs after
 // an explicit yes.
+import { bindCommands } from '@shapeshift/protocol';
 import { describe, expect, it } from 'vitest';
-import { createMenu } from '../src/menu.ts';
+import { createMenu, type MenuRun } from '../src/menu.ts';
 
 function setup() {
   const calls: string[] = [];
   const out: string[] = [];
   const menu = createMenu(
-    [
-      { key: '1', name: 'reset', label: 'reset', confirm: 'Sure? [y/N]', run: () => calls.push('reset') },
-      { key: '2', name: 'pair', label: 'pair', run: () => calls.push('pair') },
-    ],
+    bindCommands<MenuRun>({ reset: () => calls.push('reset'), pair: () => calls.push('pair') }),
+    { reset: '1', pair: '2' },
     (t) => out.push(t),
   );
   return { menu, calls, out };
@@ -21,13 +20,14 @@ describe('serve menu', () => {
     const { menu, calls } = setup();
     menu.handle('2');
     menu.handle(' pair ');
-    expect(calls).toEqual(['pair', 'pair']);
+    menu.handle('/PAIR');
+    expect(calls).toEqual(['pair', 'pair', 'pair']);
   });
 
   it('reset asks first and only runs on yes', () => {
     const { menu, calls, out } = setup();
     menu.handle('1');
-    expect(out.at(-1)).toContain('Sure?');
+    expect(out.at(-1)).toContain('Start from scratch? All plugins are removed');
     menu.handle('');
     expect(calls).toEqual([]);
     menu.handle('1');
@@ -45,7 +45,9 @@ describe('serve menu', () => {
     menu.handle('9');
     expect(out.at(-1)).toContain('unknown command "9"');
     menu.handle('?');
-    expect(out.at(-1)).toContain('1  reset');
+    expect(out.at(-1)).toContain('1  Start from scratch');
+    menu.handle('pair now'); // pair takes nothing
+    expect(out.at(-1)).toContain('unknown command "pair now"');
     expect(calls).toEqual([]);
   });
 
@@ -53,11 +55,12 @@ describe('serve menu', () => {
     const calls: string[] = [];
     const out: string[] = [];
     const menu = createMenu(
-      [
-        { key: '3', name: 'workspace-list', label: 'list', run: (a) => calls.push('list:' + a) },
-        { name: 'workspace-open', args: '<number|name>', label: 'open', run: (a) => calls.push('open:' + a) },
-        { name: 'workspace-new', args: '<name>', label: 'new', confirm: 'Sure?', run: (a) => calls.push('new:' + a) },
-      ],
+      bindCommands<MenuRun>({
+        'workspace-list': (a) => calls.push('list:' + a),
+        'workspace-open': (a) => calls.push('open:' + a),
+        'workspace-new': (a) => calls.push('new:' + a),
+      }),
+      { 'workspace-list': '3' },
       (t) => out.push(t),
     );
     menu.handle('/workspace-open 2');
@@ -65,34 +68,31 @@ describe('serve menu', () => {
     menu.handle('3');
     menu.handle('/workspace-list');
     menu.handle('/workspace-new Todo list');
-    menu.handle('y');
     expect(calls).toEqual(['open:2', 'open:Snake game', 'list:', 'list:', 'new:Todo list']);
     menu.handle('?');
-    expect(out.at(-1)).toContain('3  list');
-    expect(out.at(-1)).toContain('/workspace-open <number|name>  open');
+    expect(out.at(-1)).toContain('3  List the workspaces');
+    expect(out.at(-1)).toContain('/workspace-open <number|name>  Switch to a workspace');
     menu.handle('/nope');
     expect(out.at(-1)).toContain('unknown command "/nope"');
   });
 
-  it('offers the phone items without a confirm, and runs only those for it', () => {
+  it('offers the phone the commands marked for it, and runs only those for it', () => {
     const calls: string[] = [];
     const replies: string[] = [];
     const menu = createMenu(
-      [
-        { key: '1', name: 'reset', label: 'reset', confirm: 'Sure?', phone: true, run: () => calls.push('reset') },
-        { key: '2', name: 'pair', label: 'pair', run: () => calls.push('pair') },
-        { key: '3', name: 'workspace-list', label: 'list', phone: true, run: (_a, reply) => reply('the list') },
-        { name: 'workspace-open', args: '<number|name>', label: 'open', phone: true, run: (a) => calls.push('open:' + a) },
-      ],
+      bindCommands<MenuRun>({
+        reset: () => calls.push('reset'),
+        pair: () => calls.push('pair'),
+        'workspace-list': (_a, reply) => reply('the list'),
+        'workspace-open': (a) => calls.push('open:' + a),
+      }),
+      { reset: '1', pair: '2', 'workspace-list': '3' },
       () => {},
     );
-    expect(menu.phone()).toEqual([
-      { name: 'workspace-list', label: 'list' },
-      { name: 'workspace-open', label: 'open', args: '<number|name>' },
-    ]);
+    expect(menu.phone()).toEqual(['workspace-list', 'workspace-open']);
     expect(menu.run('workspace-open', '2', (t) => replies.push(t))).toBe(true);
     expect(menu.run('workspace-list', '', (t) => replies.push(t))).toBe(true);
-    expect(menu.run('reset', '', (t) => replies.push(t))).toBe(false);
+    expect(menu.run('reset', '', (t) => replies.push(t))).toBe(false); // the phone has its own message
     expect(menu.run('pair', '', (t) => replies.push(t))).toBe(false);
     expect(calls).toEqual(['open:2']);
     expect(replies).toEqual(['the list']);
@@ -101,7 +101,12 @@ describe('serve menu', () => {
   it('items print to `reply`, the menu itself to `out`', () => {
     const out: string[] = [];
     const replies: string[] = [];
-    const menu = createMenu([{ key: '3', name: 'workspace-list', label: 'list', run: (_a, reply) => reply('the list') }], (t) => out.push(t), (t) => replies.push(t));
+    const menu = createMenu(
+      bindCommands<MenuRun>({ 'workspace-list': (_a, reply) => reply('the list') }),
+      { 'workspace-list': '3' },
+      (t) => out.push(t),
+      (t) => replies.push(t),
+    );
     menu.handle('3');
     menu.handle('?');
     expect(replies).toEqual(['the list']);

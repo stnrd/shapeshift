@@ -1,7 +1,7 @@
 // The Studio's state: what the wrapper shows (chat, progress, checkpoints, the notification, the
 // sheet) and the link status. One small store; React reads it with useStudio().
 import { useSyncExternalStore } from 'react';
-import { ROOT, type CheckpointInfo, type CommandInfo, type DeviceStatus, type QuestionField } from '@shapeshift/runtime';
+import { ROOT, type CheckpointInfo, type DeviceStatus, type QuestionField } from '@shapeshift/runtime';
 
 /**
  * 'thinking': the agent hasn't written code yet. 'writing': it edits plugins. 'fixing': a check or
@@ -86,8 +86,8 @@ export interface StudioState {
   currentId: string | null; // which checkpoint the app is on now (ROOT_ID: the empty app)
   undoId: string | null; // where undo goes (a checkpoint or ROOT_ID); null: nothing to undo
   suggestions: string[];
-  /** The computer's menu commands this phone may run (from the host's welcome; [] when offline). */
-  hostCommands: CommandInfo[];
+  /** The names of the commands the computer runs for this phone (from the host's welcome). */
+  hostCommands: string[];
   /** Images picked for the next message. */
   attachments: PickedImage[];
   toast: Toast | null;

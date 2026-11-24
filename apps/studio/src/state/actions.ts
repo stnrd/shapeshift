@@ -1,102 +1,75 @@
 // What the wrapper's UI can do: send a message (with images), undo, go to a checkpoint, start
 // fresh, and open or close the sheet.
 import { Alert, Linking } from 'react-native';
-import { IMAGE_MAX_COUNT, type QuestionValue } from '@shapeshift/runtime';
-import { t } from '../i18n';
+import { bindCommands, IMAGE_MAX_COUNT, matchCommands, parseCommand, type BoundCommand, type CommandName, type QuestionValue } from '@shapeshift/runtime';
+import { t, tShared } from '../i18n';
 import { pickImages, type PickSource } from '../platform/images';
 import { getClient, unpairPhone } from './connection';
 import { dismissToast, getState, nextId, pushItem, sentImages, update, type Tab } from './store';
 
 const connected = () => getState().link === 'connected';
 const idle = () => connected() && !getState().progress;
+const errorNotice = (text: string) => pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text, at: Date.now() });
 
-// Commands typed in the chat bar, never sent to the agent as a message. "/" lists them (commands()),
-// the same ones as the computer's terminal menu:
-//   /reset    remove every plugin from the workspace on the computer (undo brings them back)
-//   ...       the computer's menu commands it lets the phone run (/workspace-list, -new, -open,
-//             -rename); they run on the computer and what they print shows in the chat
-//   /unpair   forget the pairing and delete the app data on this phone (works offline)
-// /reset and /unpair are handled here (/reset asks first), the others are sent to the computer.
+// Commands typed in the chat bar, never sent to the agent as a message. The list is COMMANDS in
+// @shapeshift/protocol, shared with the computer's terminal; the phone runs:
+//   /reset    through its own message to the computer (asks first)
+//   /unpair   here: forget the pairing and delete the app data on this phone (asks first; works offline)
+//   the ones the computer offers (/workspace-list, -new, -open, -rename): they run there, and what
+//             they print shows in the chat
+// Typing "/" lists them above the input (commandSuggestions).
 
-/** A command as "/" lists it: `/name args  label`. */
-export interface CommandItem {
-  name: string;
-  label: string;
-  args?: string;
+/** Runs a command; `args`: the rest of the line after the name. */
+type PhoneRun = (args: string) => void;
+export type ChatCommand = BoundCommand<PhoneRun>;
+
+/** The commands this phone runs, in the list's order; `offered`: the names the computer runs for it. */
+export function phoneCommands(offered: readonly string[] = getState().hostCommands): ChatCommand[] {
+  const onComputer: Partial<Record<CommandName, PhoneRun>> = Object.fromEntries(offered.map((name) => [name, (args: string) => getClient()?.command(name, args)]));
+  return bindCommands<PhoneRun>({
+    ...onComputer,
+    reset: () => getClient()?.reset(),
+    unpair: () =>
+      void unpairPhone().catch((e: unknown) => {
+        console.warn('[shapeshift] unpair failed', e);
+        errorNotice(t('Unpairing the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }));
+      }),
+  });
 }
 
-const LOCAL = new Map<string, () => void>([
-  ['reset', resetWorkspace],
-  ['unpair', unpair],
-]);
-
-/** The commands, in the terminal menu's order: /reset, the computer's, then this phone's /unpair. */
-export function commands(hostCommands: CommandItem[] = getState().hostCommands): CommandItem[] {
-  return [
-    { name: 'reset', label: t('reset workspace (remove all plugins, start from scratch)') },
-    ...hostCommands.filter((c) => !LOCAL.has(c.name)),
-    { name: 'unpair', label: t('forget the pairing and delete the app data on this phone') },
-  ];
-}
-
-/** "/workspace-open 2" -> what runs it; null when the text isn't a command. */
-function commandOf(text: string): (() => void) | null {
-  const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
-  if (!m) return null;
-  const name = m[1]!.toLowerCase();
-  const args = m[2]!.trim();
-  const local = LOCAL.get(name);
-  if (local) return args ? null : local;
-  if (getState().hostCommands.some((c) => c.name === name)) return () => runOnComputer(name, args);
-  return null;
-}
+const commandOf = (text: string) => parseCommand(phoneCommands(), text, { slash: true });
 export const isCommand = (text: string) => !!commandOf(text);
 
-function runOnComputer(name: string, args: string) {
-  const client = getClient();
-  if (!client || !connected()) {
-    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so /{{name}} didn’t run.', { name }), at: Date.now() });
-    return;
-  }
-  client.command(name, args);
+/**
+ * The commands matching a "/" being typed ("/re" -> reset). Once the name is followed by a space,
+ * only that one, as a reminder of what it takes. Empty when the text isn't a "/" command line.
+ */
+export function commandSuggestions(text: string, offered?: readonly string[]): ChatCommand[] {
+  const m = /^\/(\S*)(\s?)/.exec(text);
+  if (!m || text.includes('\n')) return [];
+  const name = m[1]!.toLowerCase();
+  const commands = phoneCommands(offered);
+  return m[2] ? commands.filter((c) => c.name === name) : matchCommands(commands, name);
 }
 
-function resetWorkspace() {
-  const client = getClient();
-  if (!client || !connected()) {
-    pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so nothing was reset.'), at: Date.now() });
+/** Run a command: one that acts on the computer needs the connection; ask first when it says to. */
+function runCommand({ command, args }: { command: ChatCommand; args: string }) {
+  if (command.on === 'computer' && (!getClient() || !connected())) {
+    errorNotice(t('Not connected to your computer, so /{{name}} didn’t run.', { name: command.name }));
     return;
   }
-  Alert.alert(t('Start from scratch?'), t('All plugins are removed from the app and the next message starts a new conversation. Undo brings them back.'), [
+  const { confirm } = command;
+  if (!confirm) return command.run(args);
+  Alert.alert(tShared(confirm.question), tShared(confirm.detail), [
     { text: t('Cancel'), style: 'cancel' },
-    { text: t('Reset'), style: 'destructive', onPress: () => client.reset() },
+    { text: tShared(confirm.yes), style: 'destructive', onPress: () => command.run(args) },
   ]);
-}
-
-function unpair() {
-  Alert.alert(
-    t('Unpair this phone?'),
-    t('It forgets the pairing and deletes the app data on this phone. Your computer keeps the plugins and history; pair again to get them back.'),
-    [
-      { text: t('Cancel'), style: 'cancel' },
-      {
-        text: t('Unpair'),
-        style: 'destructive',
-        onPress: () => {
-          unpairPhone().catch((e: unknown) => {
-            console.warn('[shapeshift] unpair failed', e);
-            pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Unpairing the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }), at: Date.now() });
-          });
-        },
-      },
-    ],
-  );
 }
 
 export function sendMessage(text: string) {
   const command = commandOf(text);
   if (command) {
-    command();
+    runCommand(command);
     return true;
   }
   const client = getClient();
@@ -113,8 +86,6 @@ export function sendMessage(text: string) {
   if (images.length) update({ attachments: [] });
   return true;
 }
-
-const errorNotice = (text: string) => pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text, at: Date.now() });
 
 /** Pick images for the next message, from the photo library or the camera. */
 export async function attachImages(source: PickSource) {

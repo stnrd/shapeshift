@@ -1,8 +1,9 @@
-// The terminal menu's commands on the phone: the host sends the ones the phone may run in its
-// welcome, runs them when the phone asks, and sends what they print back to that phone only.
+// The commands the host runs for the phone: the host sends their names in its welcome, runs them
+// when the phone asks, and sends what they print back to that phone only.
+import { bindCommands } from '@shapeshift/protocol';
 import { afterEach, expect, it } from 'vitest';
 import { createHost, type Host } from '../src/host.ts';
-import { createMenu } from '../src/menu.ts';
+import { createMenu, type MenuRun } from '../src/menu.ts';
 import { makeWorkspace, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
 
 let host: Host | undefined;
@@ -16,11 +17,12 @@ afterEach(async () => {
 it('lists the phone commands in the welcome, runs them and replies to the phone that asked', async () => {
   const ran: string[] = [];
   const menu = createMenu(
-    [
-      { key: '1', name: 'reset', label: 'reset', confirm: 'Sure?', phone: true, run: () => ran.push('reset') },
-      { key: '2', name: 'pair', label: 'pair a device', run: () => ran.push('pair') },
-      { name: 'workspace-open', args: '<number|name>', label: 'switch', phone: true, run: (a, reply) => (ran.push('open:' + a), reply(`switched to ${a}`)) },
-    ],
+    bindCommands<MenuRun>({
+      reset: () => ran.push('reset'),
+      pair: () => ran.push('pair'),
+      'workspace-open': (a, reply) => (ran.push('open:' + a), reply(`switched to ${a}`)),
+    }),
+    { reset: '1', pair: '2' },
     () => {},
   );
   host = await createHost({ dir: makeWorkspace().dir });
@@ -34,8 +36,8 @@ it('lists the phone commands in the welcome, runs them and replies to the phone 
     await waitFor(() => phone.client.status.state === 'connected');
   }
   const [one, two] = phones as [ReturnType<typeof startPhone>, ReturnType<typeof startPhone>];
-  // Items with a confirm (reset) are not offered: the phone has its own, which asks.
-  expect(one.commands.at(-1)).toEqual([{ name: 'workspace-open', label: 'switch', args: '<number|name>' }]);
+  // Only the names: the phone has the texts (COMMANDS). Reset isn't offered: the phone has its own message.
+  expect(one.commands.at(-1)).toEqual(['workspace-open']);
 
   one.client.command('workspace-open', ' Snake game ');
   expect(await waitFor(() => one.replies.length === 1)).toBe(true);
