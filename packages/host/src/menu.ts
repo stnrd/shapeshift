@@ -2,11 +2,11 @@
 // in @shapeshift/protocol), some with a number to type instead of the name.
 //
 // Each line typed is a menu number or a command name ("1", "reset" or "/reset"); what follows the
-// name is passed to the command (`/workspace-open 2`). Commands without a number are only listed as
+// name is passed to the command (`/project-open 2`). Commands without a number are only listed as
 // commands. A command with `confirm` asks first and only runs if the next line is "y" (reset is one
 // keystroke away, so it is not run by accident).
 //
-// The commands marked `phone` can also be run from the phone's chat bar (`/workspace-open 2`): the
+// The commands marked `phone` can also be run from the phone's chat bar (`/project-open 2`): the
 // host sends their names to the phone (phone()) and runs them with run() when the phone asks; the
 // phone asks first when the command says to. What they print goes back to the phone.
 import { parseCommand, type BoundCommand, type CommandName } from '@shapeshift/protocol';

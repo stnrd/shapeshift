@@ -90,22 +90,22 @@ it('knows the commands, whatever their case and spacing', () => {
   expect(isCommand('/unpair')).toBe(true);
   expect(isCommand('reset')).toBe(false);
   expect(isCommand('/reset everything')).toBe(false); // takes nothing: a message for the agent
-  expect(isCommand('/workspace-list')).toBe(false); // not until the computer offers it
+  expect(isCommand('/project-list')).toBe(false); // not until the computer offers it
 });
 
-const hostCommands = ['workspace-list', 'workspace-open'];
+const hostCommands = ['project-list', 'project-open'];
 
 it('lists the commands matching a "/" being typed, in the shared list’s order, with what they do', () => {
   const names = (text: string) => commandSuggestions(text).map((c) => c.name);
   expect(names('/')).toEqual(['reset', 'unpair']);
-  update({ hostCommands: [...hostCommands, 'workspace-from-a-newer-host'] });
-  expect(names('/')).toEqual(['reset', 'workspace-list', 'workspace-open', 'unpair']);
+  update({ hostCommands: [...hostCommands, 'project-from-a-newer-host'] });
+  expect(names('/')).toEqual(['reset', 'project-list', 'project-open', 'unpair']);
   expect(names('/RE')).toEqual(['reset']);
   expect(names('/pair')).toEqual(['unpair']); // contains; /pair itself is the terminal's
-  expect(names('/workspace-open ')).toEqual(['workspace-open']); // the name is complete: what it takes
+  expect(names('/project-open ')).toEqual(['project-open']); // the name is complete: what it takes
   expect(names('/zzz')).toEqual([]);
   expect(names('reset')).toEqual([]);
-  expect(commandSuggestions('/workspace-o')[0]).toMatchObject({ args: '<number|name>', summary: expect.stringContaining('Switch') });
+  expect(commandSuggestions('/project-o')[0]).toMatchObject({ args: '<number|name>', summary: expect.stringContaining('Switch') });
 });
 
 it('asks before /reset, and only then resets the computer', () => {
@@ -121,27 +121,27 @@ it('asks before /reset, and only then resets the computer', () => {
 
 it('runs the computer’s commands there, with what follows the name', () => {
   update({ hostCommands });
-  expect(sendMessage('/Workspace-Open  Snake game ')).toBe(true);
-  expect(sendMessage('/workspace-list')).toBe(true);
+  expect(sendMessage('/Project-Open  Snake game ')).toBe(true);
+  expect(sendMessage('/project-list')).toBe(true);
   expect(mockClient.command.mock.calls).toEqual([
-    ['workspace-open', 'Snake game'],
-    ['workspace-list', ''],
+    ['project-open', 'Snake game'],
+    ['project-list', ''],
   ]);
   expect(mockClient.chat).not.toHaveBeenCalled();
-  sendMessage('/workspace-delete 2'); // not a command: the agent gets it
-  expect(mockClient.chat).toHaveBeenCalledWith('/workspace-delete 2');
+  sendMessage('/project-delete 2'); // not a command: the agent gets it
+  expect(mockClient.chat).toHaveBeenCalledWith('/project-delete 2');
 });
 
 it('says so when a computer command can’t run offline', () => {
   const alert = jest.spyOn(Alert, 'alert');
   update({ hostCommands, link: 'reconnecting' as never });
-  expect(sendMessage('/workspace-list')).toBe(true);
+  expect(sendMessage('/project-list')).toBe(true);
   expect(sendMessage('/reset')).toBe(true);
   expect(alert).not.toHaveBeenCalled(); // not asked when it can't run anyway
   expect(mockClient.command).not.toHaveBeenCalled();
   expect(mockClient.reset).not.toHaveBeenCalled();
   alert.mockRestore();
-  expect(getState().items.at(-2)).toMatchObject({ kind: 'notice', tone: 'error', text: 'Not connected to your computer, so /workspace-list didn’t run.' });
+  expect(getState().items.at(-2)).toMatchObject({ kind: 'notice', tone: 'error', text: 'Not connected to your computer, so /project-list didn’t run.' });
 });
 
 it('marks only the open question as sent', () => {

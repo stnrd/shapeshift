@@ -55,7 +55,7 @@ export function openWorkspaces(home: string, { now = Date.now }: { now?: () => n
   const ws = {
     home,
     devicesFile,
-    /** In the order they were made: /workspace-list numbers them from 1. */
+    /** In the order they were made: /project-list numbers them from 1. */
     list: (): readonly Workspace[] => data.list,
     active: (): Workspace => data.list.find((w) => w.id === data.active)!,
 
@@ -70,8 +70,8 @@ export function openWorkspaces(home: string, { now = Date.now }: { now?: () => n
       if (byId) return byId;
       const byName = data.list.filter((w) => w.name.toLowerCase() === r.toLowerCase());
       if (byName.length === 1) return byName[0]!;
-      if (byName.length > 1) throw new Error(`${byName.length} workspaces are called "${r}"; use the number from /workspace-list`);
-      throw new Error(`no workspace "${r}"; /workspace-list shows them`);
+      if (byName.length > 1) throw new Error(`${byName.length} projects are called "${r}"; use the number from /project-list`);
+      throw new Error(`no project "${r}"; /project-list shows them`);
     },
 
     /** A new, empty workspace (not yet active). The folder is made when it is opened. */
@@ -88,7 +88,7 @@ export function openWorkspaces(home: string, { now = Date.now }: { now?: () => n
 
     rename(ref: string, name: string): Workspace {
       const n = name.trim();
-      if (!n) throw new Error('give the workspace a name');
+      if (!n) throw new Error('give the project a name');
       const w = ws.find(ref);
       w.name = n;
       save();
@@ -98,7 +98,7 @@ export function openWorkspaces(home: string, { now = Date.now }: { now?: () => n
     /** Make `id` the active one (the host has switched to it). */
     activate(id: string): Workspace {
       const w = data.list.find((x) => x.id === id);
-      if (!w) throw new Error(`no workspace ${id}`);
+      if (!w) throw new Error(`no project ${id}`);
       w.openedAt = now();
       data.active = id;
       save();
@@ -122,13 +122,13 @@ export function prepareWorkspace(dir: string, fingerprint: Project['fingerprint'
   const projectFile = join(dir, 'shapeshift.json');
   if (!existsSync(projectFile)) {
     writeFileSync(projectFile, JSON.stringify({ name: 'studio-app', fingerprint, nativeManifest }, null, 2) + '\n');
-    log(`created workspace ${dir}`);
+    log(`created project ${dir}`);
   }
   const project = JSON.parse(readFileSync(projectFile, 'utf8')) as Project;
   if (JSON.stringify(project.fingerprint) !== JSON.stringify(fingerprint) || JSON.stringify(project.nativeManifest ?? {}) !== JSON.stringify(nativeManifest)) {
     Object.assign(project, { fingerprint, nativeManifest });
     writeFileSync(projectFile, JSON.stringify(project, null, 2) + '\n');
-    log(`updated workspace to the current Studio build (native: ${fingerprint.native || 'none'})`);
+    log(`updated project to the current Studio build (native: ${fingerprint.native || 'none'})`);
   }
   return project;
 }

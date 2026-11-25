@@ -3,10 +3,10 @@
 //   workspace (git checkpoints) + compiler + pre-checks + chat bridge -> OpenCode -> LLM
 //   + the device link (WebSocket) the Studio app connects to
 //
-// While it runs, a numbered menu (menu.ts) offers: 1 reset the workspace, 2 pair a device, 0 quit,
-// and /workspace-* commands to list the workspaces (apps) and switch between them (workspaces.ts).
+// While it runs, a numbered menu (menu.ts) offers: 1 reset the project, 2 pair a device, 0 quit,
+// and /project-* commands to list the projects (apps) and switch between them (workspaces.ts).
 // Each workspace has its own agent: a switch closes it and starts one in the new workspace.
-// The /workspace-* commands also run from the phone's chat bar ("/" lists them there).
+// The /project-* commands also run from the phone's chat bar ("/" lists them there).
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -29,9 +29,9 @@ const HELP = `Usage: shapeshift [serve] [options]
 
   Runs the host (serve is the default command).
 
-  --home <dir>        where the workspaces (apps) and pairings are kept  default ~/.shapeshift
-                      /workspace-list, -new, -open and -rename (in the menu) switch between them
-  --workspace <dir>   serve only this workspace (git repo of plugins), no switching;
+  --home <dir>        where the projects (apps) and pairings are kept  default ~/.shapeshift
+                      /project-list, -new, -open and -rename (in the menu) switch between them
+  --project <dir>     serve only this project (git repo of plugins), no switching;
                       pairings are kept inside it (one host per user, see docs/prototype-to-poc.md)
   --port <n>          device link port                            default 8787
   --host <addr>       interface to listen on                      default 127.0.0.1
@@ -65,7 +65,7 @@ export async function main(argv: string[]) {
     args,
     options: {
       home: { type: 'string', default: join(homedir(), '.shapeshift') },
-      workspace: { type: 'string' },
+      project: { type: 'string' },
       port: { type: 'string', default: '8787' },
       host: { type: 'string', default: '127.0.0.1' },
       url: { type: 'string' },
@@ -89,9 +89,9 @@ export async function main(argv: string[]) {
   };
 
   // ---------- workspace ----------
-  // --workspace: just that one. Otherwise the workspaces in --home, starting with the active one.
-  const workspaces = opt.workspace ? null : openWorkspaces(resolve(opt.home));
-  const dir = opt.workspace ? resolve(opt.workspace) : workspaces!.active().dir;
+  // --project: just that one. Otherwise the workspaces in --home, starting with the active one.
+  const workspaces = opt.project ? null : openWorkspaces(resolve(opt.home));
+  const dir = opt.project ? resolve(opt.project) : workspaces!.active().dir;
   prepareWorkspace(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
 
   // ---------- agent backend ----------
@@ -229,7 +229,7 @@ export async function main(argv: string[]) {
 
   const banner = () => `
   shapeshift serve
-    workspace:  ${workspaces ? `${workspaces.active().name} (${host.dir})` : host.dir}
+    project:    ${workspaces ? `${workspaces.active().name} (${host.dir})` : host.dir}
     agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
 
@@ -259,9 +259,9 @@ export async function main(argv: string[]) {
     const list = workspaces!.list();
     const width = Math.max(...list.map((w) => w.name.length));
     reply(
-      '\n  Workspaces\n' +
+      '\n  Projects\n' +
         list.map((w, i) => `  ${w.id === host.workspace ? '*' : ' '} ${String(i + 1).padStart(2)}  ${w.name.padEnd(width)}  opened ${day(w.openedAt)}  ${w.dir}`).join('\n') +
-        '\n  /workspace-open <number> switches; /workspace-new <name> makes a new one.\n',
+        '\n  /project-open <number> switches; /project-new <name> makes a new one.\n',
     );
   }
 
@@ -300,7 +300,7 @@ export async function main(argv: string[]) {
   /** "<ref> <name…>" (rename): a workspace (number, id or a name without spaces) and the rest. */
   const withWorkspace = (args: string, reply: (text: string) => void, run: (w: Workspace, rest: string) => void) => {
     const [ref = '', ...rest] = args.split(/\s+/);
-    if (!ref) return reply('which workspace? Give its number from /workspace-list');
+    if (!ref) return reply('which project? Give its number from /project-list');
     try {
       run(workspaces!.find(ref), rest.join(' '));
     } catch (e) {
@@ -311,23 +311,23 @@ export async function main(argv: string[]) {
   // the phone), with the number the menu shows for some.
   const workspaceRuns: Partial<Record<CommandName, MenuRun>> = workspaces
     ? {
-        'workspace-list': listWorkspaces,
-        'workspace-new': (args, reply) => {
+        'project-list': listWorkspaces,
+        'project-new': (args, reply) => {
           try {
             void openWorkspace(workspaces.create(args), reply);
           } catch (e) {
             reply((e as Error).message);
           }
         },
-        'workspace-open': (args, reply) => {
-          if (!args) return reply('which workspace? Give its number from /workspace-list');
+        'project-open': (args, reply) => {
+          if (!args) return reply('which project? Give its number from /project-list');
           try {
             void openWorkspace(workspaces.find(args), reply); // the whole line: names may have spaces
           } catch (e) {
             reply((e as Error).message);
           }
         },
-        'workspace-rename': (args, reply) =>
+        'project-rename': (args, reply) =>
           withWorkspace(args, reply, (w, name) => {
             const old = w.name;
             workspaces.rename(w.id, name);
@@ -340,7 +340,7 @@ export async function main(argv: string[]) {
       reset() {
         try {
           const r = chat.reset();
-          if (r) log(`workspace reset (commit ${r.commit.slice(0, 8)}); undo on the phone brings it back`);
+          if (r) log(`project reset (commit ${r.commit.slice(0, 8)}); undo on the phone brings it back`);
         } catch (e) {
           log('reset failed: ' + (e as Error).message);
         }
@@ -352,7 +352,7 @@ export async function main(argv: string[]) {
       ...workspaceRuns,
       quit: () => void shutdown(),
     }),
-    { reset: '1', pair: '2', 'workspace-list': '3', quit: '0' },
+    { reset: '1', pair: '2', 'project-list': '3', quit: '0' },
     console.log,
     log,
   );

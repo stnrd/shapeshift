@@ -20,7 +20,7 @@ it('lists the phone commands in the welcome, runs them and replies to the phone 
     bindCommands<MenuRun>({
       reset: () => ran.push('reset'),
       pair: () => ran.push('pair'),
-      'workspace-open': (a, reply) => (ran.push('open:' + a), reply(`switched to ${a}`)),
+      'project-open': (a, reply) => (ran.push('open:' + a), reply(`switched to ${a}`)),
     }),
     { reset: '1', pair: '2' },
     () => {},
@@ -37,11 +37,11 @@ it('lists the phone commands in the welcome, runs them and replies to the phone 
   }
   const [one, two] = phones as [ReturnType<typeof startPhone>, ReturnType<typeof startPhone>];
   // Only the names: the phone has the texts (COMMANDS). Reset isn't offered: the phone has its own message.
-  expect(one.commands.at(-1)).toEqual(['workspace-open']);
+  expect(one.commands.at(-1)).toEqual(['project-open']);
 
-  one.client.command('workspace-open', ' Snake game ');
+  one.client.command('project-open', ' Snake game ');
   expect(await waitFor(() => one.replies.length === 1)).toBe(true);
-  expect(one.replies[0]).toEqual({ t: 'command-reply', name: 'workspace-open', text: 'switched to Snake game' });
+  expect(one.replies[0]).toEqual({ t: 'command-reply', name: 'project-open', text: 'switched to Snake game' });
   // Commands the phone may not run are ignored.
   one.client.command('pair');
   one.client.command('reset');

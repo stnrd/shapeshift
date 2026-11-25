@@ -182,7 +182,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       live.text = '';
       return; // the phone had it as text deltas
     }
-    if (entry.type === 'reset') emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
+    if (entry.type === 'reset') emit({ type: 'status', phase: 'reset', text: 'Project reset: starting from scratch.' });
     else if (entry.type === 'cleared') emit({ type: 'status', phase: 'cleared', text: 'Chat cleared.' });
     else emit(entry as unknown as ChatEmit);
   }
@@ -587,7 +587,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       host.onReset = () => {
         try {
           const r = chat.reset();
-          if (r) log(`workspace reset from the phone (commit ${r.commit.slice(0, 8)})`);
+          if (r) log(`project reset from the phone (commit ${r.commit.slice(0, 8)})`);
         } catch (e) {
           log('reset failed: ' + (e as Error).message);
           emit({ type: 'error', message: 'Reset failed: ' + ((e as Error).message ?? e) });

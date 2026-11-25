@@ -154,7 +154,7 @@ describe('progress', () => {
     handleHostEvent({ type: 'user', turn: 1, text: 'go' });
     handleHostEvent({ type: 'status', phase: 'workspace', text: 'Snake' });
     expect(getState().progress).toBeNull();
-    expect(last()).toMatchObject({ kind: 'notice', tone: 'info', text: 'Switched to the app “Snake”.' });
+    expect(last()).toMatchObject({ kind: 'notice', tone: 'info', text: 'Switched to the project “Snake”.' });
     expect(getState().toast).toMatchObject({ title: 'Switched to “Snake”' });
   });
 });

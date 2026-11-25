@@ -439,7 +439,7 @@ export interface Answer {
   answer: Record<string, QuestionValue>;
 }
 
-/** Run one of the commands the host offers (welcome.commands): `/workspace-open 2`. */
+/** Run one of the commands the host offers (welcome.commands): `/project-open 2`. */
 export interface RunCommand {
   t: "command";
   name: string;
@@ -507,10 +507,10 @@ export const COMMANDS = [
   },
   { name: "clear", summary: "Clear the chat and start a new conversation (the plugins stay)", on: "computer", phone: true },
   { name: "pair", summary: "Pair a device (new one-time code)", on: "computer" },
-  { name: "workspace-list", summary: "List the workspaces (one app each)", on: "computer", phone: true },
-  { name: "workspace-new", args: "<name>", summary: "Make a new, empty workspace and switch to it", on: "computer", phone: true },
-  { name: "workspace-open", args: "<number|name>", summary: "Switch to a workspace; the phone switches with it", on: "computer", phone: true },
-  { name: "workspace-rename", args: "<number> <name>", summary: "Rename a workspace", on: "computer", phone: true },
+  { name: "project-list", summary: "List the projects (one app each)", on: "computer", phone: true },
+  { name: "project-new", args: "<name>", summary: "Make a new, empty project and switch to it", on: "computer", phone: true },
+  { name: "project-open", args: "<number|name>", summary: "Switch to a project; the phone switches with it", on: "computer", phone: true },
+  { name: "project-rename", args: "<number> <name>", summary: "Rename a project", on: "computer", phone: true },
   {
     name: "unpair",
     summary: "Forget your computer and delete the app data on this phone",
@@ -538,8 +538,8 @@ export function bindCommands<Run>(runs: Partial<Record<CommandName, Run>>): Boun
 }
 
 /**
- * The command a line calls and the rest of the line, single-spaced ("/workspace-open 2" ->
- * workspace-open, "2"). The name is case-insensitive; with `slash` it has to start with "/". Null
+ * The command a line calls and the rest of the line, single-spaced ("/project-open 2" ->
+ * project-open, "2"). The name is case-insensitive; with `slash` it has to start with "/". Null
  * when the line isn't one of `commands`, or passes something to a command that takes nothing.
  */
 export function parseCommand<C extends CommandSpec>(commands: readonly C[], line: string, opts: { slash?: boolean } = {}) {

@@ -52,9 +52,9 @@ describe('the workspace list', () => {
     expect(ws.find('2')).toBe(snake);
     expect(ws.find(todo.id)).toBe(todo);
     expect(ws.find('snake')).toBe(snake);
-    expect(() => ws.find('9')).toThrow(/no workspace "9"/);
+    expect(() => ws.find('9')).toThrow(/no project "9"/);
     ws.create('snake');
-    expect(() => ws.find('Snake')).toThrow(/2 workspaces are called/);
+    expect(() => ws.find('Snake')).toThrow(/2 projects are called/);
     ws.rename('2', 'Snake game');
     expect(() => ws.rename('2', ' ')).toThrow(/name/);
     ws.activate(todo.id);

@@ -430,7 +430,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
     reset() {
       send({ t: 'reset' });
     },
-    /** Have the host run one of its commands (onCommands): `/workspace-open 2` is ('workspace-open', '2'). */
+    /** Have the host run one of its commands (onCommands): `/project-open 2` is ('project-open', '2'). */
     command(name: string, args = '') {
       send({ t: 'command', name, args });
     },

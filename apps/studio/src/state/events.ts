@@ -100,7 +100,7 @@ export function handleHostEvent(ev: HostEvent, at = Date.now()) {
       // The computer switched to another workspace: a different app, with its own checkpoints and data.
       if (ev.phase === 'workspace') {
         update({ progress: null, items: closeQuestions() });
-        switchNotice = { kind: 'notice', id: nextId('n'), tone: 'info', text: t('Switched to the app “{{name}}”.', { name: ev.text ?? '' }), at };
+        switchNotice = { kind: 'notice', id: nextId('n'), tone: 'info', text: t('Switched to the project “{{name}}”.', { name: ev.text ?? '' }), at };
         pushItem(switchNotice);
         if (!quiet) showToast({ title: t('Switched to “{{name}}”', { name: ev.text ?? '' }), undo: false });
         break;

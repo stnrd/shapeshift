@@ -56,22 +56,22 @@ describe('serve menu', () => {
     const out: string[] = [];
     const menu = createMenu(
       bindCommands<MenuRun>({
-        'workspace-list': (a) => calls.push('list:' + a),
-        'workspace-open': (a) => calls.push('open:' + a),
-        'workspace-new': (a) => calls.push('new:' + a),
+        'project-list': (a) => calls.push('list:' + a),
+        'project-open': (a) => calls.push('open:' + a),
+        'project-new': (a) => calls.push('new:' + a),
       }),
-      { 'workspace-list': '3' },
+      { 'project-list': '3' },
       (t) => out.push(t),
     );
-    menu.handle('/workspace-open 2');
-    menu.handle('workspace-open  Snake   game ');
+    menu.handle('/project-open 2');
+    menu.handle('project-open  Snake   game ');
     menu.handle('3');
-    menu.handle('/workspace-list');
-    menu.handle('/workspace-new Todo list');
+    menu.handle('/project-list');
+    menu.handle('/project-new Todo list');
     expect(calls).toEqual(['open:2', 'open:Snake game', 'list:', 'list:', 'new:Todo list']);
     menu.handle('?');
-    expect(out.at(-1)).toContain('3  List the workspaces');
-    expect(out.at(-1)).toContain('/workspace-open <number|name>  Switch to a workspace');
+    expect(out.at(-1)).toContain('3  List the projects');
+    expect(out.at(-1)).toContain('/project-open <number|name>  Switch to a project');
     menu.handle('/nope');
     expect(out.at(-1)).toContain('unknown command "/nope"');
   });
@@ -83,15 +83,15 @@ describe('serve menu', () => {
       bindCommands<MenuRun>({
         reset: () => calls.push('reset'),
         pair: () => calls.push('pair'),
-        'workspace-list': (_a, reply) => reply('the list'),
-        'workspace-open': (a) => calls.push('open:' + a),
+        'project-list': (_a, reply) => reply('the list'),
+        'project-open': (a) => calls.push('open:' + a),
       }),
-      { reset: '1', pair: '2', 'workspace-list': '3' },
+      { reset: '1', pair: '2', 'project-list': '3' },
       () => {},
     );
-    expect(menu.phone()).toEqual(['workspace-list', 'workspace-open']);
-    expect(menu.run('workspace-open', '2', (t) => replies.push(t))).toBe(true);
-    expect(menu.run('workspace-list', '', (t) => replies.push(t))).toBe(true);
+    expect(menu.phone()).toEqual(['project-list', 'project-open']);
+    expect(menu.run('project-open', '2', (t) => replies.push(t))).toBe(true);
+    expect(menu.run('project-list', '', (t) => replies.push(t))).toBe(true);
     expect(menu.run('reset', '', (t) => replies.push(t))).toBe(false); // the phone has its own message
     expect(menu.run('pair', '', (t) => replies.push(t))).toBe(false);
     expect(calls).toEqual(['open:2']);
@@ -102,8 +102,8 @@ describe('serve menu', () => {
     const out: string[] = [];
     const replies: string[] = [];
     const menu = createMenu(
-      bindCommands<MenuRun>({ 'workspace-list': (_a, reply) => reply('the list') }),
-      { 'workspace-list': '3' },
+      bindCommands<MenuRun>({ 'project-list': (_a, reply) => reply('the list') }),
+      { 'project-list': '3' },
       (t) => out.push(t),
       (t) => replies.push(t),
     );
