@@ -1,16 +1,16 @@
 // The plugin compiler and its import guard. Ported from the spike's test/compile.mjs.
 import { afterAll, describe, expect, it } from 'vitest';
 import { CompileError, compilePlugin, ImportError, lowerHelpersForHermes } from '../src/compiler.ts';
-import { makeWorkspace, removeWorkspaces } from './helpers.ts';
+import { makeProject, removeProjects } from './helpers.ts';
 import { join } from 'node:path';
 
 const nativeManifest = { 'fake-haptics': '14.0.0' }; // "what is in this Studio binary"
-const ws = makeWorkspace();
+const ws = makeProject();
 const compile = (fixture: string) => {
   ws.copy(fixture, `plugins/${fixture}.tsx`);
   return compilePlugin(join(ws.dir, 'plugins', fixture, 'index.tsx'), { nativeManifest });
 };
-afterAll(removeWorkspaces);
+afterAll(removeProjects);
 
 describe('compilePlugin', () => {
   it('leaves shared modules as require(), inlines pure-JS packages, outputs CommonJS', async () => {

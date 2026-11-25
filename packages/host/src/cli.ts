@@ -1,11 +1,11 @@
 // shapeshift serve: run the host.
 //
-//   workspace (git checkpoints) + compiler + pre-checks + chat bridge -> OpenCode -> LLM
+//   project (git checkpoints) + compiler + pre-checks + chat bridge -> OpenCode -> LLM
 //   + the device link (WebSocket) the Studio app connects to
 //
 // While it runs, a numbered menu (menu.ts) offers: 1 reset the project, 2 pair a device, 0 quit,
-// and /project-* commands to list the projects (apps) and switch between them (workspaces.ts).
-// Each workspace has its own agent: a switch closes it and starts one in the new workspace.
+// and /project-* commands to list the projects (apps) and switch between them (projects.ts).
+// Each project has its own agent: a switch closes it and starts one in the new project.
 // The /project-* commands also run from the phone's chat bar ("/" lists them there).
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -19,7 +19,7 @@ import { createChat, type Chat } from './chat.ts';
 import { createHost, type Host } from './host.ts';
 import { createMenu, type MenuRun } from './menu.ts';
 import { terminalQr } from './qr.ts';
-import { openWorkspaces, prepareWorkspace, type Workspace } from './workspaces.ts';
+import { openProjects, prepareProject, type Project } from './projects.ts';
 
 /** Native modules in the Studio binary that plugins may import: name -> version. */
 export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
@@ -88,11 +88,11 @@ export async function main(argv: string[]) {
     process.exit(1);
   };
 
-  // ---------- workspace ----------
-  // --project: just that one. Otherwise the workspaces in --home, starting with the active one.
-  const workspaces = opt.project ? null : openWorkspaces(resolve(opt.home));
-  const dir = opt.project ? resolve(opt.project) : workspaces!.active().dir;
-  prepareWorkspace(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
+  // ---------- project ----------
+  // --project: just that one. Otherwise the projects in --home, starting with the active one.
+  const projects = opt.project ? null : openProjects(resolve(opt.home));
+  const dir = opt.project ? resolve(opt.project) : projects!.active().dir;
+  prepareProject(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
 
   // ---------- agent backend ----------
   const agent = opt.agent;
@@ -108,12 +108,12 @@ export async function main(argv: string[]) {
   // ---------- pre-checks ----------
   let precheck: Parameters<typeof createChat>[0]['precheck'] = null;
   if (!opt['no-precheck']) {
-    const { precheckWorkspace, ensureBundle } = await import('./precheck/index.ts');
+    const { precheckProject, ensureBundle } = await import('./precheck/index.ts');
     const t = Date.now();
     log('preparing pre-check bundle (first time ~10 s)…');
     await ensureBundle();
     log(`pre-checks ready in ${Date.now() - t} ms`);
-    precheck = (ws) => precheckWorkspace(ws, { nativeManifest: host.project.nativeManifest ?? {} });
+    precheck = (ws) => precheckProject(ws, { nativeManifest: host.config.nativeManifest ?? {} });
   }
 
   // ---------- host + chat ----------
@@ -123,7 +123,7 @@ export async function main(argv: string[]) {
   try {
     host = await createHost({
       dir,
-      ...(workspaces && { workspace: workspaces.active().id, devicesFile: workspaces.devicesFile }),
+      ...(projects && { project: projects.active().id, devicesFile: projects.devicesFile }),
       port,
       bind: opt.host,
       publicUrl,
@@ -135,13 +135,13 @@ export async function main(argv: string[]) {
   }
   if ('experimental' in harness) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
   log(`starting ${harness.title}${bin ? ` (${bin})` : ''}…`);
-  // The agent and the chat bridge work in one workspace: a switch replaces both (startAgent).
+  // The agent and the chat bridge work in one project: a switch replaces both (startAgent).
   let backend: AgentBackend;
   let chat: Chat;
   const harnessName = agent;
   const checks = precheck;
-  async function startAgent(workspaceDir: string) {
-    backend = await createBackend(harnessName, { bin, model: modelName, workspace: workspaceDir, log });
+  async function startAgent(projectDir: string) {
+    backend = await createBackend(harnessName, { bin, model: modelName, project: projectDir, log });
     const c = createChat({ host, backend, precheck: checks, maxFixes: Number(opt['max-fixes']), log });
     chat = c;
     c.attach();
@@ -229,7 +229,7 @@ export async function main(argv: string[]) {
 
   const banner = () => `
   shapeshift serve
-    project:    ${workspaces ? `${workspaces.active().name} (${host.dir})` : host.dir}
+    project:    ${projects ? `${projects.active().name} (${host.dir})` : host.dir}
     agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
 
@@ -253,36 +253,36 @@ export async function main(argv: string[]) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  // ---------- workspaces ----------
+  // ---------- projects ----------
   const day = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : 'never');
-  function listWorkspaces(_args: string, reply: (text: string) => void) {
-    const list = workspaces!.list();
+  function listProjects(_args: string, reply: (text: string) => void) {
+    const list = projects!.list();
     const width = Math.max(...list.map((w) => w.name.length));
     reply(
       '\n  Projects\n' +
-        list.map((w, i) => `  ${w.id === host.workspace ? '*' : ' '} ${String(i + 1).padStart(2)}  ${w.name.padEnd(width)}  opened ${day(w.openedAt)}  ${w.dir}`).join('\n') +
+        list.map((w, i) => `  ${w.id === host.project ? '*' : ' '} ${String(i + 1).padStart(2)}  ${w.name.padEnd(width)}  opened ${day(w.openedAt)}  ${w.dir}`).join('\n') +
         '\n  /project-open <number> switches; /project-new <name> makes a new one.\n',
     );
   }
 
-  // Serve another workspace: the phone gets its plugins, checkpoints and data; the agent restarts in it.
+  // Serve another project: the phone gets its plugins, checkpoints and data; the agent restarts in it.
   let switching = false;
   // `reply`: the outcome, for whoever asked (the terminal or the phone); the steps go to the log.
-  async function openWorkspace(w: Workspace, reply: (text: string) => void) {
-    if (w.id === host.workspace) return reply(`already in "${w.name}"`);
+  async function openProject(w: Project, reply: (text: string) => void) {
+    if (w.id === host.project) return reply(`already in "${w.name}"`);
     if (switching) return reply('already switching, wait a moment');
     if (host.busy) return reply('the agent is working; wait for the turn to end (or stop it on the phone) and try again');
     switching = true;
     const old = backend;
     try {
-      prepareWorkspace(w.dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
+      prepareProject(w.dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
       chat.detach();
-      host.switchWorkspace({ dir: w.dir, workspace: w.id });
-      workspaces!.activate(w.id);
-      host.broadcast({ t: 'chat', type: 'status', phase: 'workspace', text: w.name });
+      host.switchProject({ dir: w.dir, project: w.id });
+      projects!.activate(w.id);
+      host.broadcast({ t: 'chat', type: 'status', phase: 'project', text: w.name });
       reply(`switched to "${w.name}" (${w.dir})`);
     } catch (e) {
-      chat.attach(); // still in the old workspace
+      chat.attach(); // still in the old project
       switching = false;
       return reply('switch failed: ' + (e as Error).message);
     }
@@ -297,24 +297,24 @@ export async function main(argv: string[]) {
     }
   }
 
-  /** "<ref> <name…>" (rename): a workspace (number, id or a name without spaces) and the rest. */
-  const withWorkspace = (args: string, reply: (text: string) => void, run: (w: Workspace, rest: string) => void) => {
+  /** "<ref> <name…>" (rename): a project (number, id or a name without spaces) and the rest. */
+  const withProject = (args: string, reply: (text: string) => void, run: (w: Project, rest: string) => void) => {
     const [ref = '', ...rest] = args.split(/\s+/);
     if (!ref) return reply('which project? Give its number from /project-list');
     try {
-      run(workspaces!.find(ref), rest.join(' '));
+      run(projects!.find(ref), rest.join(' '));
     } catch (e) {
       reply((e as Error).message);
     }
   };
   // The commands typed in the terminal (the list is COMMANDS in @shapeshift/protocol, shared with
   // the phone), with the number the menu shows for some.
-  const workspaceRuns: Partial<Record<CommandName, MenuRun>> = workspaces
+  const projectRuns: Partial<Record<CommandName, MenuRun>> = projects
     ? {
-        'project-list': listWorkspaces,
+        'project-list': listProjects,
         'project-new': (args, reply) => {
           try {
-            void openWorkspace(workspaces.create(args), reply);
+            void openProject(projects.create(args), reply);
           } catch (e) {
             reply((e as Error).message);
           }
@@ -322,15 +322,15 @@ export async function main(argv: string[]) {
         'project-open': (args, reply) => {
           if (!args) return reply('which project? Give its number from /project-list');
           try {
-            void openWorkspace(workspaces.find(args), reply); // the whole line: names may have spaces
+            void openProject(projects.find(args), reply); // the whole line: names may have spaces
           } catch (e) {
             reply((e as Error).message);
           }
         },
         'project-rename': (args, reply) =>
-          withWorkspace(args, reply, (w, name) => {
+          withProject(args, reply, (w, name) => {
             const old = w.name;
-            workspaces.rename(w.id, name);
+            projects.rename(w.id, name);
             reply(`renamed "${old}" to "${w.name}"`);
           }),
       }
@@ -349,7 +349,7 @@ export async function main(argv: string[]) {
         if (chat.clear()) log('chat cleared; the next message starts a new conversation');
       },
       pair: () => void showScreen(),
-      ...workspaceRuns,
+      ...projectRuns,
       quit: () => void shutdown(),
     }),
     { reset: '1', pair: '2', 'project-list': '3', quit: '0' },

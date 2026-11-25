@@ -59,7 +59,7 @@ export function replayStore(stateDir: string) {
         .join('\n\n---\n\n');
       return (
         'This conversation continues an earlier one. The app was rolled back to how it was after the ' +
-        'last of these messages; the files in the workspace are that version.\n\n' +
+        'last of these messages; the files in the project are that version.\n\n' +
         `<earlier-conversation>\n${earlier}\n</earlier-conversation>\n\n${text}`
       );
     },

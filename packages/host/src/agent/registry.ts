@@ -73,7 +73,7 @@ export interface CreateBackendOptions extends Omit<BackendOptions, 'stateDir' | 
   model?: string | undefined;
 }
 
-/** Start the named harness for a workspace. Its state goes in <workspace>/.shapeshift/agents/<name>. */
+/** Start the named harness for a project. Its state goes in <project>/.shapeshift/agents/<name>. */
 export function createBackend(name: HarnessName, o: CreateBackendOptions): Promise<AgentBackend> {
-  return HARNESSES[name].create({ ...o, model: parseModel(name, o.model), stateDir: join(o.workspace, '.shapeshift', 'agents', name) });
+  return HARNESSES[name].create({ ...o, model: parseModel(name, o.model), stateDir: join(o.project, '.shapeshift', 'agents', name) });
 }

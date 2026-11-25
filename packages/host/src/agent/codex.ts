@@ -2,7 +2,7 @@
 // it runs `codex exec --experimental-json`). Implements AgentBackend (./backend.ts).
 //
 // - Codex reads AGENTS.md and the skills in .agents/skills.
-// - It writes files itself, sandboxed to the workspace, and never asks for approval.
+// - It writes files itself, sandboxed to the project, and never asks for approval.
 // - Questions: Codex has no question tool; AGENTS.md tells it to ask in its reply.
 // - Rollback: Codex can't fork a thread, so a fork is a new thread that starts with the
 //   conversation so far (./replay.ts).

@@ -74,7 +74,7 @@ export interface DeviceClientOptions {
   deadMs?: number;
   log?: (msg: string) => void;
   onChat?: (msg: ChatEvent) => void;
-  /** The conversation so far: on connect and after a workspace switch. The chat is built from it, then follows onChat. */
+  /** The conversation so far: on connect and after a project switch. The chat is built from it, then follows onChat. */
   onChatSnapshot?: (msg: ChatSnapshot) => void;
   /** The names of the commands the host runs for the phone (from its welcome, on every connect); [] from an older host. */
   onCommands?: (names: string[]) => void;
@@ -85,11 +85,11 @@ export interface DeviceClientOptions {
   /** Called on every status change (connecting / connected / disconnected / rejected). */
   onStatus?: (status: DeviceStatus) => void;
   /**
-   * The host switched to another workspace (app), or the app starts with the last one. Called with
-   * no plugin loaded, before the plugins of `workspace` are; the Studio switches the app's data
+   * The host switched to another project (app), or the app starts with the last one. Called with
+   * no plugin loaded, before the plugins of `project` are; the Studio switches the app's data
    * there (runtime.switchApp).
    */
-  onWorkspace?: (workspace: string) => void | Promise<void>;
+  onProject?: (project: string) => void | Promise<void>;
   setTimeout?: (fn: () => void, ms: number) => Timer;
   clearTimeout?: (t: Timer) => void;
 }
@@ -117,7 +117,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
   let retryTimer: Timer | null = null;
   let watchdog: Timer | null = null;
   let lastMsgAt = 0;
-  let workspace: string | null = null; // the workspace whose plugins are loaded
+  let project: string | null = null; // the project whose plugins are loaded
 
   const setState = (state: LinkState) => {
     if (status.state === state) return;
@@ -162,7 +162,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
         if (Object.values(state.plugins).some((h) => !cached.has(h))) return; // still waiting for code
         state.applied = true;
         const results: Record<string, ApplyResult> = {};
-        if (state.workspace && state.workspace !== workspace) {
+        if (state.project && state.project !== project) {
           // Another app: none of the current plugins belong to it, even ones with the same name.
           for (const name of [...loader.current.keys()]) {
             await loader.unload(name);
@@ -170,9 +170,9 @@ export function createDeviceClient(o: DeviceClientOptions) {
           }
           // In this order, so an app killed halfway never boots one app's plugins on another's data.
           await store.set('committed', '{}');
-          await o.onWorkspace?.(state.workspace);
-          workspace = state.workspace;
-          await store.set('workspace', workspace);
+          await o.onProject?.(state.project);
+          project = state.project;
+          await store.set('project', project);
         }
         for (const [name, hash] of Object.entries(state.plugins)) {
           if (loader.current.get(name)?.hash === hash) {
@@ -216,7 +216,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
   async function onMessage(msg: HostMessage) {
     switch (msg.t) {
       case 'challenge': {
-        // A fresh pairing token wins over a stored secret (re-pairing with another host or workspace).
+        // A fresh pairing token wins over a stored secret (re-pairing with another host or project).
         const auth = pairToken ? { pairToken } : secret ? { mac: sign(secret, `hello:${msg.nonce}:${deviceId}`) } : { pairToken };
         send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, ...(locale && { locale }) });
         break;
@@ -362,8 +362,8 @@ export function createDeviceClient(o: DeviceClientOptions) {
     /** App start: run the last committed plugin set from the cache, without waiting for the host. */
     async boot() {
       await ensureInit();
-      workspace = (await store.get('workspace')) ?? null;
-      if (workspace) await o.onWorkspace?.(workspace);
+      project = (await store.get('project')) ?? (await store.get('workspace')) ?? null; // 'workspace': before projects were called that
+      if (project) await o.onProject?.(project);
       const committed = JSON.parse((await store.get('committed')) ?? '{}') as Record<string, string>;
       for (const [name, hash] of Object.entries(committed)) {
         const code = await store.get('code:' + hash);
@@ -426,7 +426,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
     stop() {
       send({ t: 'stop' });
     },
-    /** Remove every plugin from the workspace on the computer (undoable). */
+    /** Remove every plugin from the project on the computer (undoable). */
     reset() {
       send({ t: 'reset' });
     },

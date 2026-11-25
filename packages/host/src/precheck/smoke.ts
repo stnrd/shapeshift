@@ -1,4 +1,4 @@
-// Pre-check 3: render every screen and slot of the workspace plugins with the real React Native JS
+// Pre-check 3: render every screen and slot of the project plugins with the real React Native JS
 // (native boundary mocked, see native/), then press every button, type into every input and scroll
 // every list. Engine-agnostic: the same bundle runs on Node (fast path on the host) and on Hermes
 // (the engine of the phone).

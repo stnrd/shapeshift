@@ -7,7 +7,7 @@
 //   - rollback: fork({ upTo }) gives a session that ends where an earlier turn ended, natively or
 //     by replaying the conversation into a new session (./replay.ts)
 //   - questions: optional; without them AGENTS.md tells the agent to ask in its reply
-//   - files: which instructions file and skills folder the harness reads in the workspace
+//   - files: which instructions file and skills folder the harness reads in the project
 //   - images: passed with the prompt where the harness takes them (`images: true`); otherwise the
 //     prompt names the files and the agent opens them with its read tool (chat.ts)
 import type { Question, QuestionValue } from '@shapeshift/protocol';
@@ -24,7 +24,7 @@ export type AgentEvent =
   | { type: 'text'; delta: string }
   | { type: 'reasoning'; delta: string }
   /**
-   * A tool call. `path`: the file it reads or writes, when it has one (relative to the workspace or
+   * A tool call. `path`: the file it reads or writes, when it has one (relative to the project or
    * absolute). `edits`: it changes files (write, edit, patch).
    */
   | { type: 'tool'; name: string; status: 'called' | 'success' | 'error'; path?: string; edits?: boolean; error?: unknown }
@@ -46,7 +46,7 @@ export interface AgentModel {
   id: string;
 }
 
-/** Where a harness reads its instructions and skills, relative to the workspace. */
+/** Where a harness reads its instructions and skills, relative to the project. */
 export interface AgentFiles {
   /** e.g. AGENTS.md (OpenCode, Codex, pi) or CLAUDE.md (Claude Code). */
   instructions: string;
@@ -81,9 +81,9 @@ export interface BackendOptions {
   /** The harness binary, when not the default one. */
   bin?: string | undefined;
   model?: AgentModel | undefined;
-  /** The workspace the agent works in (sessions are created for it). */
-  workspace: string;
-  /** Where the adapter may keep its own state (sessions, transcripts). Inside the workspace's .shapeshift/. */
+  /** The project the agent works in (sessions are created for it). */
+  project: string;
+  /** Where the adapter may keep its own state (sessions, transcripts). Inside the project's .shapeshift/. */
   stateDir: string;
   env?: Record<string, string>;
   log?: (msg: string) => void;

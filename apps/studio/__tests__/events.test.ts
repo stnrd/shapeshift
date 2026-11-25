@@ -150,9 +150,9 @@ describe('progress', () => {
     expect(last()).toMatchObject({ tone: 'info', text: 'Started from scratch: all plugins are removed. Undo brings them back.' });
   });
 
-  it('a switch to another workspace on the computer ends the progress and names the app', () => {
+  it('a switch to another project on the computer ends the progress and names the app', () => {
     handleHostEvent({ type: 'user', turn: 1, text: 'go' });
-    handleHostEvent({ type: 'status', phase: 'workspace', text: 'Snake' });
+    handleHostEvent({ type: 'status', phase: 'project', text: 'Snake' });
     expect(getState().progress).toBeNull();
     expect(last()).toMatchObject({ kind: 'notice', tone: 'info', text: 'Switched to the project “Snake”.' });
     expect(getState().toast).toMatchObject({ title: 'Switched to “Snake”' });
@@ -317,9 +317,9 @@ describe('snapshot', () => {
     expect(getState().progress).toMatchObject({ step: 'waiting' });
   });
 
-  it('after a workspace switch, keeps the switch notice below the new chat', () => {
+  it('after a project switch, keeps the switch notice below the new chat', () => {
     handleHostEvent({ type: 'user', turn: 1, text: 'in the old app' });
-    handleHostEvent({ type: 'status', phase: 'workspace', text: 'Groceries' });
+    handleHostEvent({ type: 'status', phase: 'project', text: 'Groceries' });
     handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'in the new app' }, turnEnd(1)]));
     expect(getState().items).toMatchObject([{ kind: 'user', text: 'in the new app' }, { kind: 'notice', tone: 'info' }]);
     // only once: a later snapshot (a reconnect) doesn't bring it back

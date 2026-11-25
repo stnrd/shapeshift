@@ -98,15 +98,16 @@ and a "Switched to" notice in the chat; the agent restarts in the other project.
 each app's data apart, so switching back brings the first app back with its data. A switch waits
 for a running agent turn to end.
 
-On disk: `~/.shapeshift/workspaces.json` (the list), `devices.json` (pairings, shared by all
-projects) and `workspaces/<id>/` (one git repo each). A `~/.shapeshift/default` from before
-projects is kept in place as the project "default", with its pairings.
+On disk: `~/.shapeshift/projects.json` (the list), `devices.json` (pairings, shared by all
+projects) and `projects/<id>/` (one git repo each). A `~/.shapeshift/default` from before
+projects is kept in place as the project "default", with its pairings. Projects used to be called
+workspaces: the first start moves `workspaces.json` and `workspaces/` to the new names.
 
 `--project <dir>` serves just that folder, without the list or the commands, and keeps its
 pairings inside it: for one host per user (`docs/prototype-to-poc.md`).
 
 To wipe everything (all projects, their history and the pairings), stop the host and run
-`pnpm reset:workspace`. On the next `pnpm serve` the phone is rejected and shows the Welcome screen; scan
+`pnpm reset:projects`. On the next `pnpm serve` the phone is rejected and shows the Welcome screen; scan
 the new QR code to pair again.
 
 ## Demo mode

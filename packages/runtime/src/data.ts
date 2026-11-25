@@ -6,9 +6,9 @@
 //   data:<key>       { v, data, at, by }    the current record
 //   snap:<key>:<v>   { v, data, at, by }    copy taken just before the record was migrated past v
 //
-// Each app (host workspace) has its own records: with a scope set (setScope, the workspace id)
+// Each app (host project) has its own records: with a scope set (setScope, the project id)
 // they are stored as  w/<scope>/data:<key>  and  w/<scope>/snap:<key>:<v>. Records without a scope
-// are from before workspaces; the first scope that is set takes them over.
+// are from before projects; the first scope that is set takes them over.
 //
 // Rules (the policy):
 //   - Code rollback keeps the data. Data is never deleted or rewritten by a rollback.
@@ -110,7 +110,7 @@ export function createData({
     records = new Map(Object.entries(all ?? {}));
   });
 
-  let scope: string | null = null; // the app (workspace) whose records are read and written
+  let scope: string | null = null; // the app (project) whose records are read and written
   const stored = (k: string) => (scope === null ? k : `w/${scope}/${k}`);
 
   function loaded(): Map<string, string> {
@@ -242,7 +242,7 @@ export function createData({
     record: <T = unknown>(key: string) => read<T>('data:' + key),
     snapshots: (key: string) =>
       [...loaded().keys()].filter((k) => k.startsWith(stored(`snap:${key}:`))).map((k) => JSON.parse(loaded().get(k)!) as DataRecord),
-    /** The app whose records are read and written (null: the records from before workspaces). */
+    /** The app whose records are read and written (null: the records from before projects). */
     get scope() {
       return scope;
     },

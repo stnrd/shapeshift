@@ -17,8 +17,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { precheckWorkspace } from '../src/precheck/index.ts';
-import { fakeBackend, makeWorkspace, memoryStore, quietConsoleError, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
+import { precheckProject } from '../src/precheck/index.ts';
+import { fakeBackend, makeProject, memoryStore, quietConsoleError, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text, View } from 'react-native'
 function Home() { return <View><Text>${title}</Text></View> }
@@ -27,7 +27,7 @@ const rawText = (title: string) => `import { Text, View } from 'react-native'
 function Home() { return <View><Text>${title}</Text>{'oops raw'}</View> }
 export default { name: 'home', inject: ['ui'], apply(ctx: any) { ctx.ui.screen('home', Home) } }`;
 
-const ws = makeWorkspace();
+const ws = makeProject();
 const write = (src: string) => () => ws.write('home', src);
 const backend = fakeBackend([
   write(screen('v1')), // turn 1
@@ -44,7 +44,7 @@ let restore: () => void;
 beforeAll(async () => {
   restore = quietConsoleError(/react-test-renderer is deprecated|The above error/);
   host = await createHost({ dir: ws.dir, heartbeatMs: 150, publicUrl: 'ws://localhost:9999' });
-  chat = createChat({ host, backend, deviceWaitMs: 600, precheck: (d) => precheckWorkspace(d) });
+  chat = createChat({ host, backend, deviceWaitMs: 600, precheck: (d) => precheckProject(d) });
   chat.attach();
   phone = startPhone({ healthMs: 100, deadMs: 600, rn: { View: 'View', Text: 'Text' } });
   url = `ws://127.0.0.1:${host.port}`;
@@ -53,7 +53,7 @@ afterAll(async () => {
   phone.stop();
   await host.close();
   restore();
-  removeWorkspaces();
+  removeProjects();
 });
 
 const turnEnd = (n: number) => phone.chat.find((m) => m.type === 'turn-end' && m.turn === n);
@@ -94,7 +94,7 @@ describe('chat turns from the phone', () => {
     expect(await waitFor(() => /v2/.test(phone.text()))).toBe(true);
   });
 
-  it('/reset on the phone removes every plugin from the workspace and the phone; undo brings them back', async () => {
+  it('/reset on the phone removes every plugin from the project and the phone; undo brings them back', async () => {
     await sleep(200);
     phone.client.reset();
     expect(await waitFor(() => host.checkpoints()[0]?.reset === 'true')).toBe(true);

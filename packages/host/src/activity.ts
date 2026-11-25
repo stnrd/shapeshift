@@ -23,7 +23,7 @@ export const UNDOING: Activity = { kind: 'undoing' };
 
 export const startTurn = (turn: number): TurnActivity => ({ kind: 'turn', turn, stopping: false, prompting: false, question: null });
 
-/** A turn or an undo runs: a new message, undo, reset or workspace switch has to wait. */
+/** A turn or an undo runs: a new message, undo, reset or project switch has to wait. */
 export const isBusy = (a: Activity) => a.kind !== 'idle';
 
 /** The running turn with `patch` applied; anything else is returned as it is. */

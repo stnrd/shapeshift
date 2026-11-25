@@ -130,7 +130,7 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
 
   function sendState() {
     const plugins = Object.fromEntries(Object.entries(bundles()).map(([name, b]) => [name, b.hash]));
-    send({ t: 'state', rev: ++rev, workspace: 'demo', checkpoint: idOf(saved.current), plugins });
+    send({ t: 'state', rev: ++rev, project: 'demo', checkpoint: idOf(saved.current), plugins });
   }
   function sendHistory() {
     const history: History = {

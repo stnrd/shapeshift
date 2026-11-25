@@ -1,8 +1,8 @@
 // Agent backend: pi (@mariozechner/pi-coding-agent), driven over its RPC mode: `pi --mode rpc`,
 // JSON commands on stdin, responses and events on stdout. Implements AgentBackend (./backend.ts).
 //
-// - One pi process for the workspace, started at the first session; a session is pi's session file.
-// - pi reads AGENTS.md from the workspace. Skills: only the workspace's .pi/skills (--no-skills turns
+// - One pi process for the project, started at the first session; a session is pi's session file.
+// - pi reads AGENTS.md from the project. Skills: only the project's .pi/skills (--no-skills turns
 //   off the person's own ~/.pi and ~/.agents skills; --skill adds ours back).
 // - Questions: pi has no question tool; AGENTS.md tells it to ask in its reply.
 // - Rollback: pi's own fork, at the user message right after the turn to keep.
@@ -50,7 +50,7 @@ export function piOutcome(messages: PiMessage[] = []): { outcome: 'succeeded' | 
   return { outcome: 'succeeded' };
 }
 
-export async function createPiBackend({ bin = 'pi', model, env, workspace, stateDir, log = () => {} }: BackendOptions): Promise<AgentBackend> {
+export async function createPiBackend({ bin = 'pi', model, env, project, stateDir, log = () => {} }: BackendOptions): Promise<AgentBackend> {
   let proc: ChildProcess | null = null;
   let directory: string | null = null;
   let seq = 0;
@@ -103,7 +103,7 @@ export async function createPiBackend({ bin = 'pi', model, env, workspace, state
   const current = async (): Promise<string> => (await send({ type: 'get_state' })).sessionFile;
 
   async function open(sessionId: string) {
-    if (!proc) start(directory ?? workspace);
+    if (!proc) start(directory ?? project);
     if (active === sessionId) return;
     await send({ type: 'switch_session', sessionPath: sessionId });
     active = sessionId;

@@ -1,4 +1,4 @@
-// Images attached to a chat message (a mockup, a screenshot): checked and saved in the workspace,
+// Images attached to a chat message (a mockup, a screenshot): checked and saved in the project,
 // so the agent can look at them.
 //
 //   .shapeshift/attachments/<sha256>.<ext>   content-addressed; .shapeshift/ is not committed, so an
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 export interface Attachment {
   /** The phone's id (ChatImage.id); the 'user' chat event echoes it. */
   id: string;
-  /** Relative to the workspace, e.g. .shapeshift/attachments/3f2a….jpg */
+  /** Relative to the project, e.g. .shapeshift/attachments/3f2a….jpg */
   path: string;
   mime: 'image/jpeg' | 'image/png' | 'image/webp';
 }
@@ -37,13 +37,13 @@ export function sniffImage(b: Buffer): { mime: Attachment['mime']; ext: string }
  * Check and save the images of one chat message. What isn't a usable image is left out and
  * explained in `problems` (in English; the phone shows it as an error notice).
  */
-export function saveAttachments(workspace: string, images: unknown): { saved: Attachment[]; problems: string[] } {
+export function saveAttachments(project: string, images: unknown): { saved: Attachment[]; problems: string[] } {
   const saved: Attachment[] = [];
   const problems: string[] = [];
   if (images === undefined) return { saved, problems };
   if (!Array.isArray(images)) return { saved, problems: ['The attached images could not be read.'] };
   if (images.length > IMAGE_MAX_COUNT) problems.push(`Only the first ${IMAGE_MAX_COUNT} images were used.`);
-  const dir = join(workspace, ATTACHMENTS_DIR);
+  const dir = join(project, ATTACHMENTS_DIR);
   for (const img of images.slice(0, IMAGE_MAX_COUNT) as Partial<ChatImage>[]) {
     const id = typeof img?.id === 'string' && ID.test(img.id) ? img.id : null;
     const data = typeof img?.data === 'string' ? img.data : '';

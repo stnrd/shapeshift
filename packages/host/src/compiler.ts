@@ -241,7 +241,7 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
             kind: 'not-installed',
             module: name,
             importer: args.importer,
-            message: `"${name}" is not installed in the workspace (imported by ${args.importer}).`,
+            message: `"${name}" is not installed in the project (imported by ${args.importer}).`,
           });
           return { path: args.path, external: true };
         }

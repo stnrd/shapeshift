@@ -8,7 +8,7 @@ import { promptInput } from '../src/agent/claude.ts';
 import { saveAttachments, sniffImage } from '../src/attachments.ts';
 import { createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { fakeBackend, makeWorkspace, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
+import { fakeBackend, makeProject, removeProjects, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text>${title}</Text> }
@@ -23,11 +23,11 @@ let phone: ReturnType<typeof startPhone> | undefined;
 afterEach(async () => {
   phone?.stop();
   await host?.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
 async function connect(o: { images?: boolean } = {}) {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const backend = fakeBackend([() => ws.write('home', screen('v1')), () => ws.write('home', screen('v2'))], o);
   host = await createHost({ dir: ws.dir });
   const chat = createChat({ host, backend, deviceWaitMs: 300 });
@@ -92,7 +92,7 @@ it('leaves out what is not an image, says so, and still runs the turn', async ()
 });
 
 it('limits the number and size of images', () => {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const five = Array.from({ length: 5 }, (_, i) => ({ id: `i${i}`, mime: 'image/png', data: PNG }));
   const r = saveAttachments(ws.dir, five);
   expect(r.saved).toHaveLength(4);
@@ -115,7 +115,7 @@ it('tells the image type from the bytes', () => {
 
 it('gives Claude one user message with the images before the text', async () => {
   expect(promptInput('hi')).toBe('hi');
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const [img] = saveAttachments(ws.dir, [{ id: 'a', mime: 'image/png', data: PNG }]).saved;
   const input = promptInput('like this', [{ path: join(ws.dir, img!.path), mime: 'image/png' }]);
   const messages = [];

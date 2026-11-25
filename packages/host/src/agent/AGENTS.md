@@ -1,4 +1,4 @@
-# Shapeshift app workspace
+# Shapeshift app project
 
 You are changing a React Native app that is running live on the user's phone. When you finish
 your reply, the Shapeshift host compiles the plugins in this folder and hot-swaps them into the

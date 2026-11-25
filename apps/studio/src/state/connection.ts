@@ -94,8 +94,8 @@ export function startStudio() {
       onCommands: (commands) => hot.client === client && update({ hostCommands: commands }),
       onCommandReply: (m) => hot.client === client && pushItem({ kind: 'output', id: nextId('o'), command: m.name, text: m.text, at: Date.now() }),
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
-      // Each workspace on the computer is its own app, with its own data on the phone.
-      onWorkspace: (w) => runtime.switchApp(w),
+      // Each project on the computer is its own app, with its own data on the phone.
+      onProject: (w) => runtime.switchApp(w),
     }));
     // Offline first: run the last good plugin set from the cache before the host answers.
     try {
@@ -140,7 +140,7 @@ function pairingFailed() {
 /**
  * Unpair the phone (/unpair in the chat): forget the pairing, delete the plugin code cache and the
  * app data on this phone, unload the plugins and go back to the Welcome screen. The computer's
- * workspace (plugins, history) is untouched; pairing again with it brings the plugins back.
+ * project (plugins, history) is untouched; pairing again with it brings the plugins back.
  */
 export async function unpairPhone() {
   await startStudio().catch(() => {});

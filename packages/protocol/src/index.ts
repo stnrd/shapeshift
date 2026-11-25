@@ -5,18 +5,18 @@
 //   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
 //   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry)
 //   host   -> device  welcome   { secret?, busy?, commands? } secret only on first pairing; busy = an agent turn is running
-//   host   -> device  state     { rev, workspace, checkpoint, plugins: { name: hash } }   desired state
+//   host   -> device  state     { rev, project, checkpoint, plugins: { name: hash } }   desired state
 //   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
 //   device -> host    need      { hashes[] }       code missing from the device cache
 //   host   -> device  code      { hash, code, mac } mac = HMAC(secret, 'code:' + hash)
 //   device -> host    applied   { rev, results: { name: { ok, hash, error?, skipped? } } }
 //   device -> host    event     loader events: loaded, load-failed, render-error, rolled-back, committed, code-rejected
 //   device -> host    chat      { text, images? }  a message typed in the chat sheet, with attached images (base64)
-//   host   -> device  chat-snapshot { entries[], live? }   the conversation so far, on connect and after a workspace switch
+//   host   -> device  chat-snapshot { entries[], live? }   the conversation so far, on connect and after a project switch
 //   host   -> device  chat      { type, ... }      chat events as they happen, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
 //   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
-//   device -> host    reset     start from scratch: remove every plugin from the workspace (undoable)
+//   device -> host    reset     start from scratch: remove every plugin from the project (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   device -> host    command   { name, args }     a /command typed in the chat bar (one of welcome.commands)
 //   host   -> device  command-reply { name, text }  what the command printed; may come more than once, or later
@@ -92,10 +92,10 @@ export interface State {
   t: "state";
   rev: number;
   /**
-   * The host workspace (app) the plugins belong to. The device keeps each app's data apart, and
-   * a state for another workspace is a switch: the device unloads every plugin first.
+   * The host project (app) the plugins belong to. The device keeps each app's data apart, and
+   * a state for another project is a switch: the device unloads every plugin first.
    */
-  workspace?: string;
+  project?: string;
   checkpoint?: string;
   plugins: PluginSet;
   /** Apply even if rev is not newer, and retry hashes that failed on this device before. */
@@ -260,7 +260,7 @@ export interface ChatEventBody {
 }
 
 // ---------------- the conversation ----------------
-// What the conversation consists of, kept by the host (one append-only log per workspace) so it
+// What the conversation consists of, kept by the host (one append-only log per project) so it
 // survives restarts and can be replayed to a phone. Live progress (text deltas, status, tool
 // calls) isn't part of it: a whole reply is one entry.
 
@@ -310,7 +310,7 @@ export interface NumberedEntry {
 }
 
 /**
- * The conversation so far, sent on connect and after a workspace switch: the phone builds its chat
+ * The conversation so far, sent on connect and after a project switch: the phone builds its chat
  * from it (replacing what it showed), then follows the chat events. `live` is the turn (or undo)
  * running now: what the agent has said since its last entry, and the last status phase, so a phone
  * that connects mid-turn still sees it.
@@ -426,7 +426,7 @@ export interface Stop {
   t: "stop";
 }
 
-/** Start from scratch: remove every plugin from the workspace. Undo brings them back. */
+/** Start from scratch: remove every plugin from the project. Undo brings them back. */
 export interface Reset {
   t: "reset";
 }

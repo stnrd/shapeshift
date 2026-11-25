@@ -1,4 +1,4 @@
-// The conversation of one workspace: what the user and the agent said, and which agent session
+// The conversation of one project: what the user and the agent said, and which agent session
 // remembers it. It is the one owner of both; the chat bridge adds to it, the host's transport only
 // sends it. Kept in a ConversationStore (an append-only JSONL file, or memory for tests), so it
 // survives restarts: after one, the next message goes to the same agent session.

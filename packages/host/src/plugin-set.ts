@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 export const LOCK_FILE = 'plugins.lock.json';
 
-/** The set in workspace `dir`; empty when there is no lock file yet. A broken file throws. */
+/** The set in project `dir`; empty when there is no lock file yet. A broken file throws. */
 export function readPluginSet(dir: string): PluginSet {
   const file = join(dir, LOCK_FILE);
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as PluginSet) : {};

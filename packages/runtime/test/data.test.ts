@@ -137,7 +137,7 @@ describe('broken migrations', () => {
   });
 });
 
-describe('one data store per app (host workspace)', () => {
+describe('one data store per app (host project)', () => {
   const rec = (data: unknown, v = 1) => JSON.stringify({ v, data, at: 1, by: null });
 
   it('each scope reads and writes its own records', async () => {
@@ -155,7 +155,7 @@ describe('one data store per app (host workspace)', () => {
     expect([...backend.map.keys()].sort()).toEqual(['w/a/data:count', 'w/b/data:count']);
   });
 
-  it('records from before workspaces move to the first scope set, without overwriting its own', async () => {
+  it('records from before projects move to the first scope set, without overwriting its own', async () => {
     const backend = memoryBackend({ 'data:notes': rec(['old']), 'snap:notes:1': rec(['older']), 'data:count': rec(1), 'w/a/data:count': rec(9) });
     const data = createData({ backend });
     await data.ready;

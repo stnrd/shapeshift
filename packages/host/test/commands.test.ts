@@ -4,14 +4,14 @@ import { bindCommands } from '@shapeshift/protocol';
 import { afterEach, expect, it } from 'vitest';
 import { createHost, type Host } from '../src/host.ts';
 import { createMenu, type MenuRun } from '../src/menu.ts';
-import { makeWorkspace, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
+import { makeProject, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 let host: Host | undefined;
 const phones: ReturnType<typeof startPhone>[] = [];
 afterEach(async () => {
   for (const p of phones.splice(0)) p.stop();
   await host?.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
 it('lists the phone commands in the welcome, runs them and replies to the phone that asked', async () => {
@@ -25,7 +25,7 @@ it('lists the phone commands in the welcome, runs them and replies to the phone 
     { reset: '1', pair: '2' },
     () => {},
   );
-  host = await createHost({ dir: makeWorkspace().dir });
+  host = await createHost({ dir: makeProject().dir });
   host.commands = menu.phone();
   host.onCommand = (_id, name, args, reply) => menu.run(name, args, reply);
   for (const deviceId of ['phone-1', 'phone-2']) {

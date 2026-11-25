@@ -1,4 +1,4 @@
-// Shared test setup: throwaway workspaces, a scripted agent backend, and a "phone" (the real
+// Shared test setup: throwaway projects, a scripted agent backend, and a "phone" (the real
 // runtime + device client from @shapeshift/runtime) that talks to the host over a real WebSocket.
 import type { ChatEvent, ChatSnapshot, CommandReply, History } from '@shapeshift/protocol';
 import { createDeviceClient, createRuntime, type DeviceStore } from '@shapeshift/runtime';
@@ -11,7 +11,7 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import TestRenderer from 'react-test-renderer';
 import type { AgentBackend, AgentEvent, PromptImage } from '../src/agent/backend.ts';
-import type { Host, HostEvent, Project } from '../src/host.ts';
+import type { Host, HostEvent, ProjectConfig } from '../src/host.ts';
 
 export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,20 +27,20 @@ export async function waitFor(fn: () => unknown, ms = 4000) {
   return false;
 }
 
-const workspaces: string[] = [];
-/** Remove every workspace made by this test file (call from afterAll). */
-export const removeWorkspaces = () => {
-  for (const w of workspaces.splice(0)) rmSync(w, { recursive: true, force: true });
+const projects: string[] = [];
+/** Remove every project made by this test file (call from afterAll). */
+export const removeProjects = () => {
+  for (const w of projects.splice(0)) rmSync(w, { recursive: true, force: true });
 };
 
 /**
- * A new workspace with shapeshift.json, and the fake npm packages the fixtures import:
+ * A new project with shapeshift.json, and the fake npm packages the fixtures import:
  * tiny-format (pure JS), fake-haptics and fake-camera (native: they have an ios/ folder).
  */
-export function makeWorkspace(project: Project = { fingerprint: { runtime: 'studio-0.1' } }) {
+export function makeProject(config: ProjectConfig = { fingerprint: { runtime: 'studio-0.1' } }) {
   const dir = mkdtempSync(join(tmpdir(), 'shapeshift-test-'));
-  workspaces.push(dir);
-  writeFileSync(join(dir, 'shapeshift.json'), JSON.stringify(project));
+  projects.push(dir);
+  writeFileSync(join(dir, 'shapeshift.json'), JSON.stringify(config));
   const pkg = (name: string, main: string, native = false) => {
     const p = join(dir, 'node_modules', name);
     mkdirSync(native ? join(p, 'ios') : p, { recursive: true });
@@ -158,7 +158,7 @@ export function startPhone({
     onStatus: (s) => statuses.push(s.state),
     onCommands: (c) => commands.push(c),
     onCommandReply: (m) => replies.push(m),
-    onWorkspace: (w) => rt.switchApp(w), // as the Studio does: each workspace has its own data
+    onProject: (w) => rt.switchApp(w), // as the Studio does: each project has its own data
   });
   const title = () => {
     const n = r.root.findAll((x) => x.props.testID === 'title' && typeof x.type === 'string')[0];

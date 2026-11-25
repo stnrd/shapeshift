@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createChat } from '../src/chat.ts';
 import { memoryConversationStore } from '../src/conversation.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { fakeBackend, makeWorkspace, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
+import { fakeBackend, makeProject, removeProjects, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text>${title}</Text> }
@@ -15,11 +15,11 @@ const phones: ReturnType<typeof startPhone>[] = [];
 afterEach(async () => {
   for (const p of phones.splice(0)) p.stop();
   await host?.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
 async function connect(...locales: (string | undefined)[]) {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const backend = fakeBackend([() => ws.write('home', screen('v1')), () => ws.write('home', screen('v2')), () => {}]);
   host = await createHost({ dir: ws.dir });
   const chat = createChat({ host, backend, deviceWaitMs: 100, conversation: memoryConversationStore() });

@@ -1,5 +1,5 @@
 // Native modules as agent skills: one skill per module in the build, in the folder the agent reads
-// skills from (kept out of git), and a short list of them in the workspace's AGENTS.md.
+// skills from (kept out of git), and a short list of them in the project's AGENTS.md.
 import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,13 +9,13 @@ import { afterEach, expect, it } from 'vitest';
 import { excludeFromGit, nativeModulesSection, skillsFor } from '../src/agent/skills.ts';
 import { createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { fakeBackend, makeWorkspace, removeWorkspaces } from './helpers.ts';
+import { fakeBackend, makeProject, removeProjects } from './helpers.ts';
 
 let host: Host | undefined;
 afterEach(async () => {
   await host?.close();
   host = undefined;
-  removeWorkspaces();
+  removeProjects();
 });
 
 it('ships a skill for every native module in the Studio build', () => {
@@ -26,8 +26,8 @@ it('ships a skill for every native module in the Studio build', () => {
   }
 });
 
-it('puts the skills in the workspace and lists them in AGENTS.md', async () => {
-  const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES, 'fake-module': '1.0.0' } });
+it('puts the skills in the project and lists them in AGENTS.md', async () => {
+  const ws = makeProject({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES, 'fake-module': '1.0.0' } });
   host = await createHost({ dir: ws.dir });
   mkdirSync(join(ws.dir, '.claude', 'skills', 'removed-module'), { recursive: true }); // from an older build
   createChat({ host, backend: fakeBackend([]) });
@@ -65,7 +65,7 @@ it('leaves a folder that is not a git repository alone', () => {
 
 it('says there are no native modules when the build has none', async () => {
   expect(nativeModulesSection([])).toMatch(/no native modules/);
-  const ws = makeWorkspace();
+  const ws = makeProject();
   host = await createHost({ dir: ws.dir });
   writeFileSync(join(ws.dir, 'AGENTS.md'), 'old instructions');
   createChat({ host, backend: fakeBackend([]) });
@@ -75,7 +75,7 @@ it('says there are no native modules when the build has none', async () => {
 });
 
 it('uses the folder the backend reads skills from', async () => {
-  const ws = makeWorkspace({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES } });
+  const ws = makeProject({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES } });
   host = await createHost({ dir: ws.dir });
   createChat({ host, backend: { ...fakeBackend([]), files: { instructions: 'AGENTS.md', skills: '.opencode/skills' } } });
   expect(readdirSync(join(ws.dir, '.opencode', 'skills')).sort()).toEqual(Object.keys(NATIVE_MODULES).sort());
@@ -84,7 +84,7 @@ it('uses the folder the backend reads skills from', async () => {
 });
 
 it('writes the instructions where the harness reads them, with its way of asking questions', async () => {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   host = await createHost({ dir: ws.dir });
   const files = { instructions: 'CLAUDE.md', skills: '.claude/skills' };
   createChat({ host, backend: { ...fakeBackend([]), files, answer: async () => {}, dismiss: async () => {} } });

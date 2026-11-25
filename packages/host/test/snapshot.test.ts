@@ -1,12 +1,12 @@
 // What a phone gets when it connects: a snapshot of the stored conversation (and of the turn running
-// now), so its chat is the same after a host restart, a reconnect mid-turn or a workspace switch.
+// now), so its chat is the same after a host restart, a reconnect mid-turn or a project switch.
 // Scripted agent, no LLM.
 import type { Question } from '@shapeshift/protocol';
 import { afterEach, expect, it } from 'vitest';
 import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { makeWorkspace, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
+import { makeProject, removeProjects, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text>${title}</Text> }
@@ -16,7 +16,7 @@ const colour: Question = { id: 'frm_colour', title: 'Colour', fields: [{ key: 'q
 
 // Each prompt writes a screen and says something; `ask` waits for the answer, and `hang` then waits
 // until the test calls finish().
-function agent(ws: ReturnType<typeof makeWorkspace>, steps: { hang?: boolean; ask?: Question }[] = []) {
+function agent(ws: ReturnType<typeof makeProject>, steps: { hang?: boolean; ask?: Question }[] = []) {
   let n = 0;
   let wake: (() => void) | null = null;
   let answered: (() => void) | null = null;
@@ -60,10 +60,10 @@ const phones: ReturnType<typeof startPhone>[] = [];
 afterEach(async () => {
   for (const p of phones.splice(0)) p.stop();
   for (const h of hosts.splice(0)) await h.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
-async function serve(ws: ReturnType<typeof makeWorkspace>, backend: AgentBackend) {
+async function serve(ws: ReturnType<typeof makeProject>, backend: AgentBackend) {
   const host = await createHost({ dir: ws.dir });
   hosts.push(host);
   const chat = createChat({ host, backend, deviceWaitMs: 0 });
@@ -81,7 +81,7 @@ async function pair(host: Host, deviceId = 'phone-' + (phones.length + 1)) {
 }
 
 it('after a host restart, a phone gets the whole conversation from disk', async () => {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const a = agent(ws);
   const first = await serve(ws, a.backend);
   await first.chat.send('make v1');
@@ -107,7 +107,7 @@ it('after a host restart, a phone gets the whole conversation from disk', async 
 });
 
 it('a phone that connects mid-turn gets what the agent said so far, then the rest live', async () => {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const a = agent(ws, [{ hang: true }]);
   const { host, chat } = await serve(ws, a.backend);
   const turn = chat.send('make v1');
@@ -127,7 +127,7 @@ it('a phone that connects mid-turn gets what the agent said so far, then the res
 });
 
 it('mid-turn after a question: the reply up to it is an entry, the question is open, the phase is waiting', async () => {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   const a = agent(ws, [{ ask: colour, hang: true }]);
   const { host, chat } = await serve(ws, a.backend);
   const turn = chat.send('make v1');
@@ -149,19 +149,19 @@ it('mid-turn after a question: the reply up to it is an entry, the question is o
   await turn;
 });
 
-it('a workspace switch sends the connected phones the new workspace’s conversation', async () => {
-  const one = makeWorkspace();
-  const two = makeWorkspace();
+it('a project switch sends the connected phones the new project’s conversation', async () => {
+  const one = makeProject();
+  const two = makeProject();
   const a = agent(one);
   const { host, chat } = await serve(one, a.backend);
   await chat.send('make v1');
   const phone = await pair(host);
   expect(phone.snapshots.at(-1)!.entries).toHaveLength(3);
 
-  // As the CLI does it: detach the old chat, switch, start a chat in the new workspace.
+  // As the CLI does it: detach the old chat, switch, start a chat in the new project.
   chat.detach();
   expect(host.chatSnapshot).toBeNull();
-  await host.switchWorkspace({ dir: two.dir, workspace: 'two' });
+  await host.switchProject({ dir: two.dir, project: 'two' });
   const before = phone.snapshots.length;
   createChat({ host, backend: agent(two).backend, deviceWaitMs: 0 }).attach();
   await waitFor(() => phone.snapshots.length > before);

@@ -3,14 +3,14 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { fakeBackend, makeWorkspace, quietConsoleError, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
+import { fakeBackend, makeProject, quietConsoleError, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string, extra = '') => `import { Text } from 'react-native'
 ${extra}
 function Home() { return <Text>${title}</Text> }
 export default { name: 'home', inject: ['ui'], apply(ctx: any) { ctx.ui.screen('home', Home) } }`;
 
-const ws = makeWorkspace();
+const ws = makeProject();
 const write = (src: string) => () => ws.write('home', src);
 const backend = fakeBackend(
   [
@@ -43,7 +43,7 @@ afterAll(async () => {
   phone.stop();
   await host.close();
   restore();
-  removeWorkspaces();
+  removeProjects();
 });
 
 it('turn 1: no fixes needed, the phone shows v1', async () => {

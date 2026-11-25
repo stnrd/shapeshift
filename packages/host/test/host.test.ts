@@ -7,10 +7,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sign } from '../src/crypto.ts';
 import { createHost, type Host, type HostEvent } from '../src/host.ts';
-import { makeWorkspace, memoryStore, quietConsoleError, recordEvents, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
+import { makeProject, memoryStore, quietConsoleError, recordEvents, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const fingerprint = { runtime: 'studio-0.1', rn: '0.88.1', hermes: '260318099.0.5', native: 'fake-haptics@14.0.0' };
-const ws = makeWorkspace({ name: 'demo', fingerprint, nativeManifest: { 'fake-haptics': '14.0.0' } });
+const ws = makeProject({ name: 'demo', fingerprint, nativeManifest: { 'fake-haptics': '14.0.0' } });
 const store = memoryStore(); // the phone's storage; survives "app restarts"
 const committed = () => JSON.parse(store.kv.get('committed') ?? '{}') as Record<string, string>;
 const turn = (n: number, prompt: string) => host.checkpoint({ turn: n, prompt, session: 'claude-agent-sdk:sess-A', message: `msg-${n}` });
@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 afterAll(() => {
   restore();
-  removeWorkspaces();
+  removeProjects();
 });
 
 describe('turns, crashes and checkpoints', () => {

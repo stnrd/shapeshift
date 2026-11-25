@@ -1,4 +1,4 @@
-// The conversation (conversation.ts): kept per workspace, so after a host restart the chat and the
+// The conversation (conversation.ts): kept per project, so after a host restart the chat and the
 // agent's memory of it carry on. Scripted agent, no LLM.
 import { appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,13 +7,13 @@ import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { createChat } from '../src/chat.ts';
 import { jsonlConversationStore, memoryConversationStore, openConversation, parseSessionTrailer } from '../src/conversation.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { makeWorkspace, removeWorkspaces } from './helpers.ts';
+import { makeProject, removeProjects } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text>${title}</Text> }
 export default { name: 'home', inject: ['ui'], apply(ctx: any) { ctx.ui.screen('home', Home) } }`;
 
-afterAll(removeWorkspaces);
+afterAll(removeProjects);
 
 describe('the store', () => {
   it('numbers entries from 1 and keeps the latest agent session', () => {
@@ -34,7 +34,7 @@ describe('the store', () => {
   });
 
   it('a JSONL file survives a reopen, and a torn last line is skipped', () => {
-    const { dir } = makeWorkspace();
+    const { dir } = makeProject();
     const file = join(dir, '.shapeshift', 'conversation.jsonl');
     const c = openConversation(jsonlConversationStore(file));
     c.add({ type: 'user', turn: 1, text: 'make a list' });
@@ -54,7 +54,7 @@ describe('the store', () => {
 });
 
 // A scripted agent that writes a screen per prompt; sessions it knows can be "lost".
-function agent(ws: ReturnType<typeof makeWorkspace>) {
+function agent(ws: ReturnType<typeof makeProject>) {
   const created: string[] = [];
   const prompted: string[] = []; // "<session> <text>"
   const lost = new Set<string>();
@@ -87,14 +87,14 @@ describe('across host restarts', () => {
     await host?.close();
     host = undefined;
   });
-  const start = async (ws: ReturnType<typeof makeWorkspace>, backend: AgentBackend) => {
+  const start = async (ws: ReturnType<typeof makeProject>, backend: AgentBackend) => {
     await host?.close();
     host = await createHost({ dir: ws.dir });
     return createChat({ host, backend, deviceWaitMs: 0 });
   };
 
   it('the next message goes to the same agent session, and the entries are kept', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     const a = agent(ws);
     await (await start(ws, a.backend)).send('make v1');
     const chat = await start(ws, a.backend); // restart
@@ -117,7 +117,7 @@ describe('across host restarts', () => {
   });
 
   it('after a reset the next message starts a new session, also after a restart', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     const a = agent(ws);
     const chat = await start(ws, a.backend);
     await chat.send('make v1');
@@ -129,7 +129,7 @@ describe('across host restarts', () => {
   });
 
   it('/clear starts a new session and an empty chat, and keeps the log', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     const a = agent(ws);
     const chat = await start(ws, a.backend);
     await chat.send('make v1');
@@ -148,7 +148,7 @@ describe('across host restarts', () => {
   });
 
   it('undo forks the session, and the fork is what a restart continues', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     const a = agent(ws);
     const chat = await start(ws, a.backend);
     await chat.send('make v1');
@@ -159,8 +159,8 @@ describe('across host restarts', () => {
     expect(again.sessionId).toBe('ses_1-fork');
   });
 
-  it('a workspace from before the conversation was kept continues the latest checkpoint\'s session', async () => {
-    const ws = makeWorkspace();
+  it('a project from before the conversation was kept continues the latest checkpoint\'s session', async () => {
+    const ws = makeProject();
     const a = agent(ws);
     await (await start(ws, a.backend)).send('make v1');
     rmSync(join(ws.dir, '.shapeshift', 'conversation.jsonl'));
@@ -168,7 +168,7 @@ describe('across host restarts', () => {
   });
 
   it("a session of another harness isn't continued", async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     const a = agent(ws);
     await (await start(ws, a.backend)).send('make v1');
     const other = { ...a.backend, name: 'other' };
@@ -176,7 +176,7 @@ describe('across host restarts', () => {
   });
 
   it('a session the harness lost is replaced by a new one, once', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     const a = agent(ws);
     await (await start(ws, a.backend)).send('make v1');
     a.lost.add('ses_1');

@@ -203,7 +203,7 @@ describe('pi over RPC (fake pi)', () => {
     const ws = tmp();
     const log = join(ws, 'pi.log');
     mkdirSync(join(ws, '.pi', 'skills', 'react-native-webview'), { recursive: true });
-    const backend = await createBackend('pi', { bin: fixture('fake-pi.mjs'), workspace: ws, env: { FAKE_PI_LOG: log }, model: 'deepseek/deepseek-chat' });
+    const backend = await createBackend('pi', { bin: fixture('fake-pi.mjs'), project: ws, env: { FAKE_PI_LOG: log }, model: 'deepseek/deepseek-chat' });
     try {
       const { id } = await backend.createSession({ directory: ws });
       const t1 = await turn(backend, id, 'one');
@@ -222,7 +222,7 @@ describe('pi over RPC (fake pi)', () => {
       const { argv, cwd } = JSON.parse(readFileSync(log, 'utf8').split('\n')[0]!);
       expect(cwd).toBe(ws);
       expect(argv).toEqual(expect.arrayContaining(['--mode', 'rpc', '--no-skills', '--provider', 'deepseek', '--model', 'deepseek-chat']));
-      expect(argv.join(' ')).toContain(`--skill ${join(ws, '.pi', 'skills', 'react-native-webview')}`); // only the workspace's
+      expect(argv.join(' ')).toContain(`--skill ${join(ws, '.pi', 'skills', 'react-native-webview')}`); // only the project's
       expect(argv.join(' ')).toContain(`--session-dir ${join(ws, '.shapeshift', 'agents', 'pi', 'sessions')}`);
 
       const other = tmp();
@@ -238,7 +238,7 @@ describe('Codex (fake codex)', () => {
   it('streams a turn, resumes the thread, and replays the conversation into a fork', async () => {
     const ws = tmp();
     const log = join(ws, 'codex.log');
-    const backend = await createBackend('codex', { bin: fixture('fake-codex.mjs'), workspace: ws, env: { FAKE_CODEX_LOG: log }, model: 'gpt-x' });
+    const backend = await createBackend('codex', { bin: fixture('fake-codex.mjs'), project: ws, env: { FAKE_CODEX_LOG: log }, model: 'gpt-x' });
     const { id } = await backend.createSession({ directory: ws });
     const t1 = await turn(backend, id, 'make a list');
     expect(t1.reply).toBe('Added a list\n\n- with one item');

@@ -3,21 +3,21 @@
 // false alarms). Ported from the spike's test/precheck.mjs.
 import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ensureBundle, precheckWorkspace, type PrecheckResult } from '../src/precheck/index.ts';
-import { makeWorkspace, removeWorkspaces } from './helpers.ts';
+import { ensureBundle, precheckProject, type PrecheckResult } from '../src/precheck/index.ts';
+import { makeProject, removeProjects } from './helpers.ts';
 
 const run = (name: string, fixturePath = `precheck/${name}.tsx`) => {
-  const ws = makeWorkspace();
+  const ws = makeProject();
   ws.copy(name, fixturePath);
-  return precheckWorkspace(ws.dir);
+  return precheckProject(ws.dir);
 };
 const has = (r: PrecheckResult, kind: string, re?: RegExp) => r.problems.some((p) => p.kind === kind && (!re || re.test(p.message + ' ' + (p.code ?? ''))));
 const show = (r: PrecheckResult) => r.problems.map((p) => `${p.kind}${p.code ? ' ' + p.code : ''}: ${p.message.slice(0, 120)}`).join(' | ') || 'no problems';
 
 beforeAll(() => ensureBundle(), 120_000);
-afterAll(removeWorkspaces);
+afterAll(removeProjects);
 
-describe('precheckWorkspace', () => {
+describe('precheckProject', () => {
   it('passes a large plugin using real ScrollView/FlatList/SectionList/TextInput/Switch/Modal/Animated/Alert', async () => {
     const r = await run('kitchen-sink');
     expect(r.ok, show(r)).toBe(true);
@@ -58,7 +58,7 @@ describe('precheckWorkspace', () => {
   });
 
   it('accepts navigation between screens, and finds navigate() to a screen nobody registers', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     ws.write(
       'nav',
       `import { Pressable, Text, View } from 'react-native'
@@ -77,14 +77,14 @@ export default { name: 'nav', inject: ['ui'], apply(ctx: Context) {
   ctx.ui.screen('detail', Detail, { title: 'Detail' })
 } }`,
     );
-    const r = await precheckWorkspace(ws.dir);
+    const r = await precheckProject(ws.dir);
     expect(r.problems.filter((p) => p.kind === 'type'), show(r)).toEqual([]);
     expect(has(r, 'nav', /"settings"/), show(r)).toBe(true);
     expect(has(r, 'nav', /"detail"/)).toBe(false);
   });
 
   it('passes a plugin with a WebView like the skill example, rendered with the mock', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     ws.write(
       'docs',
       `import { useMemo, useRef, useState } from 'react'
@@ -118,13 +118,13 @@ function Home() {
 }
 export default { name: 'docs', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`,
     );
-    const r = await precheckWorkspace(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    const r = await precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
     expect(r.ok, show(r)).toBe(true);
     expect(r.screens['screen:home']).toMatch(/Loaded/);
   });
 
   it('passes a plugin with haptics like the skill examples, pressed with the mock', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     ws.write(
       'buzz',
       `import { useState } from 'react'
@@ -143,13 +143,13 @@ function Home() {
 }
 export default { name: 'buzz', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`,
     );
-    const r = await precheckWorkspace(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    const r = await precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
     expect(r.ok, show(r)).toBe(true);
     expect(r.screens['screen:home']).toMatch(/3 pulses/);
   });
 
   it('fails a haptic pattern with a character pattern() does not know', async () => {
-    const ws = makeWorkspace();
+    const ws = makeProject();
     ws.write(
       'buzz',
       `import { Pressable, Text } from 'react-native'
@@ -161,7 +161,7 @@ function Home() {
 }
 export default { name: 'buzz', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`,
     );
-    const r = await precheckWorkspace(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    const r = await precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
     expect(r.ok).toBe(false);
     expect(show(r)).toMatch(/invalid character "X"/);
   });

@@ -2,7 +2,7 @@
 // checkpoints and the notification.
 //
 // The chat is built from the host's snapshot (the stored conversation, on connect and after a
-// workspace switch), then follows the chat events as they happen. Both go through handleHostEvent.
+// project switch), then follows the chat events as they happen. Both go through handleHostEvent.
 import type { ChatEntry, ChatSnapshot, History, QuestionField } from '@shapeshift/runtime';
 import { t } from '../i18n';
 import { getState, nextId, pushItem, sentImages, showToast, update, ROOT_ID, type Item, type SentImage, type StudioState, type Step } from './store';
@@ -46,7 +46,7 @@ const pluginOf = (path: string | undefined) => path?.match(/(?:^|\/)plugins\/([^
 // While a snapshot is built: what it replays happened earlier, so it doesn't pop up a notification
 // or close the sheet.
 let quiet = false;
-// The notice of a workspace switch, kept when the new workspace's snapshot replaces the chat.
+// The notice of a project switch, kept when the new project's snapshot replaces the chat.
 let switchNotice: Item | null = null;
 
 type Reply = Extract<Item, { kind: 'reply' }>;
@@ -77,8 +77,8 @@ export function handleHistory(h: History) {
 /** One chat event. `at`: when it happened (a snapshot's entries happened earlier). */
 export function handleHostEvent(ev: HostEvent, at = Date.now()) {
   const state = getState();
-  // After a switch the new workspace's snapshot comes first; anything else means it isn't coming.
-  if (!quiet && !(ev.type === 'status' && ev.phase === 'workspace')) switchNotice = null;
+  // After a switch the new project's snapshot comes first; anything else means it isn't coming.
+  if (!quiet && !(ev.type === 'status' && ev.phase === 'project')) switchNotice = null;
   switch (ev.type) {
     case 'user':
       pushItem({ kind: 'user', id: nextId('u'), text: ev.text, ...imagesOf(ev.images), at: at });
@@ -97,8 +97,8 @@ export function handleHostEvent(ev: HostEvent, at = Date.now()) {
         update({ items: [], progress: null, suggestions: [] });
         break;
       }
-      // The computer switched to another workspace: a different app, with its own checkpoints and data.
-      if (ev.phase === 'workspace') {
+      // The computer switched to another project: a different app, with its own checkpoints and data.
+      if (ev.phase === 'project') {
         update({ progress: null, items: closeQuestions() });
         switchNotice = { kind: 'notice', id: nextId('n'), tone: 'info', text: t('Switched to the project “{{name}}”.', { name: ev.text ?? '' }), at };
         pushItem(switchNotice);
@@ -251,7 +251,7 @@ function eventOf(entry: ChatEntry): HostEvent {
 }
 
 /**
- * The host's conversation, on connect and after a workspace switch: the chat is built from it again
+ * The host's conversation, on connect and after a project switch: the chat is built from it again
  * (it replaces what was shown), and `live` is the turn running now. A snapshot without one means
  * the host isn't working on anything, so no progress is shown and no question can be answered.
  */

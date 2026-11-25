@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { answerText, createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { makeWorkspace, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
+import { makeProject, removeProjects, startPhone, waitFor } from './helpers.ts';
 
 const colour: Question = {
   id: 'frm_colour',
@@ -39,7 +39,7 @@ export default { name: 'home', inject: ['ui'], apply(ctx: any) { ctx.ui.screen('
 
 // Each prompt: optionally ask a question and wait for it, then optionally write the home screen.
 type Step = { ask?: Question; write?: (answer: string) => string };
-const ws = makeWorkspace();
+const ws = makeProject();
 const steps: Step[] = [
   { write: () => screen('v1') }, // turn 1: a change, no question
   { ask: colour, write: (a) => screen(a) }, // turn 2: asks, then uses the answer
@@ -100,7 +100,7 @@ beforeAll(async () => {
 afterAll(async () => {
   phone.stop();
   await host.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
 it('a turn that changes the plugins says so', async () => {

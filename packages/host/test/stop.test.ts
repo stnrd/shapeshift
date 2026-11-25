@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { createChat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { makeWorkspace, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
+import { makeProject, removeProjects, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text>${title}</Text> }
@@ -16,7 +16,7 @@ const colour: Question = { id: 'frm_colour', title: 'Colour', fields: [{ key: 'q
 
 // Each prompt: write something, then (optionally) ask, then wait until interrupted.
 type Step = { write?: string; ask?: Question; hang?: boolean };
-const ws = makeWorkspace();
+const ws = makeProject();
 const steps: Step[] = [
   { write: screen('v1') }, // turn 1: a normal change
   { write: broken, hang: true }, // turn 2: writes code that doesn't compile, stopped: no fix round
@@ -82,7 +82,7 @@ beforeAll(async () => {
 afterAll(async () => {
   phone.stop();
   await host.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
 it('stopping with no turn running does nothing', async () => {
@@ -126,7 +126,7 @@ it('the next message runs normally', async () => {
   expect(await waitFor(() => phone.text().includes('v4'))).toBe(true);
 });
 
-it('a detached chat no longer handles stop (the host switched workspaces)', async () => {
+it('a detached chat no longer handles stop (the host switched projects)', async () => {
   chat.detach();
   expect(host.onStop).toBeNull();
   chat.attach();

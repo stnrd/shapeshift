@@ -1,8 +1,8 @@
 // Pre-checks that run on the host before a new version is pushed to the phone:
-//   1. typecheck(workspace)   TypeScript against the real React Native types   (typecheck.ts)
+//   1. typecheck(project)     TypeScript against the real React Native types   (typecheck.ts)
 //   2. smoke(plugins)         render + interact with the real React Native JS  (smoke.ts, in a worker)
 // The smoke bundle also runs on Hermes, the phone's engine (not wired into the tests here yet).
-// precheckWorkspace() runs both in parallel on the plugins of a workspace.
+// precheckProject() runs both in parallel on the plugins of a project.
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,7 +67,7 @@ export async function smoke(plugins: { name: string; code: string }[], { timeout
   }
 }
 
-export async function precheckWorkspace(dir: string, opts: CompileOptions & { timeoutMs?: number } = {}): Promise<PrecheckResult> {
+export async function precheckProject(dir: string, opts: CompileOptions & { timeoutMs?: number } = {}): Promise<PrecheckResult> {
   const ws = resolve(dir);
   const names = readdirSync(join(ws, 'plugins'), { withFileTypes: true })
     .filter((d) => d.isDirectory())

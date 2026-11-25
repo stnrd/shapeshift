@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { makeWorkspace, memoryStore, removeWorkspaces, startPhone, waitFor } from './helpers.ts';
+import { makeProject, memoryStore, removeProjects, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text testID="title">${title}</Text> }
@@ -14,7 +14,7 @@ export default { name: 'home', inject: ['ui'], apply(ctx: any) { ctx.ui.screen('
 
 // Each prompt (turns and fix rounds alike): what the agent writes, and what it says.
 type Step = { write?: string; reply: string };
-const ws = makeWorkspace();
+const ws = makeProject();
 const steps: Step[] = [];
 const backend: AgentBackend = {
   name: 'fake',
@@ -57,7 +57,7 @@ beforeAll(async () => {
 afterAll(async () => {
   phone.stop();
   await host.close();
-  removeWorkspaces();
+  removeProjects();
 });
 
 it('a new app starts on the empty app with nothing to undo', () => {
@@ -138,7 +138,7 @@ it('an app restart shows the last checkpoint list before the host answers', asyn
 });
 
 it('older checkpoints without a base: consecutive commits of one turn are one change', async () => {
-  const old = makeWorkspace();
+  const old = makeProject();
   const h = await createHost({ dir: old.dir });
   old.write('home', screen('a'));
   await h.checkpoint({ turn: 1, prompt: 'make a' });

@@ -1,5 +1,5 @@
 // One agent skill per native module in the Studio build (./skills/<module>/SKILL.md). The host copies
-// the skills for the workspace's nativeManifest into the folder the agent reads skills from
+// the skills for the project's nativeManifest into the folder the agent reads skills from
 // (backend.skillsDir: .opencode/skills for OpenCode, .claude/skills for Claude Code). AGENTS.md only
 // gets a short list that points to them, so a module's full API is in context only when the agent
 // loads its skill. The person's own global skills are not given to the agent (see opencode.ts).
@@ -34,7 +34,7 @@ export function skillsFor(nativeManifest: Record<string, string>): Skill[] {
   });
 }
 
-/** Put exactly these skills in the workspace. */
+/** Put exactly these skills in the project. */
 export function writeSkills(dir: string, skills: Skill[], skillsDir = DEFAULT_SKILLS_DIR) {
   const target = join(dir, skillsDir);
   const top = skillsDir.split(/[\\/]/)[0] + '/';
@@ -48,7 +48,7 @@ export function writeSkills(dir: string, skills: Skill[], skillsDir = DEFAULT_SK
   excludeFromGit(dir, top);
 }
 
-/** Keep a path of ours out of the workspace's git (and so out of checkpoints and rollbacks). */
+/** Keep a path of ours out of the project's git (and so out of checkpoints and rollbacks). */
 export function excludeFromGit(dir: string, path: string) {
   const exclude = join(dir, '.git', 'info', 'exclude');
   if (!existsSync(join(dir, '.git')) || (existsSync(exclude) && readFileSync(exclude, 'utf8').split('\n').includes(path))) return;

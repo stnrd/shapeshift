@@ -58,9 +58,9 @@ export interface ChatOptions {
   /** How long to wait for connected devices to report a crash of the new version. */
   deviceWaitMs?: number;
   feedback?: Feedback | null;
-  /** e.g. (dir) => precheckWorkspace(dir, ...) */
+  /** e.g. (dir) => precheckProject(dir, ...) */
   precheck?: ((dir: string) => Promise<Pick<PrecheckResult, 'problems'> & { ms?: { total?: number } }>) | null;
-  /** Where the conversation is kept. Default: the workspace's .shapeshift/conversation.jsonl. */
+  /** Where the conversation is kept. Default: the project's .shapeshift/conversation.jsonl. */
   conversation?: ConversationStore;
   log?: (msg: string) => void;
 }
@@ -88,20 +88,20 @@ export function answerText(q: Question, answer: Record<string, QuestionValue>) {
 
 export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, conversation: store, log = () => {} }: ChatOptions) {
   const directory = host.dir;
-  // Workspace instructions (agent/AGENTS.md), in the file the harness reads: AGENTS.md, or CLAUDE.md
+  // Project instructions (agent/AGENTS.md), in the file the harness reads: AGENTS.md, or CLAUDE.md
   // for Claude Code. The file is ours (the agent only changes plugins/): it's replaced when a new host
   // ships new rules, and again after a rollback, which would otherwise bring back the version from
-  // that checkpoint. Native modules: one skill each in the workspace, and a short list of them here.
-  const skills = skillsFor(host.project.nativeManifest ?? {});
+  // that checkpoint. Native modules: one skill each in the project, and a short list of them here.
+  const skills = skillsFor(host.config.nativeManifest ?? {});
   writeSkills(directory, skills, backend.files.skills);
   const instructions = readFileSync(INSTRUCTIONS, 'utf8')
     .replace('{{native-modules}}', nativeModulesSection(skills))
     .replace('{{questions}}', backend.answer ? QUESTIONS_TOOL : QUESTIONS_REPLY);
-  const workspaceInstructions = join(directory, backend.files.instructions);
+  const projectInstructions = join(directory, backend.files.instructions);
   if (backend.files.instructions !== 'AGENTS.md') excludeFromGit(directory, backend.files.instructions);
   const writeInstructions = () => {
-    if (!existsSync(workspaceInstructions) || readFileSync(workspaceInstructions, 'utf8') !== instructions) {
-      writeFileSync(workspaceInstructions, instructions);
+    if (!existsSync(projectInstructions) || readFileSync(projectInstructions, 'utf8') !== instructions) {
+      writeFileSync(projectInstructions, instructions);
     }
   };
   writeInstructions();
@@ -568,7 +568,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       return true;
     },
 
-    /** Handle the phone's messages, and send the phones this conversation (a new workspace's, after a switch). */
+    /** Handle the phone's messages, and send the phones this conversation (a new project's, after a switch). */
     attach() {
       host.chatSnapshot = () => chat.snapshot();
       host.broadcast(chat.snapshot());
@@ -602,7 +602,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       }
     },
 
-    /** Stop handling the phone's messages (the host switches to another workspace). */
+    /** Stop handling the phone's messages (the host switches to another project). */
     detach() {
       host.onChat = host.onAnswer = host.onStop = host.onUndo = host.onReset = null;
       host.chatSnapshot = null;

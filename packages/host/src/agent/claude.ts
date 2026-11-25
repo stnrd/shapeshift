@@ -3,8 +3,8 @@
 //
 // - Sessions are Claude Code sessions: the host picks the id up front, the first prompt creates it
 //   and later prompts resume it.
-// - Only the workspace's settings are loaded (settingSources: ['project']): its CLAUDE.md and
-//   .claude/skills, not the person's own ~/.claude. Of the skills, only the workspace's are enabled
+// - Only the project's settings are loaded (settingSources: ['project']): its CLAUDE.md and
+//   .claude/skills, not the person's own ~/.claude. Of the skills, only the project's are enabled
 //   (not Claude Code's built-in ones).
 // - Questions: Claude Code's AskUserQuestion tool, caught in canUseTool. The tool call waits until
 //   the phone answers; the answer goes back as the tool's `answers`.
@@ -147,7 +147,7 @@ export async function createClaudeBackend({ bin, model, env, stateDir, log = () 
           skills: existsSync(join(s.directory, SKILLS)) ? readdirSync(join(s.directory, SKILLS)) : [],
           permissionMode: 'default', // every tool goes through canUseTool
           includePartialMessages: true,
-          // Everything in the workspace is allowed (as with OpenCode); AskUserQuestion becomes a question.
+          // Everything in the project is allowed (as with OpenCode); AskUserQuestion becomes a question.
           canUseTool: async (tool, input, { signal }) => {
             if (tool !== 'AskUserQuestion') return { behavior: 'allow', updatedInput: input };
             const id = randomUUID();

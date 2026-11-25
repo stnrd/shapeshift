@@ -1,4 +1,4 @@
-// The Studio's plugin API, as plugins see it (copied into the workspace for the type check as
+// The Studio's plugin API, as plugins see it (copied into the project for the type check as
 // .shapeshift/types/shapeshift-env.d.ts). Keep in step with the plugin API in
 // packages/runtime/src/runtime.ts (pluginApi and UiService).
 declare module '@shapeshift/runtime' {

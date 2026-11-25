@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createChat } from '../src/chat.ts';
 import { createFeedback, errorTemplate, summarize, type Feedback, type FeedbackReport } from '../src/feedback.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { fakeBackend, makeWorkspace, memoryStore, quietConsoleError, removeWorkspaces, sleep, startPhone, waitFor } from './helpers.ts';
+import { fakeBackend, makeProject, memoryStore, quietConsoleError, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 describe('errorTemplate', () => {
   it.each([
@@ -35,7 +35,7 @@ const collector = createServer((req, res) => {
 
 // A user's app full of things that must never leave the host.
 const SECRETS = ['clinic', 'Jansen', 'diagnosis', 'Hypertension', 'patient', 'secret-clinic-app', 'Track my patients'];
-const ws = makeWorkspace({ name: 'secret-clinic-app', fingerprint: { runtime: 'studio-0.1' } });
+const ws = makeProject({ name: 'secret-clinic-app', fingerprint: { runtime: 'studio-0.1' } });
 const plugin = (body: string) => `import { Text, View, Pressable } from 'react-native'
 import { useData } from '@shapeshift/runtime'
 ${body}
@@ -77,7 +77,7 @@ afterAll(async () => {
   await host.close();
   collector.close();
   restore();
-  removeWorkspaces();
+  removeProjects();
 });
 
 describe('crash feedback through the chat bridge', () => {
