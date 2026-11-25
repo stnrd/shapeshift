@@ -59,6 +59,19 @@ describe('replies', () => {
   });
 });
 
+describe('clearing the chat', () => {
+  it('empties the chat, progress and suggestions; the snapshot after it starts empty too', () => {
+    handleSnapshot(snapshot([{ type: 'user', turn: 1, text: 'hi' }, { type: 'reply', turn: 1, text: 'hello' }, turnEnd(1)]));
+    update({ suggestions: ['more'] });
+    handleHostEvent({ type: 'status', phase: 'cleared' });
+    expect(getState().items).toEqual([]);
+    expect(getState().progress).toBeNull();
+    expect(getState().suggestions).toEqual([]);
+    handleSnapshot(snapshot([{ type: 'cleared' }, { type: 'user', turn: 2, text: 'again' }]));
+    expect(kinds()).toEqual(['user']);
+  });
+});
+
 describe('questions', () => {
   it('an answer closes only its own question', () => {
     handleHostEvent({ type: 'question', turn: 1, id: 'q1', title: 'Questions', fields: [field] });

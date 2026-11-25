@@ -128,6 +128,25 @@ describe('across host restarts', () => {
     expect(a.created).toEqual(['ses_1', 'ses_2']);
   });
 
+  it('/clear starts a new session and an empty chat, and keeps the log', async () => {
+    const ws = makeWorkspace();
+    const a = agent(ws);
+    const chat = await start(ws, a.backend);
+    await chat.send('make v1');
+    const before = chat.entries.length;
+    expect(chat.clear()).toBe(true);
+    expect(chat.sessionId).toBeNull();
+    expect(chat.snapshot().entries).toEqual([]);
+    await chat.send('make v2');
+    expect(chat.snapshot().entries.map((e) => e.entry.type)).toEqual(['user', 'reply', 'turn-end']);
+    expect(a.created).toEqual(['ses_1', 'ses_2']);
+    // The conversation file keeps everything; a restart shows the chat since the clear.
+    const again = await start(ws, a.backend);
+    expect(again.entries.length).toBe(before + 1 + 3);
+    expect(again.snapshot().entries.map((e) => e.entry.type)).toEqual(['user', 'reply', 'turn-end']);
+    expect(again.sessionId).toBe('ses_2');
+  });
+
   it('undo forks the session, and the fork is what a restart continues', async () => {
     const ws = makeWorkspace();
     const a = agent(ws);

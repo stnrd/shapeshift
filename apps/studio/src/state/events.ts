@@ -92,6 +92,11 @@ export function handleHostEvent(ev: HostEvent, at = Date.now()) {
         pushItem({ kind: 'notice', id: nextId('n'), tone: 'info', text: t('Started from scratch: all plugins are removed. Undo brings them back.'), at: at });
         break;
       }
+      // The chat was cleared (/clear): it starts empty, and so does the agent's conversation.
+      if (ev.phase === 'cleared') {
+        update({ items: [], progress: null, suggestions: [] });
+        break;
+      }
       // The computer switched to another workspace: a different app, with its own checkpoints and data.
       if (ev.phase === 'workspace') {
         update({ progress: null, items: closeQuestions() });
@@ -238,6 +243,8 @@ function eventOf(entry: ChatEntry): HostEvent {
       return { type: 'text', turn: entry.turn, delta: entry.text };
     case 'reset':
       return { type: 'status', phase: 'reset' };
+    case 'cleared':
+      return { type: 'status', phase: 'cleared' };
     default:
       return entry as HostEvent;
   }

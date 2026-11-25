@@ -298,7 +298,9 @@ export type ChatEntry =
   /** Undo or a rollback: `current` is the checkpoint the app is on now (ROOT: empty), `title` its title. */
   | { type: "rolled-back"; commit: string; to: string; current: string; title?: string }
   /** Started from scratch: no plugins, and a new agent session. */
-  | { type: "reset" };
+  | { type: "reset" }
+  /** The chat was cleared: a phone shows only what follows, and the next message starts a new agent session. */
+  | { type: "cleared" };
 
 /** An entry as it is kept: numbered from 1 in the order it was added, with the time (ms). */
 export interface NumberedEntry {
@@ -503,6 +505,7 @@ export const COMMANDS = [
     },
     on: "computer",
   },
+  { name: "clear", summary: "Clear the chat and start a new conversation (the plugins stay)", on: "computer", phone: true },
   { name: "pair", summary: "Pair a device (new one-time code)", on: "computer" },
   { name: "workspace-list", summary: "List the workspaces (one app each)", on: "computer", phone: true },
   { name: "workspace-new", args: "<name>", summary: "Make a new, empty workspace and switch to it", on: "computer", phone: true },

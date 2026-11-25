@@ -130,6 +130,7 @@ export const nl: Record<string, string> = {
   'Unpair this phone?': 'Deze telefoon ontkoppelen?',
   'Start from scratch: remove every plugin (undo brings them back)': 'Opnieuw beginnen: verwijder alle plugins (ongedaan maken brengt ze terug)',
   'Forget your computer and delete the app data on this phone': 'Vergeet je computer en wis de app-gegevens op deze telefoon',
+  'Clear the chat and start a new conversation (the plugins stay)': 'Wis de chat en begin een nieuw gesprek (de plugins blijven)',
   'List the workspaces (one app each)': 'Toon de workspaces (elk een eigen app)',
   'Make a new, empty workspace and switch to it': 'Maak een nieuwe, lege workspace en ga ernaartoe',
   'Switch to a workspace; the phone switches with it': 'Ga naar een workspace; de telefoon gaat mee',

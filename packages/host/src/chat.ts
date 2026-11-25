@@ -183,6 +183,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       return; // the phone had it as text deltas
     }
     if (entry.type === 'reset') emit({ type: 'status', phase: 'reset', text: 'Workspace reset: starting from scratch.' });
+    else if (entry.type === 'cleared') emit({ type: 'status', phase: 'cleared', text: 'Chat cleared.' });
     else emit(entry as unknown as ChatEmit);
   }
 
@@ -305,10 +306,11 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     get entries() {
       return conversation.entries;
     },
-    /** The conversation so far and the running turn, as the phone gets it when it connects. */
+    /** The conversation since it was last cleared and the running turn, as the phone gets it when it connects. */
     snapshot(): ChatSnapshot {
       const busy = isBusy(activity) && live.phase;
-      return { t: 'chat-snapshot', entries: conversation.entries.slice(), ...(busy && { live: { ...live } }) };
+      const cleared = conversation.entries.findLastIndex((e) => e.entry.type === 'cleared');
+      return { t: 'chat-snapshot', entries: conversation.entries.slice(cleared + 1), ...(busy && { live: { ...live } }) };
     },
     /** What the bridge is doing now (activity.ts). */
     get activity() {
@@ -550,6 +552,20 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       useSession(null);
       add({ type: 'reset' });
       return r;
+    },
+
+    /**
+     * Clear the chat: the phones show only what follows, and the next message starts a new agent
+     * session. The plugins and checkpoints stay; the conversation file keeps what was said.
+     */
+    clear() {
+      if (isBusy(activity)) {
+        emit({ type: 'error', message: 'The agent is still working; clear the chat when it is done.' });
+        return false;
+      }
+      useSession(null);
+      add({ type: 'cleared' });
+      return true;
     },
 
     /** Handle the phone's messages, and send the phones this conversation (a new workspace's, after a switch). */

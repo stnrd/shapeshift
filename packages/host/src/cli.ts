@@ -345,6 +345,9 @@ export async function main(argv: string[]) {
           log('reset failed: ' + (e as Error).message);
         }
       },
+      clear: () => {
+        if (chat.clear()) log('chat cleared; the next message starts a new conversation');
+      },
       pair: () => void showScreen(),
       ...workspaceRuns,
       quit: () => void shutdown(),
