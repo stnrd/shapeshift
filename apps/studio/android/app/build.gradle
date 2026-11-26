@@ -79,7 +79,7 @@ android {
 
     namespace "com.shapeshiftstudio"
     defaultConfig {
-        applicationId "com.stenraadschelders.shapeshiftstudio"
+        applicationId "com.getshapeshift.shapeshiftstudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
