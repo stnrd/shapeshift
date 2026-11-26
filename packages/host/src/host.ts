@@ -27,7 +27,7 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat: the host keeps no chat itself. On connect a device gets the chat bridge's snapshot (the
 // stored conversation, plus the running turn), then the chat events as they happen.
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, olderSide, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -473,7 +473,10 @@ export async function createHost({
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'pong') return;
       if (msg.t === 'hello') {
-        if (msg.v !== PROTOCOL) return reject('protocol', { supported: [PROTOCOL] });
+        if (msg.v !== PROTOCOL) {
+          log(olderSide(msg.v, [PROTOCOL]) === 'host' ? `the phone's app is newer than this host (protocol ${msg.v}, this host speaks ${PROTOCOL}): update Shapeshift on this computer` : `the phone's app is older than this host (protocol ${msg.v ?? 'none'}, this host speaks ${PROTOCOL}): update the app on the phone`);
+          return reject('protocol', { supported: [PROTOCOL] });
+        }
         const id = String(msg.deviceId);
         const pairing = typeof msg.auth?.pairToken === 'string' && pairTokens.has(msg.auth.pairToken);
         if (!pairing && !(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) return reject('auth');
