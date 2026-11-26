@@ -107,7 +107,7 @@ put it behind [Tailscale](https://tailscale.com) or a tunnel. More in the
 
 Please report vulnerabilities privately through
 [GitHub's security advisories](https://github.com/stnrd/shapeshift/security/advisories/new), not in
-a public issue.
+a public issue. [SECURITY.md](SECURITY.md) has the details and the security model.
 
 Known limitation: apps you build share the Studio's permissions. The Studio asks for the camera
 when you pair, so an app you build can use it without asking again. Per-app permissions are planned.

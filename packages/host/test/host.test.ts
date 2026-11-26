@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { olderSide, PROTOCOL } from '@shapeshift/protocol';
 import { sign } from '../src/crypto.ts';
 import { createHost, type Host, type HostEvent } from '../src/host.ts';
 import { makeProject, memoryStore, quietConsoleError, recordEvents, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
@@ -161,6 +162,28 @@ describe('offline, restarts and security', () => {
     old.client.connect(p.url, p.token);
     expect(await waitFor(() => old.client.status.rejected?.reason === 'fingerprint')).toBe(true);
     old.stop();
+  });
+
+  it('a phone that speaks another protocol version is rejected, with the versions this host speaks', async () => {
+    const hello = (v: unknown) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        const sock = new WebSocket(host2.pairing().url);
+        sock.onmessage = (e) => {
+          const msg = JSON.parse(String(e.data));
+          if (msg.t === 'challenge') sock.send(JSON.stringify({ t: 'hello', v, deviceId: 'phone-x', fingerprint, have: [], auth: { pairToken: 'x' } }));
+          else resolve(msg);
+        };
+      });
+    for (const v of [PROTOCOL + 1, PROTOCOL - 1, undefined]) expect(await hello(v)).toEqual({ t: 'reject', reason: 'protocol', supported: [PROTOCOL] });
+  });
+
+  it('olderSide: a newer phone needs a newer host, anything else a newer app', () => {
+    expect(olderSide(2, [1])).toBe('host');
+    expect(olderSide(1, [2])).toBe('app');
+    expect(olderSide(1, [1, 2])).toBe('app');
+    expect(olderSide(undefined, [1])).toBe('app');
+    expect(olderSide('2', [1])).toBe('app');
+    expect(olderSide(2, [])).toBe('app');
   });
 
   it('tampered code (hash mismatch) and a bad MAC are refused and reported', async () => {

@@ -4,27 +4,12 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { DEMO_TOKEN, DEMO_URL } from '../../demo';
 import { DEFAULT_URL, openSheet, pair, showPairing, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Brand, Button, Info } from '../components';
+import { rejectedText } from '../rejected';
 import { Scanner } from './Scanner';
-
-
-// Why the computer refused this phone, in words; unknown reasons get the generic text.
-function rejectedText(t: TFunction, reason: string) {
-  switch (reason) {
-    case 'auth':
-      return t('Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `2` (pair) in the menu on your computer.');
-    case 'fingerprint':
-      return t('This Shapeshift app doesn’t match the project on your computer. Update one of them.');
-    case 'protocol':
-      return t('This Shapeshift app and your computer speak different versions. Update one of them.');
-    default:
-      return t('Your computer didn’t accept this phone.');
-  }
-}
 
 export function Welcome() {
   const s = useStudio();
@@ -35,7 +20,7 @@ export function Welcome() {
   const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
   const [token, setToken] = useState('');
   const [info, setInfo] = useState(false);
-  const reason = s.rejected?.reason;
+  const rejected = s.rejected;
   const connecting = !!s.pairingTo;
   // The demo is a pairing like any other, with a host inside the app. It opens in the chat, where
   // that host sends the first message by itself.
@@ -109,7 +94,7 @@ export function Welcome() {
           </View>
         ) : null}
 
-        {reason ? <Text style={[type.small, styles.error]}>{rejectedText(t, reason)}</Text> : null}
+        {rejected ? <Text style={[type.small, styles.error]}>{rejectedText(t, rejected)}</Text> : null}
 
         <View style={styles.flex} />
 
