@@ -278,8 +278,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)";
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = com.stenraadschelders.shapeshiftstudio;
+				PRODUCT_BUNDLE_IDENTIFIER = com.stenraadschelders.shapeshiftstudio;
 				PRODUCT_NAME = ShapeshiftStudio;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -309,8 +308,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)";
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = com.stenraadschelders.shapeshiftstudio;
+				PRODUCT_BUNDLE_IDENTIFIER = com.stenraadschelders.shapeshiftstudio;
 				PRODUCT_NAME = ShapeshiftStudio;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
