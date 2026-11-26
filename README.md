@@ -140,7 +140,7 @@ the rest. The Studio's side is in `apps/studio/src/state/` (`HostEvent` in `even
 | Feature in the Studio | Host change |
 |---|---|
 | Go back several steps, go forward again | device → host `rollback { to: <commit> }`, calling the existing `chat.rollback(commit)`. Answer with the existing `rolled-back { to }` event. |
-| Start fresh | device → host `rollback { to: 'root' }` (or `fresh`): restore the workspace's first commit (no plugins). Answer with `rolled-back { to: 'root' }`. |
+| Start fresh | device → host `rollback { to: 'root' }` (or `fresh`): restore the project's first commit (no plugins). Answer with `rolled-back { to: 'root' }`. |
 | Change card title and details | `turn-end` gets `summary: { title, details[] }`. Without it, the Studio uses the agent's reply (first sentence = title). A cheap model call after the turn can write it. |
 | Suggestions under the input | `turn-end` gets `suggestions: string[]` (2–3 next changes for this app). Same cheap call. |
 | Checkpoints after an app restart | Today the list is rebuilt from the chat the host replays on connect, so it only covers the host's in-memory chat buffer. Better: host → device `checkpoints { items: [{ id, title, summary, at }], current }`, read from git. |
