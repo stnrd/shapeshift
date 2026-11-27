@@ -70,6 +70,7 @@ export const nl: Record<string, string> = {
   'Allow Shapeshift Studio to use the camera in Settings.': 'Geef Shapeshift Studio in Instellingen toegang tot de camera.',
   'This phone has no camera to take a photo with.': 'Deze telefoon heeft geen camera om een foto mee te maken.',
   'Adding the image failed: {{error}}': 'Afbeelding toevoegen is mislukt: {{error}}',
+  'Only images can be added to a message.': 'Je kunt alleen afbeeldingen aan een bericht toevoegen.',
   'Change the colours': 'Verander de kleuren',
   'Add a new screen': 'Voeg een scherm toe',
   'Make the text bigger': 'Maak de tekst groter',

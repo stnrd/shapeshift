@@ -3,7 +3,9 @@
 import { Alert, Linking } from 'react-native';
 import { bindCommands, IMAGE_MAX_COUNT, matchCommands, parseCommand, type BoundCommand, type CommandName, type QuestionValue } from '@shapeshift/runtime';
 import { t, tShared } from '../i18n';
+import type { PastedFile } from '@mattermost/react-native-paste-input';
 import { pickImages, type PickSource } from '../platform/images';
+import { loadPastedImages } from '../platform/paste';
 import { getClient, unpairPhone } from './connection';
 import { dismissToast, getState, nextId, pushItem, sentImages, update, type Tab } from './store';
 
@@ -106,6 +108,28 @@ export async function attachImages(source: PickSource) {
     return;
   }
   if (r.images.length) update({ attachments: [...getState().attachments, ...r.images].slice(0, IMAGE_MAX_COUNT) });
+}
+
+/** Add images pasted into the chat input to the next message. Other pasted files are left out. */
+export async function attachPasted(files: PastedFile[]) {
+  if (!files.length) return;
+  const room = IMAGE_MAX_COUNT - getState().attachments.length;
+  if (room <= 0) {
+    errorNotice(t('You can add up to {{max}} images to a message.', { max: IMAGE_MAX_COUNT }));
+    return;
+  }
+  const r = await loadPastedImages(files, room);
+  if ('problem' in r) {
+    errorNotice(t('Adding the image failed: {{error}}', { error: r.message ?? '' }));
+    return;
+  }
+  if (r.skipped) errorNotice(t('Only images can be added to a message.'));
+  if (r.images.length) update({ attachments: [...getState().attachments, ...r.images].slice(0, IMAGE_MAX_COUNT) });
+}
+
+/** A paste into the chat input that failed before it reached the app. */
+export function pasteFailed(error: string) {
+  errorNotice(t('Adding the image failed: {{error}}', { error }));
 }
 
 /** Take an image out of the next message. */

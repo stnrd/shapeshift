@@ -13,7 +13,8 @@ export type PickSource = 'library' | 'camera';
 export type PickResult = { images: PickedImage[] } | { problem: 'permission' | 'no-camera' | 'failed'; message?: string };
 
 let n = 0;
-const newId = () => `img-${Date.now().toString(36)}-${++n}`;
+/** A new id for an image in the next message. */
+export const newImageId = () => `img-${Date.now().toString(36)}-${++n}`;
 
 export async function pickImages(source: PickSource, max: number): Promise<PickResult> {
   const options = {
@@ -44,6 +45,6 @@ export async function pickImages(source: PickSource, max: number): Promise<PickR
   const images = (r.assets ?? [])
     .filter((a) => a.uri && a.base64)
     .slice(0, max)
-    .map((a) => ({ id: newId(), uri: a.uri!, base64: a.base64!, mime: a.type ?? 'image/jpeg', width: a.width ?? 0, height: a.height ?? 0 }));
+    .map((a) => ({ id: newImageId(), uri: a.uri!, base64: a.base64!, mime: a.type ?? 'image/jpeg', width: a.width ?? 0, height: a.height ?? 0 }));
   return { images };
 }

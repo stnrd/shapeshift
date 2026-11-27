@@ -1,7 +1,8 @@
 // What the UI can do, with a fake connection to the host.
 import { Alert } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { answerQuestion, attachImages, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
+import { Images } from 'react-native-nitro-image';
+import { answerQuestion, attachImages, attachPasted, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
 import { handleHostEvent } from '../src/state/events';
 import { getState, update, type Item } from '../src/state/store';
 
@@ -74,6 +75,57 @@ it('says so when there is no camera, and keeps a command from taking the images'
   await attachImages('library');
   sendMessage('/reset');
   expect(getState().attachments).toHaveLength(1);
+});
+
+// A fake nitro-image Image: encodes to the bytes of its format name, so the test can see which one was sent.
+const fakeImage = (width: number, height: number, pngBytes = 3): any => ({
+  width,
+  height,
+  resizeAsync: jest.fn(async (w: number, h: number) => fakeImage(w, h, pngBytes)),
+  toEncodedImageDataAsync: jest.fn(async (format: string) => ({
+    buffer: format === 'png' && pngBytes > 3 ? new ArrayBuffer(pngBytes) : new TextEncoder().encode(format).buffer,
+    width,
+    height,
+    imageFormat: format,
+  })),
+});
+const pasted = (n: number, type = 'image/png') => ({ fileName: `p${n}`, fileSize: 1, type, uri: `file:///tmp/p${n}` });
+
+it('adds pasted images, scaled down, and sends them with the message', async () => {
+  (Images.loadFromFileAsync as jest.Mock).mockResolvedValueOnce(fakeImage(3136, 1000)).mockResolvedValueOnce(fakeImage(800, 600));
+  await attachPasted([pasted(1), pasted(2, 'image/jpeg')]);
+  expect(Images.loadFromFileAsync).toHaveBeenCalledWith('/tmp/p1');
+  const [a, b] = getState().attachments;
+  expect(a).toMatchObject({ uri: 'file:///tmp/p1', mime: 'image/png', base64: 'cG5n', width: 1568, height: 500 });
+  expect(b).toMatchObject({ uri: 'file:///tmp/p2', mime: 'image/jpeg', base64: 'anBn', width: 800, height: 600 });
+  sendMessage('like this');
+  expect(mockClient.chat).toHaveBeenCalledWith('like this', [
+    { id: a!.id, mime: 'image/png', data: 'cG5n' },
+    { id: b!.id, mime: 'image/jpeg', data: 'anBn' },
+  ]);
+});
+
+it('sends a pasted PNG that is too large as JPEG', async () => {
+  (Images.loadFromFileAsync as jest.Mock).mockResolvedValueOnce(fakeImage(1000, 1000, 6 * 1024 * 1024));
+  await attachPasted([pasted(1)]);
+  expect(getState().attachments[0]).toMatchObject({ mime: 'image/jpeg', base64: 'anBn' });
+});
+
+it('leaves out pasted files that are not images, and keeps to 4 images', async () => {
+  (Images.loadFromFileAsync as jest.Mock).mockImplementation(async () => fakeImage(100, 100));
+  await attachPasted([pasted(1), pasted(2, 'application/pdf'), pasted(3), pasted(4), pasted(5), pasted(6)]);
+  expect(getState().attachments).toHaveLength(4);
+  expect(getState().items.at(-1)).toMatchObject({ kind: 'notice', text: 'Only images can be added to a message.' });
+  await attachPasted([pasted(7)]);
+  expect(getState().items.at(-1)).toMatchObject({ kind: 'notice', text: 'You can add up to 4 images to a message.' });
+  (Images.loadFromFileAsync as jest.Mock).mockReset();
+});
+
+it('says so when a pasted image cannot be read', async () => {
+  (Images.loadFromFileAsync as jest.Mock).mockRejectedValueOnce(new Error('not an image'));
+  await attachPasted([pasted(1)]);
+  expect(getState().attachments).toEqual([]);
+  expect(getState().items.at(-1)).toMatchObject({ kind: 'notice', text: 'Adding the image failed: not an image' });
 });
 
 it('sends a message only while connected', () => {

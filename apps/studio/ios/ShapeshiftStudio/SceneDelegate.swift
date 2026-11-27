@@ -2,6 +2,7 @@ import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
 import UIKit
+import react_native_paste_input
 
 class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate {
   var window: UIWindow?
@@ -35,7 +36,11 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
       connectionOptions: connectionOptions
     )
 
-   
+    // Lets the chat input take pasted images (@mattermost/react-native-paste-input): it finds the
+    // input's native view through the React host, which exists once React Native has started.
+    if let factory = reactNativeFactory {
+      PasteInputModule.setup(factory.rootViewFactory)
+    }
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

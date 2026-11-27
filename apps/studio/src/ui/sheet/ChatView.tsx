@@ -1,7 +1,8 @@
 // The Chat tab: what you asked (with any images), what changed (change cards), live progress while
 // a change is being made, the agent's questions, plain-language notices when something didn't
 // work, suggestions and the input (with the images to send). Typing "/" lists the commands (the
-// list is shared with the computer's terminal menu).
+// list is shared with the computer's terminal menu). Images come from "+" (photo library, camera)
+// or are pasted into the input (PasteInput, a TextInput that also takes pasted files).
 import React, { useEffect, useRef } from 'react';
 import {
   ActionSheetIOS,
@@ -13,14 +14,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type ScrollViewInstance,
 } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
+import PasteInput, { type PastedFile } from '@mattermost/react-native-paste-input';
 import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
-import { attachImages, commandSuggestions, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
+import { attachImages, attachPasted, commandSuggestions, isCommand, pasteFailed, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
 import { tShared } from '../../i18n';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
@@ -69,6 +70,12 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
         { text: t('Cancel'), style: 'cancel' },
       ]);
     }
+  };
+
+  // Pasted text goes in the input as usual; pasted images go with the next message.
+  const onPaste = (error: string | null | undefined, files: PastedFile[]) => {
+    if (error) pasteFailed(error);
+    else if (!busy) void attachPasted(files);
   };
 
   // "/" lists the commands matching what's typed, above the input.
@@ -157,10 +164,11 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
             testID="chat-attach">
             <Plus size={16} color={color.ink} />
           </Pressable>
-          <TextInput
+          <PasteInput
             style={[type.body, styles.field]}
             value={draft}
             onChangeText={setDraft}
+            onPaste={onPaste}
             placeholder={busy ? t('Working on your change…') : waiting ? t('Type your answer…') : t('Ask for a change…')}
             placeholderTextColor={color.muted}
             multiline
