@@ -44,6 +44,7 @@ export {
 } from './device';
 export {
   COMMANDS,
+  IMAGE_MAX_BYTES,
   IMAGE_MAX_COUNT,
   IMAGE_MAX_SIDE,
   IMAGE_TYPES,
