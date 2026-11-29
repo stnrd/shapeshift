@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shapeshift: your phone is where you build apps</title>
+  <meta name="description" content="Shapeshift turns your phone into the place where you build apps. A coding agent runs on your computer; you chat, try the result and undo it, from your phone.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#">Shapeshift</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#install">Install</a>
+      <a href="#faq">Questions</a>
+    </nav>
+    <a class="btn" href="#install">Get started</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="kicker">Your phone. Your apps. Running for real.</p>
+      <h1>One sentence in.<br>A different app out.</h1>
+      <p class="lede">
+        Chat with a coding agent from the Shapeshift app. It writes your app on your
+        computer and the app appears on your phone seconds later, running for real.
+        Ask for a change, try it, and undo it if you don't like it.
+      </p>
+      <div class="hero-cta">
+        <a class="btn big" href="#install">Install the host</a>
+        <a class="btn ghost big" href="#how">See how it works &darr;</a>
+      </div>
+    </div>
+    <div class="phone" aria-hidden="true">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="phone-statusbar"><span>9:41</span><span>Shapeshift</span></div>
+        <div class="phone-app">
+          <div class="mock-home">
+            <div class="mock-appicon"></div>
+            <div class="mock-appname">My app</div>
+          </div>
+          <button class="mock-changebtn">Change</button>
+        </div>
+        <div class="phone-sheet">
+          <div class="sheet-tabbar"><span class="on">Chat</span><span>Checkpoints</span></div>
+          <div class="chat">
+            <div class="msg agent">
+              <div class="card">
+                <div class="card-title">Added a dark theme &check;</div>
+                <div class="card-body">Changed 3 files. Everything else stays the same.</div>
+                <div class="card-actions"><span>Undo</span><span>Keep</span></div>
+              </div>
+            </div>
+            <div class="msg user">now make the header sticky</div>
+            <div class="msg agent typing"><span></span><span></span><span></span></div>
+          </div>
+          <div class="composer"><span>Ask for a change&hellip;</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="how">
+  <div class="wrap">
+    <h2>Your agent runs on<br>your computer.</h2>
+    <p class="lede">
+      The host is a small program on your machine: it runs the coding agent, keeps your
+      project in git, compiles your app and serves it to your phone. Your phone and your
+      computer talk straight to each other. No account.
+    </p>
+    <div class="cols">
+      <div class="col">
+        <h3>Every change is a checkpoint</h3>
+        <p>
+          The host keeps your project in git and makes a checkpoint for every agent turn.
+          Roll back to any moment from the phone; going back transfers nothing, because
+          code is content-addressed.
+        </p>
+      </div>
+      <div class="col">
+        <h3>Your phone</h3>
+        <p>
+          Get the app from the store, scan the QR code the host prints, and you're paired.
+          Chat, open the real app, and undo what you don't like &mdash; from anywhere your
+          computer is reachable, even over Tailscale.
+        </p>
+      </div>
+      <div class="col">
+        <h3>Nothing in between</h3>
+        <p>
+          The device link is a WebSocket between your phone and your own machine. Your code
+          stays in <code>~/.shapeshift</code> on your computer. It never passes through us.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="features">
+  <div class="wrap">
+    <h2>Build the way<br>you already think.</h2>
+    <div class="feature">
+      <h3><span class="num">01</span> Say it in a sentence</h3>
+      <p>Type what you want in the chat sheet. The agent plans, writes and compiles; the change card tells you what moved.</p>
+    </div>
+    <div class="feature">
+      <h3><span class="num">02</span> Try it for real</h3>
+      <p>The app on your phone is the real thing, not a mockup: it runs the code the agent just wrote, with the data it kept.</p>
+    </div>
+    <div class="feature">
+      <h3><span class="num">03</span> Undo anything</h3>
+      <p>Every turn is undoable, one button. Roll back to any checkpoint and carry on from there. Nothing is ever lost.</p>
+    </div>
+    <div class="feature">
+      <h3><span class="num">04</span> Stop mid-thought</h3>
+      <p>Changed your mind halfway? Stop the turn. What it changed so far is kept, and still undoable.</p>
+    </div>
+    <div class="feature">
+      <h3><span class="num">05</span> Bring your own agent</h3>
+      <p>The host drives OpenCode today, and is built so other agents can plug in. Your keys stay on your machine.</p>
+    </div>
+    <div class="feature">
+      <h3><span class="num">06</span> Open source</h3>
+      <p>The host, the protocol and the runtime are on GitHub. Read the code, change it, build on it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="terminal-section">
+  <div class="wrap">
+    <h2>One command<br>on your computer.</h2>
+    <p class="lede">Get the Studio app from the store, then set up the host on your Mac, PC or server:</p>
+    <div class="terminal">
+      <div class="term-bar"><span></span><span></span><span></span>terminal</div>
+      <pre><code>$ curl -fsSL https://get.shapeshift.dev | sh
+<span class="ok">&#10003;</span> Shapeshift host installed
+
+$ shapeshift serve
+Pairing code: <span class="code">4F2A-9K1D</span>
+Scan with the Shapeshift app:
+
+<span class="qr">&#9617;&#9617;&#9617;&#9617;&#9617;&#9617;  &#9617;&#9617;&#9617;&#9617;  &#9617;&#9617;&#9617;&#9617;&#9617;
+&#9617;&#9617;  &#9617;&#9617;&#9617; &#9617;  &#9617;&#9617;  &#9617;&#9617; &#9617;&#9617;&#9617;
+&#9617;&#9617;&#9617;&#9617; &#9617;&#9617;&#9617; &#9617;&#9617;&#9617;  &#9617;&#9617;&#9617;&#9617;&#9617;&#9617;
+&#9617;  &#9617;&#9617; &#9617;&#9617;&#9617;&#9617; &#9617;&#9617;&#9617; &#9617;  &#9617;&#9617;
+&#9617;&#9617;&#9617;&#9617;&#9617;&#9617;&#9617;  &#9617;&#9617;&#9617;&#9617; &#9617;&#9617;&#9617;&#9617;&#9617;</span>
+
+Your app is on your phone.</code></pre>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="install">
+  <div class="wrap">
+    <h2>Start in<br>under a minute.</h2>
+    <ol class="steps">
+      <li><strong>Install the host</strong> on your computer with the command above. It needs Node 22 and does the rest itself.</li>
+      <li><strong>Get the app</strong> from the App Store or Google Play.</li>
+      <li><strong>Scan the QR code</strong> the host prints. That's the whole pairing.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="faq" class="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details>
+      <summary>What is Shapeshift?</summary>
+      <p>A coding agent you talk to from your phone. It runs on your computer, writes your app there, and the app shows up on your phone running for real.</p>
+    </details>
+    <details>
+      <summary>Does my code leave my computer?</summary>
+      <p>No. The host keeps your projects in <code>~/.shapeshift</code> on your machine and the phone talks straight to it over a WebSocket. There is no account and nothing passes through us.</p>
+    </details>
+    <details>
+      <summary>What if I'm not on the same Wi-Fi?</summary>
+      <p>The host can listen on your LAN, or you can reach it over a VPN like Tailscale: <code>shapeshift serve --host 0.0.0.0 --url ws://&lt;address&gt;:8787</code>.</p>
+    </details>
+    <details>
+      <summary>What does the agent run on?</summary>
+      <p>Today the host drives <a href="https://opencode.ai">OpenCode</a>. Your API keys stay on your computer.</p>
+    </details>
+    <details>
+      <summary>What happens when my computer sleeps?</summary>
+      <p>The phone keeps the last version of your app and tells you the host is gone; reconnect when your computer is back. Every checkpoint is still there.</p>
+    </details>
+    <details>
+      <summary>Is it free?</summary>
+      <p>Yes. The host, the protocol and the runtime are open source. You pay your agent's API usage, with your own keys.</p>
+    </details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Shapeshift</span>
+    <nav>
+      <a href="https://github.com/stnrd/shapeshift">GitHub</a>
+      <a href="#install">Install</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>
