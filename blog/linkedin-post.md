@@ -8,6 +8,10 @@ Combine that with an LLM, and you get an app that can build apps by itself.
 
 It's called ShapeShift. 🚀
 
+The idea came from watching the DeepSeek Harness — which uses Cordis underneath — change its own functionality just by prompting it. Impressive. So I wondered: can we do this for React Native too? Can your app become just as fluid?
+
+Turns out it can. My first test: I asked it to build a snake game, Nokia 3310 style. Thirty seconds later it was running on my phone — real, playable, native.
+
 Here's how it works:
 
 Your phone runs the ShapeShift Studio app. A host service runs on your computer.
@@ -22,13 +26,15 @@ Works on both Android and iOS.
 
 When you're happy with what you built, you can export the app and take it with you.
 
-It's fully open source: https://github.com/stnrd/shapeshift
+It's fully open source (Apache license): https://github.com/stnrd/shapeshift
 
 Docs: https://getshapeshift.app/docs
 
 The part I find most interesting: the "compiler" of this loop isn't a build step. It's an agent, a plugin system, and a phone — a feedback loop where the app you're building is also the tool you're building it with.
 
 Would you use your phone to build apps? Curious what you'd build first. 👇
+
+#ReactNative #AIAgents #OpenSource
 
 ---
 
@@ -40,8 +46,9 @@ Would you use your phone to build apps? Curious what you'd build first. 👇
 
 ## Still missing / to consider before publishing
 
-1. A visual — a short screen recording of an app being built live outperforms text-only.
-2. One concrete example ("asked for a snake game, it appeared in 30 seconds") to lead the body.
-3. Name the license if calling it open source.
-4. One line of personal "why" to make it a story.
-5. Optional: up to 3 hashtags (#ReactNative #AIAgents #OpenSource).
+1. ~~A visual~~ — in progress (short screen recording of an app being built live).
+2. ~~Concrete example~~ — snake game, Nokia 3310 style, added to the body.
+3. ~~License~~ — Apache.
+4. ~~Personal "why"~~ — DeepSeek Harness / Cordis origin story, woven into the body.
+5. ~~Hashtags~~ — added.
+6. Timing — post Tuesday–Thursday morning for a dev audience.
