@@ -102,6 +102,12 @@ Usually it's a mockup or a screenshot of what they want; their words say what to
   that.
 - Don't copy the image into `plugins/` or import it; it isn't shipped with the app.
 
+## Design
+
+When you build a new screen or reshape an existing one, **load the `frontend-design` skill**
+(same folder as the native-module skills): it has the studio's guidance for distinctive,
+intentional design - aesthetic direction, typography, structure, motion and copy.
+
 ## Native modules
 
 {{native-modules}}
