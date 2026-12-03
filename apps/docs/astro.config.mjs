@@ -2,7 +2,8 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
-// The docs site, built with Starlight. The domain isn't ours yet: when it is, add public/CNAME.
+// The docs site, built with Starlight and deployed to GitHub Pages by .github/workflows/docs.yml.
+// The custom domain is set in the repo's Pages settings.
 export default defineConfig({
   site: 'https://getshapeshift.app',
   integrations: [
@@ -14,6 +15,14 @@ export default defineConfig({
         {
           label: 'Start here',
           items: ['guides/getting-started', 'guides/how-it-works'],
+        },
+        {
+          label: 'Reference',
+          items: ['reference/host-options'],
+        },
+        {
+          label: 'About',
+          items: ['support', 'privacy'],
         },
       ],
     }),
