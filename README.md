@@ -1,4 +1,4 @@
-<!-- TODO: the docs site isn't live yet; the links to getshapeshift.app are placeholders. -->
+<!-- TODO: the docs site goes live at getshapeshift.app once GitHub Pages and DNS are set up. -->
 
 <p align="center">
   <img src="apps/studio/ios/ShapeshiftStudio/Images.xcassets/AppIcon.appiconset/icon-1024@1x.png" width="96" alt="Shapeshift app icon" />
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://getshapeshift.app/docs">Docs</a> ·
+  <a href="https://getshapeshift.app">Docs</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a>
 </p>
@@ -101,7 +101,7 @@ your app.
 
 The device link is plain WebSocket and meant for your own network. To reach the host from anywhere,
 put it behind [Tailscale](https://tailscale.com) or a tunnel. More in the
-[docs](https://getshapeshift.app/docs).
+[docs](https://getshapeshift.app).
 
 ## Security
 
