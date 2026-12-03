@@ -9,6 +9,7 @@ import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { answersOf, askToQuestion, mapClaudeMessage } from '../src/agent/claude.ts';
 import { mapCodexEvent } from '../src/agent/codex.ts';
 import { mapPiEvent, piOutcome } from '../src/agent/pi.ts';
+import { mapVibeEntry, vibeOutcome } from '../src/agent/vibe.ts';
 import { createBackend, isHarness, parseModel } from '../src/agent/registry.ts';
 import { replayStore } from '../src/agent/replay.ts';
 import { fixture, waitFor } from './helpers.ts';
@@ -35,7 +36,7 @@ async function turn(backend: AgentBackend, sid: string, text: string) {
 
 describe('registry', () => {
   it('knows the harnesses by name', () => {
-    expect(['opencode', 'claude', 'codex', 'pi'].every(isHarness)).toBe(true);
+    expect(['opencode', 'claude', 'codex', 'pi', 'vibe'].every(isHarness)).toBe(true);
     expect(isHarness('toString')).toBe(false);
   });
 
@@ -45,6 +46,8 @@ describe('registry', () => {
     expect(parseModel('claude', 'claude-sonnet-x')).toEqual({ providerID: 'anthropic', id: 'claude-sonnet-x' });
     expect(parseModel('opencode', undefined)).toEqual({ providerID: 'opencode', id: 'glm-5.3-flash-free' });
     expect(parseModel('codex', undefined)).toBeUndefined();
+    expect(parseModel('vibe', 'mistral_large_2412')).toEqual({ providerID: 'mistral', id: 'mistral_large_2412' });
+    expect(parseModel('vibe', undefined)).toBeUndefined();
   });
 });
 
@@ -253,6 +256,64 @@ describe('Codex (fake codex)', () => {
     expect(runs[0].args).not.toContain('resume');
     expect(runs[1].args).toContain('resume'); // same thread
     expect(runs[2].args).not.toContain('resume'); // the fork is a new thread...
+    expect(runs[2].input).toContain('User: make a list\n\nYou: Added a list\n\n- with one item'); // ...that is told the conversation so far
+    expect(runs[2].input).not.toContain('make it blue');
+    expect(runs[2].input.endsWith('make it red')).toBe(true);
+
+    expect((await turn(backend, id, 'now fail')).end).toMatchObject({ outcome: 'failed', error: 'model down' });
+
+    const hung = turn(backend, id, 'hang');
+    expect(await waitFor(() => readFileSync(log, 'utf8').includes('hang'))).toBe(true);
+    await backend.interrupt(id);
+    expect((await hung).end).toMatchObject({ outcome: 'interrupted' });
+  });
+});
+
+describe('Vibe mapping', () => {
+  it('maps messages, reasoning and tool effects (a call and its result, from one entry)', () => {
+    expect(mapVibeEntry({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'Hi' }] })).toEqual([{ type: 'text', delta: 'Hi' }]);
+    expect(mapVibeEntry({ type: 'message', role: 'user', content: [{ type: 'text', text: 'Hi' }] })).toEqual([]);
+    expect(mapVibeEntry({ type: 'reasoning', text: 'hm' })).toEqual([{ type: 'reasoning', delta: 'hm' }]);
+    expect(mapVibeEntry({ type: 'effect', detail: { toolName: 'edit_file', input: { path: 'p.tsx' } }, state: { status: 'completed' } })).toEqual([
+      { type: 'tool', status: 'called', name: 'edit_file', edits: true, path: 'p.tsx' },
+      { type: 'tool', status: 'success', name: 'edit_file', path: 'p.tsx' },
+    ]);
+    expect(mapVibeEntry({ type: 'effect', detail: { toolName: 'bash' }, state: { status: 'failed' } })).toEqual([
+      { type: 'tool', status: 'called', name: 'bash', edits: false },
+      { type: 'tool', status: 'error', name: 'bash' },
+    ]);
+    expect(mapVibeEntry({ type: 'notice', level: 'info', message: 'x' })).toEqual([]);
+  });
+
+  it('reads the outcome from the exit code, with 3 (a stop) as interrupted', () => {
+    expect(vibeOutcome(0, {}, false)).toEqual({ outcome: 'succeeded' });
+    expect(vibeOutcome(3, {}, false)).toEqual({ outcome: 'interrupted' });
+    expect(vibeOutcome(null, {}, true)).toEqual({ outcome: 'interrupted' });
+    expect(vibeOutcome(2, { error: { message: 'model down' } }, false)).toEqual({ outcome: 'failed', error: 'model down' });
+    expect(vibeOutcome(1, {}, false)).toEqual({ outcome: 'failed', error: 'vibe exited (1)' });
+  });
+});
+
+describe('Vibe (fake vibe)', () => {
+  it('streams a turn, resumes the session, and replays the conversation into a fork', async () => {
+    const ws = tmp();
+    const log = join(ws, 'vibe.log');
+    const backend = await createBackend('vibe', { bin: fixture('fake-vibe.mjs'), project: ws, env: { FAKE_VIBE_LOG: log }, model: 'mistral_large_2412' });
+    const { id } = await backend.createSession({ directory: ws });
+    const t1 = await turn(backend, id, 'make a list');
+    expect(t1.reply).toBe('Added a list\n\n- with one item');
+    expect(t1.tools[0]).toEqual({ type: 'tool', status: 'called', name: 'edit_file', edits: true, path: 'plugins/home/index.tsx' });
+    expect(t1.end).toMatchObject({ outcome: 'succeeded', lastMessageId: 'turn:1' });
+    expect(t1.tools.at(-1)).toEqual({ type: 'tool', status: 'success', name: 'edit_file', path: 'plugins/home/index.tsx' });
+    await turn(backend, id, 'make it blue');
+    const fork = await backend.fork(id, { upTo: 'turn:1' });
+    await turn(backend, fork.id, 'make it red');
+
+    const runs = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(runs[0].args).toEqual(expect.arrayContaining(['-p', '--output', 'streaming', '--auto-approve', '--trust', '--model', 'mistral_large_2412']));
+    expect(runs[0].args).not.toContain('--resume');
+    expect(runs[1].args).toContain('--resume'); // the export named the session
+    expect(runs[2].args).not.toContain('--resume'); // the fork is a new session...
     expect(runs[2].input).toContain('User: make a list\n\nYou: Added a list\n\n- with one item'); // ...that is told the conversation so far
     expect(runs[2].input).not.toContain('make it blue');
     expect(runs[2].input.endsWith('make it red')).toBe(true);
