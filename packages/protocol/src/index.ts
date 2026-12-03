@@ -3,7 +3,7 @@
 //
 //   host   -> device  challenge { nonce, hostId }
 //   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
-//   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry)
+//   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry; protocol: supported[], see olderSide)
 //   host   -> device  welcome   { secret?, busy?, commands? } secret only on first pairing; busy = an agent turn is running
 //   host   -> device  state     { rev, project, checkpoint, plugins: { name: hash } }   desired state
 //   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
@@ -27,6 +27,15 @@
 // transfers no code.
 
 export const PROTOCOL = 1;
+
+/**
+ * After a `reject { reason: 'protocol', supported }`: which side has to be updated. A phone that
+ * speaks a newer version than every one the host supports needs a newer host; any other mismatch
+ * (an older phone, or a hello without a version) needs a newer app.
+ */
+export function olderSide(device: unknown, supported: readonly number[]): "app" | "host" {
+  return typeof device === "number" && supported.length > 0 && device > Math.max(...supported) ? "host" : "app";
+}
 
 /** What this Studio binary is, so the host can refuse plugins built for another one. */
 export type Fingerprint = Record<string, string>;

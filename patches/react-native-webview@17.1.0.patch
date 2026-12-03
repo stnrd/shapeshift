@@ -1,0 +1,32 @@
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
+index 1693b7b07fee6663497a1eff3cf65051837adba3..e508e740e740b4835a71064b84c0c5bc7985c222 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
+@@ -148,10 +148,11 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+         for (String requestedResource : request.getResources()) {
+             String androidPermission = null;
+ 
+-            if (requestedResource.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+-                androidPermission = Manifest.permission.RECORD_AUDIO;
+-            } else if (requestedResource.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+-                androidPermission = Manifest.permission.CAMERA;
++            // Shapeshift: pages in a plugin's web view never get the camera or the microphone. The
++            // Studio holds CAMERA for the pairing scanner, so the page would get it silently.
++            if (requestedResource.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
++                    || requestedResource.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
++                continue;
+             } else if(requestedResource.equals(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)) {
+                 if (mAllowsProtectedMedia) {
+                   grantedPermissions.add(requestedResource);
+@@ -177,6 +178,11 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+ 
+         // If all the permissions are already granted, send the response to the WebView synchronously
+         if (requestedAndroidPermissions.isEmpty()) {
++            if (grantedPermissions.isEmpty()) {
++                request.deny();
++                grantedPermissions = null;
++                return;
++            }
+             request.grant(grantedPermissions.toArray(new String[0]));
+             grantedPermissions = null;
+             return;

@@ -50,11 +50,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Shapeshift Studio uses the camera to scan the pairing code your computer shows, and to take a photo to show in the chat.</string>
+	<string>Shapeshift Studio uses the camera to scan the pairing code your computer shows, to take a photo to show in the chat, and in the apps you build that use the camera.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Shapeshift Studio connects to the Shapeshift host on your local network to receive the app you are building.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string></string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

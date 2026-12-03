@@ -79,7 +79,7 @@ android {
 
     namespace "com.shapeshiftstudio"
     defaultConfig {
-        applicationId "com.shapeshiftstudio"
+        applicationId "com.getshapeshift.shapeshiftstudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -92,15 +92,25 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // The upload key for Google Play. It is never in the repo: set these four in
+        // ~/.gradle/gradle.properties, or as ORG_GRADLE_PROJECT_<name> environment variables in CI.
+        if (project.hasProperty('SHAPESHIFT_UPLOAD_STORE_FILE')) {
+            release {
+                storeFile file(SHAPESHIFT_UPLOAD_STORE_FILE)
+                storePassword SHAPESHIFT_UPLOAD_STORE_PASSWORD
+                keyAlias SHAPESHIFT_UPLOAD_KEY_ALIAS
+                keyPassword SHAPESHIFT_UPLOAD_KEY_PASSWORD
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Without the upload key, a release build is signed with the debug key: fine on your
+            // own phone (react-native run-android --mode release), refused by Google Play.
+            signingConfig signingConfigs.findByName('release') ?: signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

@@ -1,7 +1,7 @@
 // The agent harness adapters (src/agent/): the registry, each adapter's event mapping, and the pi
 // and Codex adapters end to end against stand-in binaries (test/fixtures/fake-pi.mjs, fake-codex.mjs).
 // Claude Code is only covered by its mapping here: it needs a logged-in Claude Code to run.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ import { fixture, waitFor } from './helpers.ts';
 
 const dirs: string[] = [];
 const tmp = () => {
-  const d = mkdtempSync(join(tmpdir(), 'shapeshift-agents-'));
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'shapeshift-agents-'))); // macOS: /var links to /private/var
   dirs.push(d);
   return d;
 };

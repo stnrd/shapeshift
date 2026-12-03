@@ -25,6 +25,8 @@ export const nl: Record<string, string> = {
   'Your computer didn’t accept this phone. The code may be used or expired. Get a new code with `2` (pair) in the menu on your computer.': 'Je computer heeft deze telefoon niet geaccepteerd. De code is misschien al gebruikt of verlopen. Vraag een nieuwe code met `2` (koppelen) in het menu op je computer.',
   'This Shapeshift app doesn’t match the project on your computer. Update one of them.': 'Deze Shapeshift-app past niet bij het project op je computer. Werk een van beide bij.',
   'This Shapeshift app and your computer speak different versions. Update one of them.': 'Deze Shapeshift-app en je computer spreken verschillende versies. Werk een van beide bij.',
+  'Shapeshift on your computer is older than this app. Update it on your computer.': 'Shapeshift op je computer is ouder dan deze app. Werk het bij op je computer.',
+  'This Shapeshift app is older than Shapeshift on your computer. Update the app.': 'Deze Shapeshift-app is ouder dan Shapeshift op je computer. Werk de app bij.',
   'Your computer didn’t accept this phone.': 'Je computer heeft deze telefoon niet geaccepteerd.',
   'Shapeshift can’t use the camera': 'Shapeshift kan de camera niet gebruiken',
   'Allow camera access in Settings to scan the code on your computer.': 'Geef in Instellingen toegang tot de camera om de code op je computer te scannen.',
