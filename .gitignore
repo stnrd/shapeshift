@@ -7,4 +7,4 @@ dist/
 packages/host/build/
 
 # Confidential planning notes, kept out of git
-docs/
+/docs/
