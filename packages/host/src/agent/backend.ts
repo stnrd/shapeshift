@@ -1,6 +1,6 @@
 // The interface every coding-agent harness implements, so the host never talks to a specific one
-// directly. Adapters: OpenCode (./opencode.ts), Claude Code (./claude.ts), Codex (./codex.ts) and
-// pi (./pi.ts); ./registry.ts creates one by name (`shapeshift --agent <name>`).
+// directly. Adapters: OpenCode (./opencode.ts), Claude Code (./claude.ts), Codex (./codex.ts), pi
+// (./pi.ts) and Vibe (./vibe.ts); ./registry.ts creates one by name (`shapeshift --agent <name>`).
 //
 // An adapter hides what differs between harnesses:
 //   - events: text, tool calls (with the file they touch) and the end of a turn, in one shape
