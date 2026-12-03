@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { isEditTool, type AgentBackend, type AgentEvent, type BackendOptions } from './backend.ts';
 import { replayStore } from './replay.ts';
-import { jsonLines } from './stream.ts';
+import { channel, jsonLines } from './stream.ts';
 
 const SKILLS = '.vibe/skills';
 
@@ -76,7 +76,6 @@ export async function createVibeBackend({ bin = 'vibe', model, env, project, sta
 
     async *prompt(sessionId, text) {
       const s = store.get(sessionId);
-      const interrupted = interruptedRef.get(sessionId) ?? false;
       interruptedRef.delete(sessionId);
       const runDir = join(stateDir, 'run');
       rmSync(runDir, { recursive: true, force: true });
@@ -98,8 +97,15 @@ export async function createVibeBackend({ bin = 'vibe', model, env, project, sta
         if (running.get(sessionId) === child) running.delete(sessionId);
       });
 
-      const events: AgentEvent[] = [];
-      const done = new Promise<number | null>((resolve) => child.on('exit', resolve));
+      // Each entry goes out as soon as Vibe prints it: the phone shows progress, and the chat only
+      // interrupts a backend that has yielded something, so buffering until exit made stop a no-op.
+      const events = channel<AgentEvent>();
+      let code: number | null = null;
+      // 'close', not 'exit': stdout is drained by then, so no entry arrives after end().
+      child.on('close', (c) => {
+        code = c;
+        events.end();
+      });
       jsonLines(child.stdout!, (entry) => {
         for (const out of mapVibeEntry(entry)) {
           // A second message in one turn starts on a new paragraph.
@@ -110,7 +116,7 @@ export async function createVibeBackend({ bin = 'vibe', model, env, project, sta
       });
 
       try {
-        const code = await done;
+        yield* events;
         const run = existsSync(join(runDir, 'export.json'))
           ? JSON.parse(readFileSync(join(runDir, 'export.json'), 'utf8'))
           : undefined;
@@ -118,8 +124,9 @@ export async function createVibeBackend({ bin = 'vibe', model, env, project, sta
         if (run?.session_id && run.session_id !== s.native) {
           store.save(Object.assign(s, { native: run.session_id }));
         }
-        if (run?.usage) events.push({ type: 'usage', tokens: run.usage, cost: run.cost_usd });
-        yield* events;
+        if (run?.usage) yield { type: 'usage', tokens: run.usage, cost: run.cost_usd };
+        const interrupted = interruptedRef.get(sessionId) ?? false;
+        interruptedRef.delete(sessionId);
         const { outcome, error } = vibeOutcome(code, run, interrupted);
         s.turns.push({ user: text, reply });
         store.save(s);
