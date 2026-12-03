@@ -67,7 +67,7 @@ function onStatus(s: DeviceStatus) {
 
 function newDeviceId() {
   const rnd = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
-  return `ios-${rnd()}${rnd()}`;
+  return `${ReactNative.Platform.OS}-${rnd()}${rnd()}`;
 }
 
 // The client calls the latest onStatus, so edits to it still apply after a Fast Refresh.
