@@ -1,4 +1,5 @@
-// One agent skill per native module in the Studio build (./skills/<module>/SKILL.md). The host copies
+// Agent skills: one per native module in the Studio build (./skills/<module>/SKILL.md), plus skills of the
+// host's own (./skills/frontend-design) that ship in every project. The host copies
 // the skills for the project's nativeManifest into the folder the agent reads skills from
 // (backend.skillsDir: .opencode/skills for OpenCode, .claude/skills for Claude Code). AGENTS.md only
 // gets a short list that points to them, so a module's full API is in context only when the agent
@@ -22,16 +23,27 @@ export interface Skill {
   description: string;
 }
 
-/** The skills the host has for these native modules (modules without a skill are left out). */
+/** Skills shipped in every project, not tied to a native module (no version: they're the host's own). */
+const ALWAYS = ['frontend-design'];
+
+/** One skill's name, title and description, from its SKILL.md frontmatter and heading. */
+function skillIn(name: string, version: string): Skill {
+  const text = readFileSync(join(SOURCE, name, 'SKILL.md'), 'utf8');
+  const description = text.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? '';
+  const title = text.match(/^# (.+)$/m)?.[1]?.replace(/\s*\(.*\)\s*$/, '').trim() ?? name;
+  return { name, version, title, description };
+}
+
+/** The skills the host has for these native modules (modules without a skill are left out), plus its own always-shipped ones. */
 export function skillsFor(nativeManifest: Record<string, string>): Skill[] {
-  return Object.entries(nativeManifest).flatMap(([name, version]) => {
-    const file = join(SOURCE, name, 'SKILL.md');
-    if (!existsSync(file)) return [];
-    const text = readFileSync(file, 'utf8');
-    const description = text.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? '';
-    const title = text.match(/^# (.+)$/m)?.[1]?.replace(/\s*\(.*\)\s*$/, '').trim() ?? name;
-    return [{ name, version, title, description }];
-  });
+  return [
+    ...ALWAYS.map((name) => skillIn(name, '')),
+    ...Object.entries(nativeManifest).flatMap(([name, version]) => {
+      const file = join(SOURCE, name, 'SKILL.md');
+      if (!existsSync(file)) return [];
+      return [skillIn(name, version)];
+    }),
+  ];
 }
 
 /** Put exactly these skills in the project. */
@@ -58,11 +70,12 @@ export function excludeFromGit(dir: string, path: string) {
 
 /** The "Native modules" part of AGENTS.md: what's in the build, and which skill to load first. */
 export function nativeModulesSection(skills: Skill[]) {
-  if (!skills.length) return 'This Studio build has no native modules: plugins can only import the packages above.';
+  const modules = skills.filter((s) => s.version);
+  if (!modules.length) return 'This Studio build has no native modules: plugins can only import the packages above.';
   return [
     'This Studio build has these native modules. Before you import one, **load its skill** (same name as',
     'the package): it has the API of exactly this version, and examples online are often for another one.',
     '',
-    ...skills.map((s) => `- ${s.title}: \`${s.name}\` ${s.version}`),
+    ...modules.map((s) => `- ${s.title}: \`${s.name}\` ${s.version}`),
   ].join('\n');
 }

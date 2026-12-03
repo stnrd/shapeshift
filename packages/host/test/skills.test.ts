@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 it('ships a skill for every native module in the Studio build', () => {
-  expect(skillsFor(NATIVE_MODULES).map((s) => s.name)).toEqual(Object.keys(NATIVE_MODULES));
+  expect(skillsFor(NATIVE_MODULES).map((s) => s.name)).toEqual(['frontend-design', ...Object.keys(NATIVE_MODULES)]);
   for (const s of skillsFor(NATIVE_MODULES)) {
     expect(s.description.length).toBeGreaterThan(40);
     expect(s.title).not.toMatch(/[()]/);
@@ -33,7 +33,7 @@ it('puts the skills in the project and lists them in AGENTS.md', async () => {
   createChat({ host, backend: fakeBackend([]) });
 
   const skills = join(ws.dir, '.claude', 'skills');
-  expect(readdirSync(skills).sort()).toEqual(Object.keys(NATIVE_MODULES).sort()); // no skill for fake-module, old one gone
+  expect(readdirSync(skills).sort()).toEqual(['frontend-design', ...Object.keys(NATIVE_MODULES)].sort()); // no skill for fake-module, old one gone
   expect(readFileSync(join(skills, 'react-native-vision-camera', 'SKILL.md'), 'utf8')).toMatch(/^---\nname: react-native-vision-camera\n/);
 
   const agents = readFileSync(join(ws.dir, 'AGENTS.md'), 'utf8');
@@ -41,6 +41,7 @@ it('puts the skills in the project and lists them in AGENTS.md', async () => {
   expect(agents).toContain('- Camera: `react-native-vision-camera` 5.2.4');
   expect(agents).toContain('- Barcode and QR scanning: `react-native-vision-camera-barcode-scanner` 5.2.4');
   expect(agents).toContain('- Haptics: `react-native-haptic-feedback` 3.0.0');
+  expect(agents).toContain('load the `frontend-design` skill');
   expect(agents).not.toContain('useBarcodeScannerOutput'); // the API is in the skill, not in every prompt
 
   // Not part of the checkpoints.
@@ -69,7 +70,7 @@ it('says there are no native modules when the build has none', async () => {
   host = await createHost({ dir: ws.dir });
   writeFileSync(join(ws.dir, 'AGENTS.md'), 'old instructions');
   createChat({ host, backend: fakeBackend([]) });
-  expect(readdirSync(join(ws.dir, '.claude', 'skills'))).toEqual([]);
+  expect(readdirSync(join(ws.dir, '.claude', 'skills'))).toEqual(['frontend-design']);
   expect(readFileSync(join(ws.dir, 'AGENTS.md'), 'utf8')).toMatch(/no native modules/);
   expect(existsSync(join(ws.dir, '.git', 'info', 'exclude'))).toBe(true);
 });
@@ -78,7 +79,7 @@ it('uses the folder the backend reads skills from', async () => {
   const ws = makeProject({ fingerprint: { runtime: 'studio-0.1' }, nativeManifest: { ...NATIVE_MODULES } });
   host = await createHost({ dir: ws.dir });
   createChat({ host, backend: { ...fakeBackend([]), files: { instructions: 'AGENTS.md', skills: '.opencode/skills' } } });
-  expect(readdirSync(join(ws.dir, '.opencode', 'skills')).sort()).toEqual(Object.keys(NATIVE_MODULES).sort());
+  expect(readdirSync(join(ws.dir, '.opencode', 'skills')).sort()).toEqual(['frontend-design', ...Object.keys(NATIVE_MODULES)].sort());
   expect(existsSync(join(ws.dir, '.claude'))).toBe(false);
   expect(readFileSync(join(ws.dir, '.git', 'info', 'exclude'), 'utf8')).toContain('\n.opencode/\n');
 });

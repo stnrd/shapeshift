@@ -38,7 +38,7 @@ const HELP = `Usage: shapeshift [serve] [options]
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)
   --url <ws-url>      address the phone uses, put in the pairing code
                       default ws://localhost:<port>
-  --agent <name>      the coding agent: opencode, claude, codex or pi  default opencode
+  --agent <name>      the coding agent: opencode, claude, codex, pi or vibe  default opencode
   --model <p/id>      its model, provider/id (or just id for the agent's own provider)
                       opencode default: mistral/zai-glm-5-3-flash if MISTRAL_API_KEY is set,
                       otherwise opencode/glm-5.3-flash-free; others: the agent's default

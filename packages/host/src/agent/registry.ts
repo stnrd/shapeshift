@@ -1,9 +1,9 @@
 // The agent harnesses Shapeshift can drive, by name (`shapeshift --agent <name>`). Each entry says
 // how to find it and how models are named for it; the adapter does the rest (./backend.ts).
 //
-// Models are `provider/id`. OpenCode and pi take any provider they support (so DeepSeek, Mistral,
-// OpenRouter, ... run through them: `--agent pi --model deepseek/deepseek-chat`); Claude Code and
-// Codex take their own models, with or without the provider part.
+// Models are `provider/id`. OpenCode, pi and Vibe take any provider they support (so DeepSeek,
+// Mistral, OpenRouter, ... run through them: `--agent pi --model deepseek/deepseek-chat`); Claude
+// Code and Codex take their own models, with or without the provider part.
 import { join } from 'node:path';
 import type { AgentBackend, AgentModel, BackendOptions } from './backend.ts';
 
@@ -53,6 +53,14 @@ export const HARNESSES = {
     bin: 'pi',
     provider: 'anthropic',
     create: async (o) => (await import('./pi.ts')).createPiBackend(o),
+  },
+  vibe: {
+    title: 'Vibe',
+    experimental: true,
+    install: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash, and sign in with `vibe`',
+    bin: 'vibe',
+    provider: 'mistral',
+    create: async (o) => (await import('./vibe.ts')).createVibeBackend(o),
   },
 } satisfies Record<string, Harness>;
 
