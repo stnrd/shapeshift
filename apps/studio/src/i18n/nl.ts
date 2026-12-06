@@ -46,6 +46,7 @@ export const nl: Record<string, string> = {
   'Something else…': 'Iets anders…',
   'Change': 'Aanpassen',
   'Change your app': 'Je app aanpassen',
+  'Long-press to move the button': 'Houd lang vast om de knop te verplaatsen',
   'Working…': 'Bezig…',
   'Question for you': 'Vraag voor jou',
   'Checkpoint {{n}} · {{when}}': 'Checkpoint {{n}} · {{when}}',
