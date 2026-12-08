@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { clamp, useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from 'react-native-reanimated';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +14,35 @@ import { Spark } from './icons';
 const POSITION_KEY = 'change-button-position';
 
 const DRAG_AFTER_MS = 280;
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+// Gap between the button and the safe area, at its resting spot and at the top when dragged up.
+const MARGIN = 14;
+
+type Point = { x: number; y: number };
+type Size = { w: number; h: number };
+
+/** Keeps an offset from the resting spot (centred at the bottom) on screen: `room` is the area the
+ *  button may move in, `box` the button's own size. y is 0 at rest and negative going up. */
+function fit(p: Point, room: Size, box: Size): Point {
+  'worklet';
+  const halfX = Math.max(0, (room.w - box.w) / 2);
+  const maxUp = Math.max(0, room.h - box.h);
+  return { x: clamp(p.x, -halfX, halfX), y: clamp(p.y, -maxUp, 0) };
+}
+
+function readPosition(raw: string | null | undefined): Point | null {
+  try {
+    const p = raw ? JSON.parse(raw) : null;
+    return typeof p?.x === 'number' && typeof p?.y === 'number' ? { x: p.x, y: p.y } : null;
+  } catch {
+    return null; // A broken entry is ignored: the button just stays in its default spot.
+  }
+}
+
+function savePosition(p: Point) {
+  deviceStore.set(POSITION_KEY, JSON.stringify(p)).catch((e: unknown) => {
+    console.warn('[shapeshift] saving the Change button position failed', e);
+  });
+}
 
 /** The floating button over the user's app that opens the chat. Shows "Working…" during a change
  *  and an amber dot when the phone isn't connected to the computer. Long-press to drag it
@@ -23,56 +51,63 @@ export function ChangeButton({ s }: { s: StudioState }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const { width: screenW, height: screenH } = useWindowDimensions();
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  // Offsets from the resting spot (centred, bottom: insets.bottom + 14): dx sideways, dy up.
-  const dx = useSharedValue(0);
-  const dy = useSharedValue(0);
-  const dragBaseX = useSharedValue(0);
-  const dragBaseY = useSharedValue(0);
-  const lifting = useSharedValue(0);
+  // Rendered only once the saved position is loaded, so it doesn't zoom in at the default spot and jump.
+  const [loaded, setLoaded] = useState(false);
+
+  const offset = useSharedValue<Point>({ x: 0, y: 0 });
+  const dragStart = useSharedValue<Point>({ x: 0, y: 0 });
+  const room = useSharedValue<Size>({ w: screenW, h: 0 });
+  const box = useSharedValue<Size>({ w: 0, h: 0 });
+  const lift = useSharedValue(0);
 
   useEffect(() => {
-    deviceStore.get(POSITION_KEY).then((raw) => {
-      if (!raw) return;
-      try {
-        const pos = JSON.parse(raw);
-        if (typeof pos.dx === 'number' && typeof pos.dy === 'number') {
-          dx.value = pos.dx;
-          dy.value = pos.dy;
-        }
-      } catch {
-        // A broken entry is ignored: the button just stays in its default spot.
-      }
-    });
-  }, [dx, dy]);
+    room.value = { w: screenW, h: screenH - insets.top - insets.bottom - 2 * MARGIN };
+  }, [room, screenW, screenH, insets.top, insets.bottom]);
 
-  const save = (x: number, y: number) => {
-    deviceStore.set(POSITION_KEY, JSON.stringify({ dx: x, dy: y }));
-  };
+  useEffect(() => {
+    deviceStore
+      .get(POSITION_KEY)
+      .then((raw) => {
+        const p = readPosition(raw);
+        if (p) offset.value = p;
+      })
+      .catch(() => {})
+      .finally(() => setLoaded(true));
+  }, [offset]);
 
-  // The gesture is rebuilt on re-render, so it sees the current screen size and button size.
-  const drag = Gesture.Pan()
-    .activateAfterLongPress(DRAG_AFTER_MS)
-    .onBegin(() => {
-      dragBaseX.value = dx.value;
-      dragBaseY.value = dy.value;
-    })
-    .onStart(() => {
-      lifting.value = withTiming(1, { duration: 120 });
-    })
-    .onUpdate((e) => {
-      dx.value = clamp(dragBaseX.value + e.translationX, -(screenW - size.w) / 2, (screenW - size.w) / 2);
-      const up = clamp(dragBaseY.value - e.translationY, 0, screenH - insets.top - 14 - size.h - (insets.bottom + 14));
-      dy.value = up;
-    })
-    .onEnd(() => {
-      lifting.value = withTiming(0, { duration: 120 });
-      scheduleOnRN(save, dx.value, dy.value);
-    });
+  const drag = usePanGesture({
+    activateAfterLongPress: DRAG_AFTER_MS,
+    onBegin: () => {
+      'worklet';
+      // Start from where the button is shown, which may differ from the stored offset (label or screen changed).
+      dragStart.value = fit(offset.value, room.value, box.value);
+    },
+    onActivate: () => {
+      'worklet';
+      lift.value = withTiming(1, { duration: 120 });
+    },
+    onUpdate: (e) => {
+      'worklet';
+      offset.value = fit(
+        { x: dragStart.value.x + e.translationX, y: dragStart.value.y + e.translationY },
+        room.value,
+        box.value,
+      );
+    },
+    onDeactivate: () => {
+      'worklet';
+      lift.value = withTiming(0, { duration: 120 });
+      scheduleOnRN(savePosition, offset.value);
+    },
+  });
 
-  const pos = useAnimatedStyle(() => ({
-    transform: [{ translateX: dx.value }, { translateY: -dy.value }, { scale: 1 + 0.06 * lifting.value }],
-  }));
+  // Fitted on every frame, so a wider label, a rotation or a position saved on another screen stays on screen.
+  const position = useAnimatedStyle(() => {
+    const p = fit(offset.value, room.value, box.value);
+    return { transform: [{ translateX: p.x }, { translateY: p.y }, { scale: 1 + 0.06 * lift.value }] };
+  });
+
+  if (!loaded) return null;
 
   const offline = s.link !== 'connected';
   const waiting = s.progress?.step === 'waiting';
@@ -80,14 +115,14 @@ export function ChangeButton({ s }: { s: StudioState }) {
   return (
     <Animated.View
       entering={ZoomIn.duration(220)}
-      style={[styles.wrap, { bottom: insets.bottom + 14 }, pos]}
+      style={[styles.wrap, { bottom: insets.bottom + MARGIN }, position]}
       pointerEvents="box-none">
       <GestureDetector gesture={drag}>
         <Pressable
           onPress={() => openSheet('chat')}
           onLayout={(e) => {
             const { width, height } = e.nativeEvent.layout;
-            setSize((prev) => (prev.w === width && prev.h === height ? prev : { w: width, h: height }));
+            box.value = { w: width, h: height };
           }}
           style={({ pressed }) => [styles.button, pressed && styles.pressed]}
           accessibilityRole="button"
