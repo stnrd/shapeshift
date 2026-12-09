@@ -2,12 +2,13 @@
 // a change is being made, the agent's questions, plain-language notices when something didn't
 // work, suggestions and the input (with the images to send). Typing "/" lists the commands (the
 // list is shared with the computer's terminal menu).
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -20,17 +21,19 @@ import {
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
-import { attachImages, commandSuggestions, isCommand, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
+import { allowAi, attachImages, commandSuggestions, isCommand, needsAiConsent, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
 import { tShared } from '../../i18n';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
-import { AgentMessage, ArrowUp, Button, Card, ChangeCard, Chip, Cross, Picture, Plus, ProgressCard, QuestionCard, Spark, Stop } from '../components';
+import { AgentMessage, AiConsentDialog, ArrowUp, Button, Card, ChangeCard, Chip, Cross, Picture, Plus, ProgressCard, QuestionCard, Spark, Stop } from '../components';
 
 export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useDraft();
   const scroll = useRef<ScrollViewInstance>(null);
+  // The message waiting for the user's consent (AiConsentDialog), sent when they allow it.
+  const [asking, setAsking] = useState<string | null>(null);
   // While the agent waits on its question the input is open: what you type is the answer.
   const waiting = s.progress?.step === 'waiting';
   const busy = !!s.progress && !waiting;
@@ -51,7 +54,19 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
   const send = (text: string) => {
     const msg = text.trim();
     if ((!msg && !attached) || (busy && !isCommand(msg))) return;
+    if (needsAiConsent(msg)) {
+      Keyboard.dismiss();
+      setAsking(msg);
+      return;
+    }
     if (sendMessage(msg)) setDraft('');
+  };
+
+  const allow = () => {
+    const msg = asking;
+    setAsking(null);
+    allowAi();
+    if (msg !== null && sendMessage(msg)) setDraft('');
   };
 
   const chooseSource = () => {
@@ -188,6 +203,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
           )}
         </View>
       </View>
+      {asking !== null ? <AiConsentDialog onCancel={() => setAsking(null)} onAllow={allow} /> : null}
     </View>
   );
 }

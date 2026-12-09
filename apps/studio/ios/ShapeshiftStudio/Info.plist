@@ -12,7 +12,7 @@
 		<string>nl</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>ShapeshiftStudio</string>
+	<string>Shapeshift Studio</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

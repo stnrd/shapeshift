@@ -1,5 +1,6 @@
 // The wrapper's building blocks, styled with the Pebble theme.
 export { AgentMessage } from './AgentMessage';
+export { AiConsentDialog } from './AiConsentDialog';
 export { Brand } from './Brand';
 export { Button } from './Button';
 export { Card } from './Card';
