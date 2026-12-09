@@ -4,7 +4,7 @@ import { Alert, Linking } from 'react-native';
 import { bindCommands, IMAGE_MAX_COUNT, matchCommands, parseCommand, type BoundCommand, type CommandName, type QuestionValue } from '@shapeshift/runtime';
 import { t, tShared } from '../i18n';
 import { pickImages, type PickSource } from '../platform/images';
-import { getClient, unpairPhone } from './connection';
+import { getClient, saveAiConsent, unpairPhone } from './connection';
 import { dismissToast, getState, nextId, pushItem, sentImages, update, type Tab } from './store';
 
 const connected = () => getState().link === 'connected';
@@ -66,12 +66,26 @@ function runCommand({ command, args }: { command: ChatCommand; args: string }) {
   ]);
 }
 
+/**
+ * Whether sending this text needs the user's consent first (App Store guideline 5.1.2): a message,
+ * not a command, before they allowed messages to go to the AI agent. The chat asks (AiConsentDialog).
+ */
+export const needsAiConsent = (text: string) => !getState().aiConsent && !isCommand(text);
+
+/** The user allowed their messages and images to go to the AI agent; asked once per pairing. */
+export function allowAi() {
+  update({ aiConsent: true });
+  saveAiConsent();
+}
+
 export function sendMessage(text: string) {
   const command = commandOf(text);
   if (command) {
     runCommand(command);
     return true;
   }
+  // The chat asks before calling this; never send a message without consent.
+  if (!getState().aiConsent) return false;
   const client = getClient();
   if (!client || !connected()) {
     pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so the message wasn’t sent.'), at: Date.now() });

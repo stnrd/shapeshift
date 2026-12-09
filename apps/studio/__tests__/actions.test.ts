@@ -1,20 +1,21 @@
 // What the UI can do, with a fake connection to the host.
 import { Alert } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { answerQuestion, attachImages, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
+import { allowAi, answerQuestion, attachImages, needsAiConsent, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
 import { handleHostEvent } from '../src/state/events';
 import { getState, update, type Item } from '../src/state/store';
 
 const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
 let mockOnline = true;
-jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn() }));
+const mockSaveAiConsent = jest.fn();
+jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn(), saveAiConsent: () => mockSaveAiConsent() }));
 
 const question = (questionId: string, state: 'open' | 'sent' | 'closed'): Item => ({ kind: 'question', id: questionId, questionId, turn: 1, title: 'Questions', fields: [], state, at: 0 });
 
 beforeEach(() => {
   mockOnline = true;
   jest.clearAllMocks();
-  update({ items: [], progress: null, undoId: 'aaa', link: 'connected', hostCommands: [], toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
+  update({ aiConsent: true, items: [], progress: null, undoId: 'aaa', link: 'connected', hostCommands: [], toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
 });
 
 const asset = (n: number) => ({ uri: `file:///p${n}.jpg`, base64: `AAA${n}`, type: 'image/jpeg', width: 1200, height: 800 });
@@ -181,4 +182,21 @@ it('stops only a running turn, and only once', () => {
 it('closing the sheet keeps its tab', () => {
   closeSheet();
   expect(getState().sheet).toEqual({ open: false, tab: 'checkpoints' });
+});
+
+it('sends no message to the agent until the user allows it, but runs commands', () => {
+  update({ aiConsent: false, hostCommands: ['project-list'] });
+  expect(needsAiConsent('make it blue')).toBe(true);
+  expect(needsAiConsent('')).toBe(true); // images only
+  expect(needsAiConsent('/project-list')).toBe(false);
+  expect(sendMessage('make it blue')).toBe(false);
+  expect(mockClient.chat).not.toHaveBeenCalled();
+  expect(sendMessage('/project-list')).toBe(true);
+  expect(mockClient.command).toHaveBeenCalledWith('project-list', '');
+
+  allowAi();
+  expect(mockSaveAiConsent).toHaveBeenCalledTimes(1);
+  expect(needsAiConsent('make it blue')).toBe(false);
+  expect(sendMessage('make it blue')).toBe(true);
+  expect(mockClient.chat).toHaveBeenCalledWith('make it blue');
 });

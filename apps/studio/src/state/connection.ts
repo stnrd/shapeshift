@@ -13,6 +13,12 @@ import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '
 import { dismissToast, getState, nextId, pushItem, resetState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
+/** Device store key: '1' once the user allowed messages to go to the AI agent. /unpair clears it. */
+const AI_CONSENT_KEY = 'aiConsent';
+
+export function saveAiConsent() {
+  void deviceStore.set(AI_CONSENT_KEY, '1').catch((e: unknown) => console.warn('[shapeshift] saving AI consent failed', e));
+}
 
 // One runtime and one device client per app process. Metro's Fast Refresh re-runs this module when
 // it (or something it imports) is edited; without this the reload made a second runtime (empty, so
@@ -104,7 +110,8 @@ export function startStudio() {
     } catch (e) {
       console.warn('[shapeshift] offline boot failed', e);
     }
-    update({ ready: true, paired: client.paired, url });
+    const aiConsent = (await deviceStore.get(AI_CONSENT_KEY)) === '1';
+    update({ ready: true, paired: client.paired, url, aiConsent });
     if (client.paired && url) client.connect(url);
   })());
 }
