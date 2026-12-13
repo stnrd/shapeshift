@@ -17,7 +17,8 @@ const files = (dir: string): string[] =>
     const p = join(dir, f);
     // theme/ has its own t(), a text-style helper.
     if (statSync(p).isDirectory()) return f === 'i18n' || f === 'theme' ? [] : files(p);
-    return /\.tsx?$/.test(f) ? [p] : [];
+    // *.generated.ts is compiled plugin code (demo/build.mjs), not the Studio's own texts.
+    return /\.tsx?$/.test(f) && !f.endsWith('.generated.ts') ? [p] : [];
   });
 const sources = files(SRC).map((f) => ({ file: f.slice(SRC.length + 1), code: readFileSync(f, 'utf8') }));
 // t('…') and tr('…') calls (QuestionCard imports t as tr), with \' escapes undone.

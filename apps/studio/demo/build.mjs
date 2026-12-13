@@ -5,9 +5,10 @@
 //   pnpm demo:build          write the file
 //   pnpm demo:build --check  fail when the file is out of date (run by __tests__/demo.test.ts)
 //
-// The sources are the Snake and to-do list an agent wrote in a real session. The other versions of
-// Snake (red, and as a second screen behind the to-do list) are the edits the agent made later,
-// applied here to the one source.
+// The sources are the food scanner, app library, Snake and fireworks an agent wrote in a real
+// session, as they were at its end. The earlier versions (the food scanner as the home screen
+// before there was a library, and Snake before it turned rainbow) are what the agent had written
+// at that point, made here from the one source.
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,34 +22,62 @@ const out = join(here, '../src/demo/bundles.generated.ts');
 const source = (name) => readFileSync(join(here, 'plugins', name, 'index.tsx'), 'utf8');
 
 /** Replace each `from` (which must be there exactly once) with its `to`. */
-function edit(code, edits) {
+function edit(name, code, edits) {
   for (const [from, to] of edits) {
-    if (code.split(from).length !== 2) throw new Error(`demo/build.mjs: expected exactly one ${JSON.stringify(from)} in the Snake source`);
+    if (code.split(from).length !== 2) throw new Error(`demo/build.mjs: expected exactly one ${JSON.stringify(from)} in the ${name} source`);
     code = code.replace(from, to);
   }
   return code;
 }
 
-// "Change the background colour to red"
-const red = [
-  ["const BG = '#1f2f4a'", "const BG = '#b3121f'"],
-  ["brand: { color: '#c9d2e0'", "brand: { color: '#f5d9db'"],
-  ["bezel: { backgroundColor: '#0f1828'", "bezel: { backgroundColor: '#3a0509'"],
-  ["fontWeight: '700', color: '#1f2f4a'", "fontWeight: '700', color: '#5a0a12'"],
-  ["keySub: { fontSize: 11, color: '#4a5a75'", "keySub: { fontSize: 11, color: '#8a2a33'"],
+// The food scanner before "Make a snake game. In a App Library approach": the home screen, with its
+// own header, and not in a library.
+const scannerHome = [
+  [
+    '    <View style={[styles.root, { paddingTop: insets.top + 16 }]}>\n',
+    '    <View style={[styles.root, { paddingTop: insets.top + 12 }]}>\n' +
+      '      <View style={styles.header}>\n' +
+      '        <Text style={styles.title}>Label</Text>\n' +
+      "        <Text style={styles.subtitle}>What's in the pack</Text>\n" +
+      '      </View>\n',
+  ],
+  [
+    '  root: { flex: 1, backgroundColor: BG },\n',
+    '  root: { flex: 1, backgroundColor: BG },\n' +
+      "  header: { paddingHorizontal: 20, paddingBottom: 14, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },\n" +
+      "  title: { fontSize: 34, fontWeight: '900', color: INK, letterSpacing: -1.2 },\n" +
+      '  subtitle: { fontFamily: MONO, fontSize: 11, color: MUTED, letterSpacing: 0.5 },\n',
+  ],
+  [
+    "    ctx.ui.screen('food-scanner', Home, { title: 'Food scanner', background: BG })\n" +
+      "    const apps = ctx.ui.store<Record<string, LibraryApp>>('library.apps', {})\n" +
+      '    // Put this app in the library. Updates replace the entry; it is never removed, so swapping\n' +
+      "    // in a new version can't make the app disappear.\n" +
+      "    const entry: LibraryApp = { title: 'Food scanner', screen: 'food-scanner', category: 'Food & Drink', Icon: AppIcon }\n" +
+      "    apps.set((a) => ({ ...a, 'food-scanner': entry }))\n",
+    "    ctx.ui.screen('home', Home, { background: BG })\n",
+  ],
 ];
-// "Add a to-do list": the list becomes the home screen, Snake a screen behind it.
-const screen = [
-  ["ctx.ui.screen('home', Snake, { background: BG })", "ctx.ui.screen('snake', Snake, { title: 'Snake', background: BG })"],
+// Snake before "Make the snake rainbow and faster every 5 points": green, and a little faster
+// with every point.
+const snakeClassic = [
+  ['  return Math.max(55, 180 - (level(score) - 1) * 18)', '  return Math.max(65, 170 - score * 5)'],
+  ['>LV {level(g.score)}  ·  BEST {', '>BEST {'],
+  [
+    '                backgroundColor: `hsl(${(i * 24 + g.ticks * 8) % 360}, 90%, ${i === 0 ? 45 : 52}%)`,\n' +
+      '                borderWidth: i === 0 ? 2 : 0,\n' +
+      '                borderColor: DARK,\n',
+    '                backgroundColor: i === 0 ? DARK : MID,\n',
+  ],
 ];
 
-const snake = source('snake');
 const variants = {
-  snake: ['snake', snake],
-  snakeRed: ['snake', edit(snake, red)],
-  snakeScreen: ['snake', edit(snake, screen)],
-  snakeRedScreen: ['snake', edit(snake, [...red, ...screen])],
-  todo: ['todo', source('todo')],
+  scannerHome: ['food-scanner', edit('food-scanner', source('food-scanner'), scannerHome)],
+  scanner: ['food-scanner', source('food-scanner')],
+  library: ['library', source('library')],
+  snake: ['snake', edit('snake', source('snake'), snakeClassic)],
+  snakeRainbow: ['snake', source('snake')],
+  fireworks: ['fireworks', source('fireworks')],
 };
 
 // esbuild names each file in the bundle by its path from where the script was started. Each

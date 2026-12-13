@@ -16,6 +16,19 @@ import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '
 import { dismissToast, getState, update } from '../src/state/store';
 
 const NO_PAUSES = { start: 0, think: 0, write: 0, word: 0, undo: 0 };
+// The food scanner's camera, on a phone without one.
+const native = {
+  'react-native-vision-camera': {
+    Camera: () => null,
+    useCameraDevice: () => undefined,
+    useCameraPermission: () => ({ hasPermission: false, canRequestPermission: false, requestPermission: async () => false }),
+  },
+  'react-native-vision-camera-barcode-scanner': { useBarcodeScannerOutput: () => ({}) },
+};
+const SCANNER = 'Make a food scanner: scan a barcode and show the Nutri-Score and nutrition facts';
+const SNAKE = 'Make a Snake game, in an app library';
+const RAINBOW = 'Make the snake rainbow and faster every 5 points';
+const FIREWORKS = 'Make a fireworks app: tap the screen to launch fireworks';
 const clients: DeviceClient[] = [];
 
 afterEach(() => {
@@ -32,7 +45,7 @@ async function waitFor(fn: () => unknown, ms = 3000) {
 
 /** A phone: a runtime and a device client on `kv` (its storage), connected to a new demo host. */
 async function phone(kv = new Map<string, string>(), pairToken?: string, pace = NO_PAUSES) {
-  const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis });
+  const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis, native });
   await rt.data.ready;
   await new Promise((r) => setTimeout(r, 0)); // cordis starts the ui service asynchronously
   const store = { get: async (k: string) => kv.get(k), set: async (k: string, v: string) => void kv.set(k, v) };
@@ -97,110 +110,115 @@ it('ships bundles that match the plugin sources and the compiler', () => {
   execFileSync('node', ['demo/build.mjs', '--check'], { cwd: join(__dirname, '..'), stdio: 'pipe' });
 });
 
-it('pairs without a computer and builds Snake from the opening message', async () => {
+it('pairs without a computer and builds the food scanner from the opening message', async () => {
   const p = await demo();
   expect(p.client.paired).toBe(true);
   expect(p.client.status.state).toBe('connected');
-  expect(p.chat[0]).toMatchObject({ type: 'user', text: 'Build a Snake game in Nokia 3310 style' });
-  expect(p.chat.find((e) => e.type === 'tool')).toMatchObject({ name: 'write', path: 'plugins/snake/index.tsx' });
+  expect(p.chat[0]).toMatchObject({ type: 'user', text: SCANNER });
+  expect(p.chat.find((e) => e.type === 'tool')).toMatchObject({ name: 'write', path: 'plugins/food-scanner/index.tsx' });
   expect(p.turnEnds()[0]).toMatchObject({
     outcome: 'succeeded',
     changed: true,
     commit: 'demo-1',
-    summary: { title: 'Added a Nokia-style Snake game' },
-    suggestions: ['Change the background colour to red', 'Add a to-do list'],
+    summary: { title: 'Added a food scanner' },
+    suggestions: [SNAKE],
   });
-  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+  expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scannerHome.hash });
   expect(p.screens()).toEqual(['home']);
-  expect(await p.home()).toEqual(expect.arrayContaining(['NOKIA', 'SNAKE']));
-  expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1', title: 'Added a Nokia-style Snake game' }], current: 'demo-1', undo: ROOT });
+  expect(await p.home()).toEqual(expect.arrayContaining(['Label']));
+  expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1', title: 'Added a food scanner' }], current: 'demo-1', undo: ROOT });
 });
 
 it('answers anything else with what the demo can do and how to leave it', async () => {
   const p = await demo();
   const end = await p.say('Add a leaderboard with my friends');
-  expect(end).toMatchObject({ changed: false, suggestions: ['Change the background colour to red', 'Add a to-do list'] });
+  expect(end).toMatchObject({ changed: false, suggestions: [SNAKE] });
   expect(end.commit).toBe('demo-1'); // the checkpoint it stayed on, as with a real host
   const reply = p.chat.filter((e) => e.type === 'text' && e.turn === end.turn).map((e) => e.delta).join('');
   expect(reply).toContain('You’re in demo mode');
-  expect(reply).toContain('- Change the background colour to red\n- Add a to-do list');
+  expect(reply).toContain(`- ${SNAKE}`);
   expect(reply).toContain('`/unpair`');
-  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+  expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scannerHome.hash });
   expect(p.history().checkpoints).toHaveLength(1);
 });
 
-it('makes the phone red and adds the to-do list, in either order', async () => {
+it('moves the scanner into an app library with Snake, then adds the rainbow and fireworks in either order', async () => {
   const p = await demo();
-  expect(await p.say('Change the background colour to red')).toMatchObject({ commit: 'demo-2', summary: { title: 'The phone is now red' }, suggestions: ['Add a to-do list'] });
-  expect(p.plugins()).toEqual({ snake: BUNDLES.snakeRed.hash });
-  expect(await p.say('Add a to-do list')).toMatchObject({ commit: 'demo-3', summary: { title: 'Added a to-do list' }, suggestions: [] });
-  expect(p.plugins()).toEqual({ snake: BUNDLES.snakeRedScreen.hash, todo: BUNDLES.todo.hash });
-  expect(p.screens()).toEqual(['home', 'snake']);
-  expect(await p.home()).toEqual(expect.arrayContaining(['To-do', '🐍 Snake']));
+  expect(await p.say(SNAKE)).toMatchObject({ commit: 'demo-2', summary: { title: 'Added an app library with Snake' }, suggestions: [RAINBOW, FIREWORKS] });
+  expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scanner.hash, library: BUNDLES.library.hash, snake: BUNDLES.snake.hash });
+  expect(p.screens()).toEqual(['food-scanner', 'home', 'snake']);
+  expect(await p.home()).toEqual(expect.arrayContaining(['Library', 'Food & Drink', 'Games']));
+  expect(await p.say(RAINBOW)).toMatchObject({ commit: 'demo-3', summary: { title: 'Rainbow snake that speeds up' }, suggestions: [FIREWORKS] });
+  expect(p.plugins().snake).toBe(BUNDLES.snakeRainbow.hash);
+  expect(await p.say(FIREWORKS)).toMatchObject({ commit: 'demo-4', summary: { title: 'Added a fireworks app' }, suggestions: [] });
+  expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scanner.hash, library: BUNDLES.library.hash, snake: BUNDLES.snakeRainbow.hash, fireworks: BUNDLES.fireworks.hash });
+  expect(p.screens()).toEqual(['fireworks', 'food-scanner', 'home', 'snake']);
+  expect(await p.home()).toEqual(expect.arrayContaining(['Entertainment']));
   // Nothing left to ask for.
-  expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: [] });
+  expect(await p.say('Make it rainbow')).toMatchObject({ changed: false, suggestions: [] });
 
   const q = await demo();
-  await q.say('Ik wil toch een todo lijst');
-  expect(q.plugins()).toEqual({ snake: BUNDLES.snakeScreen.hash, todo: BUNDLES.todo.hash });
-  await q.say('Maak telefoon rood');
-  expect(q.plugins()).toEqual({ snake: BUNDLES.snakeRedScreen.hash, todo: BUNDLES.todo.hash });
+  await q.say('Ik wil vuurwerk');
+  expect(q.plugins()).toEqual({ 'food-scanner': BUNDLES.scanner.hash, library: BUNDLES.library.hash, fireworks: BUNDLES.fireworks.hash });
+  await q.say('Een slang graag');
+  await q.say('In regenboogkleuren');
+  expect(q.plugins()).toEqual({ 'food-scanner': BUNDLES.scanner.hash, library: BUNDLES.library.hash, snake: BUNDLES.snakeRainbow.hash, fireworks: BUNDLES.fireworks.hash });
 });
 
 it('undoes, redoes and starts fresh like a real host', async () => {
   const p = await demo();
-  await p.say('Make it red');
+  await p.say(SNAKE);
   expect(p.history()).toMatchObject({ current: 'demo-2', undo: 'demo-1' });
 
   p.client.undo();
-  await waitFor(() => p.history().current === 'demo-1' && p.plugins().snake === BUNDLES.snake.hash);
-  expect(p.chat.at(-1)).toMatchObject({ type: 'rolled-back', current: 'demo-1', title: 'Added a Nokia-style Snake game' });
+  await waitFor(() => p.history().current === 'demo-1' && p.plugins()['food-scanner'] === BUNDLES.scannerHome.hash && !p.plugins().snake);
+  expect(p.chat.at(-1)).toMatchObject({ type: 'rolled-back', current: 'demo-1', title: 'Added a food scanner' });
   expect(p.history().undo).toBe('demo-2');
 
   p.client.undo(); // an undo right after an undo is a redo
-  await waitFor(() => p.history().current === 'demo-2' && p.plugins().snake === BUNDLES.snakeRed.hash);
+  await waitFor(() => p.history().current === 'demo-2' && p.plugins().snake === BUNDLES.snake.hash);
 
   p.client.undo();
   await waitFor(() => p.history().current === 'demo-1');
   // A change made from an older checkpoint skips over the later one.
-  await p.say('Make it a to-do list');
+  await p.say(FIREWORKS);
   expect(p.history()).toMatchObject({ checkpoints: [{ id: 'demo-1' }, { id: 'demo-2', skipped: true }, { id: 'demo-3' }], current: 'demo-3', undo: 'demo-1' });
 
   p.client.reset();
   await waitFor(() => p.history().current === ROOT && p.screens().length === 0);
   expect(p.chat.at(-1)).toMatchObject({ type: 'status', phase: 'reset' });
   expect(p.history().undo).toBe('demo-3');
-  // From the empty app only Snake can be asked for.
-  expect(await p.say('Make it red')).toMatchObject({ changed: false, suggestions: ['Build a Snake game in Nokia 3310 style'] });
-  expect(await p.say('Snake please')).toMatchObject({ commit: 'demo-4' });
-  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
+  // From the empty app the scanner is what it suggests.
+  expect(await p.say('Make it rainbow')).toMatchObject({ changed: false, suggestions: [SCANNER] });
+  expect(await p.say('A food scanner please')).toMatchObject({ commit: 'demo-4' });
+  expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scannerHome.hash });
 });
 
 it('stops a turn: nothing changes, and the next message runs', async () => {
   const p = await phone(new Map(), 'demo', { ...NO_PAUSES, think: 200 });
   await waitFor(() => p.turnEnds().length === 1 && p.screens().length === 1);
-  p.client.chat('Make it red');
-  await waitFor(() => p.chat.some((e) => e.type === 'user' && e.text === 'Make it red'));
+  p.client.chat(SNAKE);
+  await waitFor(() => p.chat.some((e) => e.type === 'user' && e.text === SNAKE));
   p.client.stop();
   await waitFor(() => p.turnEnds().length === 2);
   expect(p.turnEnds().at(-1)).toMatchObject({ outcome: 'interrupted', stopped: true, changed: false });
   expect(p.chat.some((e) => e.type === 'status' && e.phase === 'stopping')).toBe(true);
   await new Promise((r) => setTimeout(r, 300)); // past where the stopped turn would have changed the app
   expect(p.history()).toMatchObject({ current: 'demo-1' });
-  expect(p.plugins()).toEqual({ snake: BUNDLES.snake.hash });
-  expect(await p.say('Make it red')).toMatchObject({ commit: 'demo-2' });
+  expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scannerHome.hash });
+  expect(await p.say(SNAKE)).toMatchObject({ commit: 'demo-2' });
 });
 
 it('is still there after the app restarts, and does not send the opening message again', async () => {
   const first = await demo();
-  await first.say('Make it red');
-  await waitFor(() => JSON.parse(first.kv.get('committed') ?? '{}').snake === BUNDLES.snakeRed.hash);
+  await first.say(SNAKE);
+  await waitFor(() => JSON.parse(first.kv.get('committed') ?? '{}').snake === BUNDLES.snake.hash);
   first.client.close();
 
   const again = await phone(first.kv);
   await waitFor(() => again.client.status.state === 'connected' && again.history()?.current === 'demo-2');
   await again.client.idle();
-  expect(again.plugins()).toEqual({ snake: BUNDLES.snakeRed.hash });
+  expect(again.plugins()).toEqual({ 'food-scanner': BUNDLES.scanner.hash, library: BUNDLES.library.hash, snake: BUNDLES.snake.hash });
   expect(again.chat).toEqual([]);
   // The chat comes back as a snapshot of the conversation, not as replayed events.
   const kept = again.snapshots.at(-1)!;
@@ -209,18 +227,18 @@ it('is still there after the app restarts, and does not send the opening message
   update({ items: [], progress: null, toast: null, sheet: { open: true, tab: 'chat' } });
   handleSnapshot(kept);
   expect(getState().items).toMatchObject([
-    { kind: 'user', text: 'Build a Snake game in Nokia 3310 style' },
+    { kind: 'user', text: SCANNER },
     { kind: 'change', checkpointId: 'demo-1' },
-    { kind: 'user', text: 'Make it red' },
+    { kind: 'user', text: SNAKE },
     { kind: 'change', checkpointId: 'demo-2' },
   ]);
   expect(getState().toast).toBeNull();
-  expect(await again.say('Make it a to-do app')).toMatchObject({ commit: 'demo-3' });
+  expect(await again.say('Fireworks!')).toMatchObject({ commit: 'demo-3' });
 });
 
 it('starts a new demo when the phone pairs again', async () => {
   const first = await demo();
-  await first.say('Make it red');
+  await first.say(SNAKE);
   first.client.close();
   // Unpairing empties the phone's storage; here only the pairing code says it is a new start.
   const again = await phone(new Map(), 'demo');
@@ -235,13 +253,13 @@ it('shows in the Studio as a normal turn: the message, then a change card, a toa
   handleHistory(p.history());
   const s = getState();
   expect(s.items).toMatchObject([
-    { kind: 'user', text: 'Build a Snake game in Nokia 3310 style' },
-    { kind: 'change', checkpointId: 'demo-1', title: 'Added a Nokia-style Snake game' },
+    { kind: 'user', text: SCANNER },
+    { kind: 'change', checkpointId: 'demo-1', title: 'Added a food scanner' },
   ]);
   expect(s.progress).toBeNull();
   expect(s.sheet.open).toBe(false);
-  expect(s.toast).toMatchObject({ title: 'Added a Nokia-style Snake game', undo: true });
-  expect(s.suggestions).toEqual(['Change the background colour to red', 'Add a to-do list']);
+  expect(s.toast).toMatchObject({ title: 'Added a food scanner', undo: true });
+  expect(s.suggestions).toEqual([SNAKE]);
   expect(s).toMatchObject({ currentId: 'demo-1', undoId: ROOT });
   dismissToast(); // stops its timer
 });

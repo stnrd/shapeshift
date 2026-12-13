@@ -1,69 +1,101 @@
-// What the demo can do: build Snake (the opening message), make it red, and turn the app into a
-// to-do list with Snake behind it. The plugins are the ones an agent wrote in a real session
-// (demo/plugins, compiled into bundles.generated.ts by demo/build.mjs). Anything else gets an
-// answer that says this is a demo and what to try, and how to leave it.
+// What the demo can do: build a food scanner (the opening message), put a Snake game in an app
+// library, make the snake rainbow, and add a fireworks app. The plugins are the ones an agent wrote
+// in a real session (demo/plugins, compiled into bundles.generated.ts by demo/build.mjs). Anything
+// else gets an answer that says this is a demo and what to try, and how to leave it.
 import { t } from '../i18n';
 import { BUNDLES } from './bundles.generated';
 import type { Bundle, Script } from './host';
 
-/** The demo app: which of the three changes it has. Red and the list only come after Snake. */
+/** The demo app: which of the four changes it has. The rainbow only comes after Snake. */
 export interface DemoApp {
+  scanner: boolean;
   snake: boolean;
-  red: boolean;
-  todo: boolean;
+  rainbow: boolean;
+  fireworks: boolean;
 }
 
-const wantsSnake = /snake|nokia|3310/i;
-const wantsRed = /\b(red|rood|rode)\b/i;
-const wantsTodo = /to-?\s?do|\blist\b|lijst|\btaken\b/i;
+const wantsScanner = /food|scan|barcode|nutri|voedsel|eten|streepjescode/i;
+const wantsSnake = /snake|slang|librar|bibliothe/i;
+const wantsRainbow = /rainbow|regenboog|faster|sneller|colou?r|kleur/i;
+const wantsFireworks = /firework|vuurwerk/i;
 
-const snakePrompt = () => t('Build a Snake game in Nokia 3310 style');
+const scannerPrompt = () => t('Make a food scanner: scan a barcode and show the Nutri-Score and nutrition facts');
+const snakePrompt = () => t('Make a Snake game, in an app library');
+const rainbowPrompt = () => t('Make the snake rainbow and faster every 5 points');
+const fireworksPrompt = () => t('Make a fireworks app: tap the screen to launch fireworks');
+
+/** Snake and fireworks are apps in the library, which is then the home screen. */
+const hasLibrary = (app: DemoApp) => app.snake || app.fireworks;
 
 function plugins(app: DemoApp): Record<string, Bundle> {
-  if (!app.snake) return {};
-  if (app.todo) return { snake: app.red ? BUNDLES.snakeRedScreen : BUNDLES.snakeScreen, todo: BUNDLES.todo };
-  return { snake: app.red ? BUNDLES.snakeRed : BUNDLES.snake };
+  const library = hasLibrary(app);
+  return {
+    ...(app.scanner && { 'food-scanner': library ? BUNDLES.scanner : BUNDLES.scannerHome }),
+    ...(library && { library: BUNDLES.library }),
+    ...(app.snake && { snake: app.rainbow ? BUNDLES.snakeRainbow : BUNDLES.snake }),
+    ...(app.fireworks && { fireworks: BUNDLES.fireworks }),
+  };
 }
 
 function suggestions(app: DemoApp) {
+  if (!app.scanner) return [scannerPrompt()];
   if (!app.snake) return [snakePrompt()];
-  return [...(app.red ? [] : [t('Change the background colour to red')]), ...(app.todo ? [] : [t('Add a to-do list')])];
+  return [...(app.rainbow ? [] : [rainbowPrompt()]), ...(app.fireworks ? [] : [fireworksPrompt()])];
 }
 
+const libraryNow = () => t('Your phone now opens on a library of apps, sorted into groups, with a search bar');
+
 export const demoScript: Script<DemoApp> = {
-  empty: { snake: false, red: false, todo: false },
-  opening: snakePrompt,
+  empty: { scanner: false, snake: false, rainbow: false, fireworks: false },
+  opening: scannerPrompt,
   plugins,
   suggestions,
 
   respond(app, text) {
+    if (app.snake && !app.rainbow && wantsRainbow.test(text)) {
+      return {
+        app: { ...app, rainbow: true },
+        plugin: 'snake',
+        title: t('Rainbow snake that speeds up'),
+        details: [t('The snake is rainbow-coloured, and the colours move along its body'), t('Every 5 points it moves faster'), t('Your level shows next to your best score')],
+      };
+    }
     if (!app.snake && wantsSnake.test(text)) {
       return {
-        app: { snake: true, red: false, todo: false },
+        app: { ...app, snake: true },
         plugin: 'snake',
-        title: t('Added a Nokia-style Snake game'),
+        title: t('Added an app library with Snake'),
         details: [
-          t('Steer by swiping on the green screen or tapping 2, 4, 6 and 8'),
-          t('Press 5 to start or pause'),
-          t('Choose a speed from level 1 to 9 and turn walls on or off'),
-          t('The app saves your high score'),
+          ...(hasLibrary(app) ? [] : [libraryNow()]),
+          t('Snake is under Games: swipe or use the arrow buttons, and your best score is saved'),
+          ...(app.scanner && !hasLibrary(app) ? [t('The food scanner is under Food & Drink')] : []),
         ],
       };
     }
-    if (app.snake && !app.red && wantsRed.test(text)) {
+    if (!app.fireworks && wantsFireworks.test(text)) {
       return {
-        app: { ...app, red: true },
-        plugin: 'snake',
-        title: t('The phone is now red'),
-        details: [t('The Nokia case and the edge of the screen are red'), t('The keys have dark red digits')],
+        app: { ...app, fireworks: true },
+        plugin: 'fireworks',
+        title: t('Added a fireworks app'),
+        details: [
+          ...(hasLibrary(app) ? [] : [libraryNow()]),
+          t('Open Fireworks from Entertainment in your library'),
+          t('Tap the night sky: a rocket flies up and bursts where you tapped'),
+          t('Each burst gets a random colour and shape, and you can launch several at once'),
+        ],
       };
     }
-    if (app.snake && !app.todo && wantsTodo.test(text)) {
+    if (!app.scanner && wantsScanner.test(text)) {
       return {
-        app: { ...app, todo: true },
-        plugin: 'todo',
-        title: t('Added a to-do list'),
-        details: [t('Add tasks, tick them off and delete them'), t('Clear all finished tasks at once'), t('Snake is still there behind the button at the top')],
+        app: { ...app, scanner: true },
+        plugin: 'food-scanner',
+        title: t('Added a food scanner'),
+        details: [
+          t('Point the camera at a product’s barcode'),
+          t('See its Nutri-Score and nutrition per 100 g, from Open Food Facts'),
+          t('Your recent scans are saved: tap one to see it again'),
+          ...(hasLibrary(app) ? [t('The food scanner is under Food & Drink')] : []),
+        ],
       };
     }
 
