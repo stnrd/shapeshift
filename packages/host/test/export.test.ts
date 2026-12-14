@@ -1,0 +1,119 @@
+// shapeshift export (docs/export.md §5): a project at a checkpoint -> a React Native project in a
+// new git repo, with the versions of the plugins the phone runs, no Studio code and only the
+// native modules the plugins use. Installing and building it is too slow for a unit test; the
+// result was bundled by hand for Android and iOS.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { exportProject, findStudioCode, type AppIdentity, type ExportResult } from '@shapeshift/export';
+import { NATIVE_MODULES } from '@shapeshift/protocol';
+import { compilePlugin } from '../src/compiler.ts';
+import { createHost } from '../src/host.ts';
+import { makeProject, removeProjects } from './helpers.ts';
+
+const REPO = resolve(__dirname, '..', '..', '..');
+const APP: AppIdentity = { name: 'Lift Log', bundleId: 'com.example.liftlog', version: '2.1', build: 7 };
+const nativeManifest = { ...NATIVE_MODULES };
+
+const screen = (name: string, text: string, extra = '') => `import { Text } from 'react-native'
+${extra}
+import type { Context } from 'cordis'
+export default { name: '${name}', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('${name === 'home' ? 'home' : name}', () => <Text>${text}</Text>) } }
+`;
+const camera = screen('photo', 'photo', "import { useCameraPermission } from 'react-native-vision-camera'\nexport const usesCamera = useCameraPermission");
+
+const project = makeProject({ name: 'lift', fingerprint: { runtime: 'studio-0.1' }, nativeManifest });
+const outs: string[] = [];
+const newOut = () => {
+  const d = join(mkdtempSync(join(tmpdir(), 'shapeshift-export-')), 'app');
+  outs.push(d);
+  return d;
+};
+const run = (out = newOut(), app = APP) =>
+  exportProject({ project: project.dir, out, app, repo: REPO, imports: async (entry) => (await compilePlugin(entry, { nativeManifest })).imports });
+
+let result: ExportResult;
+let out: string;
+const read = (p: string) => readFileSync(join(out, p), 'utf8');
+
+beforeAll(async () => {
+  const host = await createHost({ dir: project.dir });
+  project.write('home', screen('home', 'version one'));
+  project.write('photo', camera);
+  await host.checkpoint({ turn: 1, prompt: 'one' });
+  // The pre-check holds version two back: the phone keeps version one.
+  project.write('home', screen('home', 'version two'));
+  await host.checkpoint({ turn: 2, prompt: 'two', hold: { home: ['broken'] } });
+  await host.close();
+  out = newOut();
+  result = await run(out);
+}, 120_000);
+afterAll(() => {
+  removeProjects();
+  for (const d of outs) execFileSync('rm', ['-rf', resolve(d, '..')]);
+});
+
+describe('shapeshift export', () => {
+  it('takes each plugin at the version the phone runs, not the newer source at HEAD', () => {
+    expect(result.plugins.map((p) => p.name)).toEqual(['home', 'photo']);
+    expect(read('plugins/home/index.tsx')).toContain('version one');
+    expect(read('src/exported-plugins.ts')).toMatch(/import plugin0 from '..\/plugins\/home';\nimport plugin1 from '..\/plugins\/photo';/);
+    expect(JSON.parse(read('shapeshift-export.json')).plugins.home.hash).toBe(result.plugins[0]!.hash);
+  });
+
+  it('leaves the Studio out: its own files, packages and the runtime loader', () => {
+    for (const f of ['src/state', 'src/demo', 'src/ui/sheet', 'src/platform/storage.ts', '__tests__', 'tsconfig.export.json']) expect(existsSync(join(out, f)), f).toBe(false);
+    expect(read('src/studio-shell.tsx')).toContain('createCore');
+    expect(existsSync(join(out, 'src/studio-shell.export.tsx'))).toBe(false);
+    expect(existsSync(join(out, 'runtime/loader.ts'))).toBe(false);
+    expect(read('runtime/core.ts')).toContain("from './events'");
+    expect(findStudioCode(out)).toEqual([]);
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.dependencies['@shapeshift/runtime']).toBe('file:./runtime');
+    for (const p of ['@noble/hashes', 'i18next', 'react-native-image-picker', 'react-native-webview', 'react-native-gesture-handler']) expect(pkg.dependencies[p], p).toBeUndefined();
+  });
+
+  it('keeps only the native modules the plugins use, with their permissions', () => {
+    expect(result.native).toContain('react-native-vision-camera');
+    expect(result.native).not.toContain('react-native-haptic-feedback');
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.dependencies['react-native-vision-camera']).toBe('5.2.4');
+    expect(read('ios/ShapeshiftStudio/Info.plist')).toContain('Lift Log uses the camera');
+    expect(read('ios/ShapeshiftStudio/Info.plist')).not.toMatch(/NSLocalNetworkUsageDescription|CFBundleURLSchemes/);
+    expect(read('android/app/src/main/AndroidManifest.xml')).toContain('android.permission.CAMERA');
+    expect(read('babel.config.js')).not.toContain('worklets');
+    expect(read('src/exported-plugins.ts')).toContain('export const Root = View;');
+    expect(existsSync(join(out, 'src/platform/webview.tsx'))).toBe(false);
+  });
+
+  it("uses the app's identity, not the Studio's", () => {
+    const pbxproj = read('ios/ShapeshiftStudio.xcodeproj/project.pbxproj');
+    expect(pbxproj).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.example.liftlog;');
+    expect(pbxproj).toContain('MARKETING_VERSION = 2.1;');
+    expect(pbxproj).toContain('CURRENT_PROJECT_VERSION = 7;');
+    expect(pbxproj).not.toMatch(/DEVELOPMENT_TEAM|getshapeshift/);
+    expect(read('android/app/build.gradle')).toMatch(/applicationId "com.example.liftlog"[^]*versionCode 7[^]*versionName "2.1"/);
+    expect(read('android/app/src/main/res/values/strings.xml')).toContain('>Lift Log<');
+    expect(JSON.parse(read('app.json')).displayName).toBe('Lift Log');
+  });
+
+  it('is one commit in a new repo', () => {
+    expect(execFileSync('git', ['log', '--format=%s'], { cwd: out, encoding: 'utf8' }).trim()).toBe(`Export of Lift Log at ${result.checkpoint.slice(0, 8)}`);
+    expect(execFileSync('git', ['status', '--porcelain'], { cwd: out, encoding: 'utf8' })).toBe('');
+  });
+
+  it('needs a bundle id and an empty folder', async () => {
+    await expect(run(newOut(), { ...APP, bundleId: '' })).rejects.toThrow(/bundle id/);
+    const busy = newOut();
+    mkdirSync(busy, { recursive: true });
+    writeFileSync(join(busy, 'x'), '');
+    await expect(run(busy)).rejects.toThrow(/not empty/);
+  });
+
+  it('finds Studio code that slipped in', () => {
+    writeFileSync(join(out, 'src', 'leak.ts'), "const ws = 'shapeshift://pair'\n");
+    expect(findStudioCode(out)).toEqual(['src/leak.ts (shapeshift:\\/\\/)']);
+  });
+});

@@ -90,14 +90,9 @@
       ],
       "packages": [
         "@noble/hashes",
-        "@react-native/jest-preset",
         "@react-native/new-app-screen",
-        "@types/jest",
-        "@types/react-test-renderer",
         "i18next",
-        "jest",
-        "react-i18next",
-        "react-test-renderer"
+        "react-i18next"
       ]
     }
   }
