@@ -6,7 +6,7 @@ import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
 import { createCore } from '@shapeshift/runtime/core';
 import { bindPluginApi } from '@shapeshift/runtime/plugin-api';
-import { plugins } from './exported-plugins';
+import { plugins, Root } from './exported-plugins';
 import { dataBackend } from './platform/data-storage';
 import { AppNavigator } from './ui/AppNavigator';
 
@@ -40,5 +40,5 @@ export function Shell() {
   useEffect(() => {
     started.then(() => setReady(true), (e: unknown) => console.error('[app] starting the plugins failed:', e));
   }, []);
-  return ready ? <AppNavigator runtime={core} /> : null;
+  return <Root style={{ flex: 1 }}>{ready ? <AppNavigator runtime={core} /> : null}</Root>;
 }

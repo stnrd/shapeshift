@@ -63,5 +63,42 @@
   },
   "engines": {
     "node": ">= 22.11.0"
+  },
+  "shapeshift": {
+    "studioOnly": {
+      "files": [
+        "README.md",
+        "__tests__",
+        "demo",
+        "jest.config.js",
+        "jest.setup.js",
+        "tsconfig.export.json",
+        "src/demo",
+        "src/i18n",
+        "src/state",
+        "src/studio-shell.tsx",
+        "src/platform/deeplink.ts",
+        "src/platform/images.ts",
+        "src/platform/native.ts",
+        "src/platform/storage.ts",
+        "src/ui/components",
+        "src/ui/format.ts",
+        "src/ui/markdown",
+        "src/ui/rejected.ts",
+        "src/ui/screens",
+        "src/ui/sheet"
+      ],
+      "packages": [
+        "@noble/hashes",
+        "@react-native/jest-preset",
+        "@react-native/new-app-screen",
+        "@types/jest",
+        "@types/react-test-renderer",
+        "i18next",
+        "jest",
+        "react-i18next",
+        "react-test-renderer"
+      ]
+    }
   }
 }
