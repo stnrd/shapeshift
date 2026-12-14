@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { filterDependencies, nativeFiles, plistFile, selectPackages, STUDIO_APP, type AppIdentity } from '../src/index.ts';
+import { filterDependencies, nativeFiles, plistFile, selectPackages, STUDIO_APP, STUDIO_EXPORT_APP, type AppIdentity, type NativeTarget } from '../src/index.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const STUDIO = join(ROOT, 'apps', 'studio');
@@ -132,32 +132,56 @@ describe('selectPackages', () => {
 describe('nativeFiles for the Studio', () => {
   const { files } = nativeFiles({ app: STUDIO_APP, target: 'studio' });
 
-  it("matches the Studio's checked-in Info.plist", () => {
-    const checkedIn = parsePlist(readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio', 'Info.plist'), 'utf8')) as Record<string, unknown>;
-    expect(parsePlist(file(files, 'ios/ShapeshiftStudio/Info.studio.plist'))).toEqual(checkedIn);
-  });
-
-  it("declares the permissions in the Studio's checked-in Android manifest", () => {
-    const main = readFileSync(join(STUDIO, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
-    const checkedIn = [...main.matchAll(/<uses-permission android:name="([^"]+)"/g)].map((m) => m[1]!).filter((p) => p !== 'android.permission.INTERNET');
-    const generated = [...file(files, 'android/app/src/studio/AndroidManifest.xml').matchAll(/<uses-permission android:name="([^"]+)" \/>/g)].map((m) => m[1]!);
-    expect(generated).toEqual(checkedIn.sort());
-  });
-
-  it("uses the ids in the Studio's Xcode project and Gradle build", () => {
-    const pbxproj = readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio.xcodeproj', 'project.pbxproj'), 'utf8');
-    const gradle = readFileSync(join(STUDIO, 'android', 'app', 'build.gradle'), 'utf8');
-    const ids = [...pbxproj.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map((m) => m[1]);
-    expect(new Set(ids)).toEqual(new Set([STUDIO_APP.bundleId]));
-    expect(gradle).toContain(`applicationId "${STUDIO_APP.androidId}"`);
-  });
-
   it('uses the Studio ids, the barcode scanner’s iOS version and no team', () => {
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.getshapeshift.shapeshiftstudio\n');
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('IPHONEOS_DEPLOYMENT_TARGET = 15.5\n');
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).not.toContain('DEVELOPMENT_TEAM');
     expect(JSON.parse(file(files, 'ios/Podfile.properties.studio.json'))).toEqual({ 'ios.deploymentTarget': '15.5' });
     expect(file(files, 'android/app/shapeshift.studio.properties')).toContain('applicationId=com.getshapeshift.shapeshiftstudio\n');
+  });
+});
+
+describe('the Studio project', () => {
+  // `shapeshift native-files --target studio|export --out apps/studio` writes these.
+  const targets: [NativeTarget, AppIdentity][] = [['studio', STUDIO_APP], ['export', STUDIO_EXPORT_APP]];
+  const generated = targets.map(([target, app]) => nativeFiles({ app, target }).files);
+
+  it.each(targets)('has the generated %s files, as the generator writes them', (target, app) => {
+    for (const [path, content] of Object.entries(nativeFiles({ app, target }).files)) {
+      expect(existsSync(join(STUDIO, path)), `${path}: run shapeshift native-files --target ${target} --out apps/studio`).toBe(true);
+      expect(readFileSync(join(STUDIO, path), 'utf8'), `${path}: run shapeshift native-files --target ${target} --out apps/studio`).toBe(content);
+    }
+  });
+
+  it('has no generated file the generator no longer makes', () => {
+    const expected = generated.flatMap((files) => Object.keys(files)).sort();
+    const walk = (dir: string): string[] =>
+      readdirSync(join(STUDIO, dir), { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? (['Pods', 'build', '.gradle'].includes(e.name) ? [] : walk(join(dir, e.name))) : [join(dir, e.name)],
+      );
+    // Every file name the generator uses carries the target.
+    const name = /(^|\/)(Info|InfoPlist)\.\w+\.(plist|strings)$|\.\w+\.xcconfig$|^ios\/Podfile\.properties\.\w+\.json$|^android\/app\/shapeshift\.\w+\.properties$|^android\/app\/src\/(?!main\/)\w+\/(AndroidManifest|res\/values\/strings)\.xml$/;
+    const onDisk = [...walk('ios'), ...walk('android')].filter((f) => name.test(f) && !f.includes('/Pods-'));
+    expect(onDisk.sort()).toEqual(expected);
+  });
+
+  it('takes the generated values: none of them are set in the Xcode project, build.gradle or the main manifest', () => {
+    const pbxproj = readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio.xcodeproj', 'project.pbxproj'), 'utf8');
+    for (const key of ['INFOPLIST_FILE', 'PRODUCT_BUNDLE_IDENTIFIER', 'MARKETING_VERSION', 'CURRENT_PROJECT_VERSION', 'IPHONEOS_DEPLOYMENT_TARGET']) {
+      expect(pbxproj, key).not.toMatch(new RegExp(`\\b${key} = `));
+    }
+    // Debug and Release are the Studio, Export the export variant, on the project level (the
+    // target's base configuration is CocoaPods').
+    const base = [...pbxproj.matchAll(/\/\* (\w+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbaseConfigurationReference = \w{24} \/\* ([^ ]+\.xcconfig) \*\//g)];
+    expect(base.filter((m) => !m[2]!.startsWith('Pods-')).map((m) => `${m[1]} ${m[2]}`).sort()).toEqual([
+      'Debug ShapeshiftStudio.studio.xcconfig',
+      'Export ShapeshiftStudio.export.xcconfig',
+      'Release ShapeshiftStudio.studio.xcconfig',
+    ]);
+    const gradle = readFileSync(join(STUDIO, 'android', 'app', 'build.gradle'), 'utf8');
+    expect(gradle).not.toMatch(/applicationId "|versionCode \d|versionName "/);
+    const main = readFileSync(join(STUDIO, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    expect([...main.matchAll(/<uses-permission android:name="([^"]+)"/g)].map((m) => m[1])).toEqual(['android.permission.INTERNET']);
   });
 });
 
