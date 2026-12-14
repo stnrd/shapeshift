@@ -5,7 +5,7 @@
 //
 // A stopgap until there is a per-plugin permission gate. On Android
 // no prop denies the camera or microphone to a page, so the library is patched to deny them
-// (patches/react-native-webview.patch).
+// (patches/react-native-webview@17.1.0.patch).
 import RawWebView from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview';
 
@@ -27,3 +27,8 @@ const WebView = LockedWebView as unknown as typeof RawWebView;
 
 // __esModule: plugins are compiled to CommonJS, and esbuild's interop only reads `default` with it.
 export const webview = { __esModule: true, WebView, default: WebView };
+
+// In an exported app Metro bundles the plugins, and their 'react-native-webview' is this file
+// (docs/export.md §4.3), so these are the exports a plugin can use.
+export { WebView };
+export default WebView;

@@ -9,6 +9,7 @@
 // here: the rest of the app (App.tsx, ui/AppNavigator.tsx) is shared with the export.
 import React, { useEffect } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { parsePairLink } from './platform/deeplink';
 import { closeSheet, pair, runtime, setAppEmpty, showPairing, startStudio, useStudio, wake } from './state';
 import { color } from './theme';
@@ -74,9 +75,11 @@ function Studio() {
 
 export function Shell() {
   return (
-    <DraftProvider>
-      <Studio />
-    </DraftProvider>
+    <GestureHandlerRootView style={styles.fill}>
+      <DraftProvider>
+        <Studio />
+      </DraftProvider>
+    </GestureHandlerRootView>
   );
 }
 
