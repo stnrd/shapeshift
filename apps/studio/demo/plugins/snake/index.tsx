@@ -1,300 +1,271 @@
-import { useEffect, useRef, useState } from 'react'
-import { View, Text, Pressable, StyleSheet } from 'react-native'
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { View, Text, Pressable, StyleSheet, PanResponder, Platform, useWindowDimensions } from 'react-native'
 import { useData, useSafeAreaInsets } from '@shapeshift/runtime'
 import type { Context } from 'cordis'
 
-const COLS = 21
-const ROWS = 15
-const BG = '#1f2f4a'
-const INK = '#2b3a1f'
-const LCD = '#c3d69b'
+// Handheld LCD palette: four shades of pea green.
+const SHELL = '#C9CFB6'
+const LCD = '#9BB34C'
+const LCD_DIM = '#8BA33F'
+const DARK = '#1F3A16'
+const MID = '#3E6224'
+const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
-type P = { x: number; y: number }
+const COLS = 15
+const ROWS = 19
+
+type Pt = { x: number; y: number }
 type Dir = 'up' | 'down' | 'left' | 'right'
 type Status = 'ready' | 'playing' | 'paused' | 'over'
-type Settings = { level: number; walls: boolean }
 
-const VEC: Record<Dir, P> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }
-const OPP: Record<Dir, Dir> = { up: 'down', down: 'up', left: 'right', right: 'left' }
+const STEP: Record<Dir, Pt> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }
+const OPPOSITE: Record<Dir, Dir> = { up: 'down', down: 'up', left: 'right', right: 'left' }
 
-function initialSnake(): P[] {
+type Game = { snake: Pt[]; dir: Dir; queue: Dir[]; food: Pt; score: number; ticks: number }
+
+function placeFood(snake: Pt[]): Pt {
+  const taken = new Set(snake.map((p) => p.y * COLS + p.x))
+  const free: number[] = []
+  for (let i = 0; i < COLS * ROWS; i++) if (!taken.has(i)) free.push(i)
+  const i = free[Math.floor(Math.random() * free.length)] ?? 0
+  return { x: i % COLS, y: Math.floor(i / COLS) }
+}
+
+function newGame(): Game {
   const y = Math.floor(ROWS / 2)
-  return [{ x: 6, y }, { x: 5, y }, { x: 4, y }, { x: 3, y }, { x: 2, y }]
+  const snake = [{ x: 6, y }, { x: 5, y }, { x: 4, y }]
+  return { snake, dir: 'right', queue: [], food: placeFood(snake), score: 0, ticks: 0 }
 }
 
-function randomFood(snake: P[]): P {
-  while (true) {
-    const p = { x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS) }
-    if (!snake.some(s => s.x === p.x && s.y === p.y)) return p
-  }
+// Every 5 points the snake moves one step faster.
+function level(score: number) {
+  return Math.floor(score / 5) + 1
+}
+function speed(score: number) {
+  return Math.max(55, 180 - (level(score) - 1) * 18)
 }
 
-function newGame() {
-  const snake = initialSnake()
-  return { snake, food: randomFood(snake), dir: 'right' as Dir, queue: [] as Dir[], score: 0 }
-}
+// ───────────────────────── Game screen ─────────────────────────
 
 function Snake() {
+  const insets = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
   const [best, setBest] = useData('snake.best', { version: 1, initial: 0 })
-  const [settings, setSettings] = useData('snake.settings', { version: 1, initial: { level: 5, walls: false } as Settings })
+  const game = useRef<Game>(newGame())
   const [status, setStatus] = useState<Status>('ready')
   const [, setFrame] = useState(0)
-  const [blinkOn, setBlinkOn] = useState(true)
-  const insets = useSafeAreaInsets()
-  const game = useRef(newGame())
   const statusRef = useRef(status)
   statusRef.current = status
   const bestRef = useRef(best)
   bestRef.current = best
+  const fired = useRef(false)
 
-  const [width, setWidth] = useState(360)
-  const cell = Math.floor((Math.min(width, 480) - 64) / COLS)
+  const cell = Math.floor(Math.min((width - 56) / COLS, (height - 440) / ROWS))
   const boardW = cell * COLS
   const boardH = cell * ROWS
+
+  function steer(d: Dir) {
+    const s = statusRef.current
+    if (s === 'ready' || s === 'over') {
+      if (s === 'over') game.current = newGame()
+      game.current.queue = d === 'left' ? [] : [d]
+      statusRef.current = 'playing'
+      setStatus('playing')
+      return
+    }
+    if (s !== 'playing') return
+    const g = game.current
+    const last = g.queue[g.queue.length - 1] ?? g.dir
+    if (d === last || d === OPPOSITE[last] || g.queue.length >= 2) return
+    g.queue.push(d)
+  }
+
+  function start() {
+    if (statusRef.current === 'over') game.current = newGame()
+    statusRef.current = 'playing'
+    setStatus('playing')
+  }
 
   // Game loop
   useEffect(() => {
     if (status !== 'playing') return
-    const speed = Math.max(40, 260 - settings.level * 24)
-    const id = setInterval(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
       const g = game.current
-      let dir = g.dir
-      while (g.queue.length) {
-        const d = g.queue.shift()!
-        if (d !== dir && d !== OPP[dir]) { dir = d; break }
-      }
-      g.dir = dir
+      const next = g.queue.shift()
+      if (next) g.dir = next
       const head = g.snake[0]
-      let nx = head.x + VEC[dir].x
-      let ny = head.y + VEC[dir].y
-      let dead = false
-      if (settings.walls) {
-        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) dead = true
-      } else {
-        nx = (nx + COLS) % COLS
-        ny = (ny + ROWS) % ROWS
-      }
-      const eating = nx === g.food.x && ny === g.food.y
-      const body = eating ? g.snake : g.snake.slice(0, -1)
-      if (!dead && body.some(s => s.x === nx && s.y === ny)) dead = true
-      if (dead) {
-        if (g.score > bestRef.current) setBest(g.score)
+      const h = { x: head.x + STEP[g.dir].x, y: head.y + STEP[g.dir].y }
+      const eats = h.x === g.food.x && h.y === g.food.y
+      const body = eats ? g.snake : g.snake.slice(0, -1)
+      if (h.x < 0 || h.y < 0 || h.x >= COLS || h.y >= ROWS || body.some((p) => p.x === h.x && p.y === h.y)) {
         setStatus('over')
+        if (g.score > bestRef.current) setBest(g.score)
+        setFrame((f) => f + 1)
         return
       }
-      g.snake = [{ x: nx, y: ny }, ...body]
-      if (eating) {
-        g.score += settings.level
-        g.food = randomFood(g.snake)
+      g.snake = [h, ...body]
+      g.ticks += 1
+      if (eats) {
+        g.score += 1
+        g.food = placeFood(g.snake)
       }
-      setFrame(f => f + 1)
-    }, speed)
-    return () => clearInterval(id)
-  }, [status, settings.level, settings.walls])
-
-  // Blink the snake when it dies, like the original
-  useEffect(() => {
-    if (status !== 'over') { setBlinkOn(true); return }
-    let n = 0
-    const id = setInterval(() => {
-      n++
-      setBlinkOn(v => !v)
-      if (n >= 7) { clearInterval(id); setBlinkOn(true) }
-    }, 220)
-    return () => clearInterval(id)
+      setFrame((f) => f + 1)
+      timer = setTimeout(tick, speed(g.score))
+    }
+    timer = setTimeout(tick, speed(game.current.score))
+    return () => clearTimeout(timer)
   }, [status])
 
-  const turn = (d: Dir) => {
-    if (statusRef.current !== 'playing') return
-    const q = game.current.queue
-    if (q.length < 3) q.push(d)
-  }
-
-  const center = () => {
-    const s = statusRef.current
-    if (s === 'playing') setStatus('paused')
-    else if (s === 'paused') setStatus('playing')
-    else {
-      game.current = newGame()
-      setFrame(f => f + 1)
-      setStatus('playing')
-    }
-  }
-
-  const turnRef = useRef(turn)
-  turnRef.current = turn
-  const centerRef = useRef(center)
-  centerRef.current = center
-
-  const touchStart = useRef<{ x: number; y: number } | null>(null)
-  const onTouchStart = (e: any) => {
-    const { pageX, pageY } = e.nativeEvent
-    touchStart.current = { x: pageX, y: pageY }
-  }
-  const onTouchEnd = (e: any) => {
-    const start = touchStart.current
-    touchStart.current = null
-    if (!start) return
-    const dx = e.nativeEvent.pageX - start.x
-    const dy = e.nativeEvent.pageY - start.y
-    if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
-      if (statusRef.current === 'playing' || statusRef.current === 'paused') centerRef.current()
-      return
-    }
-    if (Math.abs(dx) > Math.abs(dy)) turnRef.current(dx > 0 ? 'right' : 'left')
-    else turnRef.current(dy > 0 ? 'down' : 'up')
-  }
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: () => {
+          fired.current = false
+        },
+        onPanResponderMove: (_, gs) => {
+          if (fired.current) return
+          if (Math.abs(gs.dx) < 18 && Math.abs(gs.dy) < 18) return
+          fired.current = true
+          steer(Math.abs(gs.dx) > Math.abs(gs.dy) ? (gs.dx > 0 ? 'right' : 'left') : gs.dy > 0 ? 'down' : 'up')
+        },
+        onPanResponderRelease: (_, gs) => {
+          if (!fired.current && Math.abs(gs.dx) < 8 && Math.abs(gs.dy) < 8) {
+            const s = statusRef.current
+            if (s === 'playing') setStatus('paused')
+            else start()
+          }
+        },
+      }),
+    [],
+  )
 
   const g = game.current
-  const showSnake = status !== 'ready' && blinkOn
-  const pad = (n: number) => ('0000' + n).slice(-4)
-
-  const keys: { label: string; sub?: string; onPress?: () => void }[] = [
-    { label: '1' }, { label: '2', sub: '▲', onPress: () => turn('up') }, { label: '3' },
-    { label: '4', sub: '◀', onPress: () => turn('left') }, { label: '5', sub: status === 'playing' ? 'pause' : 'start', onPress: center }, { label: '6', sub: '▶', onPress: () => turn('right') },
-    { label: '7' }, { label: '8', sub: '▼', onPress: () => turn('down') }, { label: '9' },
-    { label: '*' }, { label: '0' }, { label: '#' },
-  ]
+  const shownBest = Math.max(best, status === 'over' ? g.score : 0)
 
   return (
-    <View style={[styles.phone, { paddingTop: insets.top + 16 }]} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-      <Text style={styles.brand}>NOKIA</Text>
-
-      <View style={styles.bezel}>
-        <View style={styles.lcd}>
-          <View style={[styles.header, { width: boardW }]}>
-            <Text style={styles.lcdText}>{pad(status === 'ready' ? 0 : g.score)}</Text>
-            <Text style={styles.lcdText}>HI {pad(best)}</Text>
-          </View>
-          <View
-            onTouchStart={onTouchStart}
-            onTouchEnd={onTouchEnd}
-            style={[
-              styles.board,
-              { width: boardW + 4, height: boardH + 4 },
-              !settings.walls && styles.boardDashed,
-            ]}
-          >
-            {showSnake && g.snake.map((s, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.pixel,
-                  { left: s.x * cell + 1, top: s.y * cell + 1, width: cell - 2, height: cell - 2 },
-                  i === 0 && { borderRadius: 2 },
-                ]}
-              />
-            ))}
-            {status !== 'ready' && (
-              <View
-                style={[
-                  styles.food,
-                  {
-                    left: g.food.x * cell + cell * 0.2,
-                    top: g.food.y * cell + cell * 0.2,
-                    width: cell * 0.6,
-                    height: cell * 0.6,
-                  },
-                ]}
-              />
-            )}
-
-            {status === 'ready' && (
-              <View style={styles.overlay}>
-                <Text style={styles.title}>SNAKE</Text>
-                <View style={styles.row}>
-                  <Pressable style={styles.lcdBtn} onPress={() => setSettings({ ...settings, level: Math.max(1, settings.level - 1) })}>
-                    <Text style={styles.lcdText}>◀</Text>
-                  </Pressable>
-                  <Text style={[styles.lcdText, { width: 90, textAlign: 'center' }]}>Level {settings.level}</Text>
-                  <Pressable style={styles.lcdBtn} onPress={() => setSettings({ ...settings, level: Math.min(9, settings.level + 1) })}>
-                    <Text style={styles.lcdText}>▶</Text>
-                  </Pressable>
-                </View>
-                <Pressable style={styles.lcdBtn} onPress={() => setSettings({ ...settings, walls: !settings.walls })}>
-                  <Text style={styles.lcdText}>Walls: {settings.walls ? 'on' : 'off'}</Text>
-                </Pressable>
-                <Pressable style={[styles.lcdBtn, styles.startBtn]} onPress={center}>
-                  <Text style={styles.lcdText}>Start</Text>
-                </Pressable>
-              </View>
-            )}
-
-            {status === 'paused' && (
-              <View style={styles.overlay}>
-                <Text style={styles.title}>PAUSED</Text>
-                <Text style={styles.lcdSmall}>Tap or press 5</Text>
-              </View>
-            )}
-
-            {status === 'over' && blinkOn && (
-              <View style={[styles.overlay, { backgroundColor: 'transparent' }]}>
-                <View style={styles.overBox}>
-                  <Text style={styles.title}>GAME OVER</Text>
-                  <Text style={styles.lcdText}>Score: {g.score}</Text>
-                  {g.score > 0 && g.score >= best && <Text style={styles.lcdSmall}>New high score!</Text>}
-                  <Pressable style={[styles.lcdBtn, styles.startBtn]} onPress={() => setStatus('ready')}>
-                    <Text style={styles.lcdText}>Menu</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-          </View>
-          <Text style={styles.lcdSmall}>Swipe on the screen or use 2 4 6 8</Text>
+    <View style={[styles.root, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+      <View style={[styles.bezel, { width: boardW + 28 }]}>
+        <View style={styles.scoreRow}>
+          <Text style={styles.score}>{String(g.score).padStart(4, '0')}</Text>
+          <Text style={styles.best}>LV {level(g.score)}  ·  BEST {String(shownBest).padStart(4, '0')}</Text>
+        </View>
+        <View {...pan.panHandlers} style={[styles.board, { width: boardW, height: boardH }]}>
+          {/* faint pixel grid */}
+          {Array.from({ length: ROWS }).map((_, y) =>
+            y % 2 === 0 ? <View key={y} style={{ position: 'absolute', left: 0, right: 0, top: y * cell, height: cell, backgroundColor: LCD_DIM, opacity: 0.25 }} /> : null,
+          )}
+          <View style={[styles.food, { left: g.food.x * cell + cell * 0.2, top: g.food.y * cell + cell * 0.2, width: cell * 0.6, height: cell * 0.6 }]} />
+          {g.snake.map((p, i) => (
+            <View
+              key={i}
+              style={{
+                position: 'absolute',
+                left: p.x * cell + 1,
+                top: p.y * cell + 1,
+                width: cell - 2,
+                height: cell - 2,
+                backgroundColor: `hsl(${(i * 24 + g.ticks * 8) % 360}, 90%, ${i === 0 ? 45 : 52}%)`,
+                borderWidth: i === 0 ? 2 : 0,
+                borderColor: DARK,
+                borderRadius: i === 0 ? cell * 0.3 : 2,
+              }}
+            />
+          ))}
+          {status !== 'playing' && (
+            <View style={styles.overlay} pointerEvents="none">
+              <Text style={styles.overlayTitle}>{status === 'over' ? 'GAME OVER' : status === 'paused' ? 'PAUSED' : 'SNAKE'}</Text>
+              {status === 'over' && g.score > 0 && g.score >= best && <Text style={styles.overlayLine}>New best!</Text>}
+              <Text style={styles.overlayLine}>{status === 'paused' ? 'Tap to carry on' : 'Swipe or tap to start'}</Text>
+            </View>
+          )}
         </View>
       </View>
 
-      <View style={styles.keypad}>
-        {keys.map(k => (
-          <Pressable
-            key={k.label}
-            onPressIn={k.onPress}
-            style={({ pressed }) => [styles.key, pressed && k.onPress && styles.keyPressed]}
-          >
-            <Text style={styles.keyLabel}>{k.label}</Text>
-            {k.sub ? <Text style={styles.keySub}>{k.sub}</Text> : null}
-          </Pressable>
-        ))}
+      <View style={styles.controls}>
+        <View style={styles.dpad}>
+          <Pad dir="up" onPress={steer} style={{ left: 56, top: 0 }} />
+          <Pad dir="left" onPress={steer} style={{ left: 0, top: 56 }} />
+          <Pad dir="right" onPress={steer} style={{ left: 112, top: 56 }} />
+          <Pad dir="down" onPress={steer} style={{ left: 56, top: 112 }} />
+          <View style={[styles.padCenter]} />
+        </View>
+        <Pressable
+          onPress={() => (status === 'playing' ? setStatus('paused') : start())}
+          style={({ pressed }) => [styles.action, pressed && { transform: [{ scale: 0.94 }] }]}
+        >
+          <Text style={styles.actionText}>{status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : status === 'over' ? 'Again' : 'Start'}</Text>
+        </Pressable>
       </View>
     </View>
   )
 }
 
+const ARROW: Record<Dir, string> = { up: '▲', down: '▼', left: '◀', right: '▶' }
+
+function Pad({ dir, onPress, style }: { dir: Dir; onPress: (d: Dir) => void; style: object }) {
+  return (
+    <Pressable
+      onPressIn={() => onPress(dir)}
+      accessibilityLabel={dir}
+      style={({ pressed }) => [styles.pad, style, pressed && { backgroundColor: '#11140E' }]}
+    >
+      <Text style={styles.padArrow}>{ARROW[dir]}</Text>
+    </Pressable>
+  )
+}
+
 const styles = StyleSheet.create({
-  phone: { flex: 1, backgroundColor: BG, alignItems: 'center', paddingHorizontal: 16 },
-  brand: { color: '#c9d2e0', fontSize: 18, fontWeight: '800', letterSpacing: 4, marginBottom: 10 },
-  bezel: { backgroundColor: '#0f1828', borderRadius: 18, padding: 10 },
-  lcd: { backgroundColor: LCD, borderRadius: 8, padding: 8, alignItems: 'center' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  lcdText: { color: INK, fontSize: 16, fontWeight: '700', fontFamily: 'monospace' },
-  lcdSmall: { color: INK, fontSize: 12, marginTop: 6, fontFamily: 'monospace' },
-  board: { borderWidth: 2, borderColor: INK, position: 'relative', overflow: 'hidden' },
-  boardDashed: { borderStyle: 'dashed' },
-  pixel: { position: 'absolute', backgroundColor: INK },
-  food: { position: 'absolute', backgroundColor: INK, transform: [{ rotate: '45deg' }] },
-  overlay: {
-    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: LCD,
-  },
-  overBox: { backgroundColor: LCD, borderWidth: 2, borderColor: INK, padding: 12, alignItems: 'center' },
-  title: { color: INK, fontSize: 26, fontWeight: '900', letterSpacing: 3, marginBottom: 8, fontFamily: 'monospace' },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  lcdBtn: { paddingHorizontal: 10, paddingVertical: 6 },
-  startBtn: { borderWidth: 2, borderColor: INK, marginTop: 6, paddingHorizontal: 20 },
-  keypad: { flexDirection: 'row', flexWrap: 'wrap', width: 300, marginTop: 24, justifyContent: 'space-between' },
-  key: {
-    width: 90, height: 54, marginBottom: 10, borderRadius: 27, backgroundColor: '#d9dee6',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  keyPressed: { backgroundColor: '#9aa6b8' },
-  keyLabel: { fontSize: 20, fontWeight: '700', color: '#1f2f4a' },
-  keySub: { fontSize: 11, color: '#4a5a75', marginTop: -2 },
+  root: { flex: 1, backgroundColor: SHELL, alignItems: 'center', justifyContent: 'space-between' },
+  bezel: { backgroundColor: '#4A4F55', borderRadius: 18, borderBottomRightRadius: 44, padding: 14, paddingTop: 10 },
+  scoreRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 2, paddingBottom: 8 },
+  score: { fontFamily: MONO, fontSize: 22, fontWeight: '700', color: '#E4E8D6', letterSpacing: 2 },
+  best: { fontFamily: MONO, fontSize: 12, color: '#AEB3A2', letterSpacing: 1.5 },
+  board: { backgroundColor: LCD, borderRadius: 4, overflow: 'hidden' },
+  food: { position: 'absolute', backgroundColor: DARK, transform: [{ rotate: '45deg' }] },
+  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(155,179,76,0.72)' },
+  overlayTitle: { fontFamily: MONO, fontSize: 32, fontWeight: '900', color: DARK, letterSpacing: 4 },
+  overlayLine: { fontFamily: MONO, fontSize: 13, color: DARK, marginTop: 8 },
+
+  controls: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: 12 },
+  dpad: { width: 168, height: 168 },
+  pad: { position: 'absolute', width: 56, height: 56, backgroundColor: '#24282B', alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  padCenter: { position: 'absolute', left: 56, top: 56, width: 56, height: 56, backgroundColor: '#24282B' },
+  padArrow: { color: '#5D646A', fontSize: 18 },
+  action: { width: 86, height: 86, borderRadius: 43, backgroundColor: '#8E1F4A', alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-18deg' }] },
+  actionText: { fontFamily: MONO, color: '#F1E4EA', fontSize: 14, fontWeight: '700', letterSpacing: 1 },
 })
+
+// ───────────────────────── Library icon ─────────────────────────
+
+type LibraryApp = { title: string; screen: string; category: string; Icon: ComponentType<{ size: number }> }
+
+const ICON_SNAKE: Pt[] = [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 3, y: 3 }, { x: 2, y: 3 }, { x: 1, y: 3 }, { x: 1, y: 4 }]
+
+function AppIcon({ size }: { size: number }) {
+  const c = size / 6.4
+  const o = (size - c * 5) / 2
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.24, backgroundColor: LCD, overflow: 'hidden' }}>
+      {ICON_SNAKE.map((p, i) => (
+        <View key={i} style={{ position: 'absolute', left: o + p.x * c, top: o + p.y * c - c * 0.5, width: c - 1, height: c - 1, backgroundColor: i === ICON_SNAKE.length - 1 ? DARK : MID, borderRadius: 1 }} />
+      ))}
+      <View style={{ position: 'absolute', left: o + 4 * c + c * 0.2, top: o + 4 * c - c * 0.3, width: c * 0.6, height: c * 0.6, backgroundColor: DARK, transform: [{ rotate: '45deg' }] }} />
+    </View>
+  )
+}
 
 export default {
   name: 'snake',
   inject: ['ui'],
   apply(ctx: Context) {
-    ctx.ui.screen('home', Snake, { background: BG })
+    ctx.ui.screen('snake', Snake, { title: 'Snake', background: SHELL })
+    const apps = ctx.ui.store<Record<string, LibraryApp>>('library.apps', {})
+    // Put this app in the library. Updates replace the entry; it is never removed, so swapping
+    // in a new version can't make the app disappear.
+    const entry: LibraryApp = { title: 'Snake', screen: 'snake', category: 'Games', Icon: AppIcon }
+    apps.set((a) => ({ ...a, 'snake': entry }))
   },
 }

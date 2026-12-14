@@ -15,12 +15,18 @@ export function Onboarding() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   // In the UI's language, prompts included: a Dutch starter makes a Dutch app.
-  const starters: { label: string; prompt?: string }[] = [
+  const starters: { label: string; prompt: string }[] = [
     { label: t('A list I can tick off'), prompt: t('Make me a simple list where I can add things and tick them off.') },
-    { label: t('A page for my club'), prompt: t('Make a page for my club with a name, a short description and a list of members.') },
+    {
+      label: t('A food scanner'),
+      prompt: t(
+        'Make a food scanner. Scan a product’s barcode with the camera, look it up on Open Food Facts and show its name, photo, Nutri-Score and nutrition facts per 100 g. Keep a list of my recent scans that I can tap to see again.',
+      ),
+    },
     { label: t('A small game'), prompt: t('Make a small, simple game I can play with one thumb.') },
-    { label: t('Something else…') },
   ];
+  // Not a starter: it opens the chat to type your own, so it looks different from the starters.
+  const other = t('Something new…');
   const start = (prompt?: string) => {
     if (prompt) sendMessage(prompt);
     openSheet('chat');
@@ -44,6 +50,16 @@ export function Onboarding() {
             </Pressable>
           </Animated.View>
         ))}
+        <Animated.View entering={FadeInDown.delay(60 * starters.length).duration(260)}>
+          <Pressable
+            onPress={() => start()}
+            disabled={!!s.progress}
+            style={({ pressed }) => [styles.option, styles.other, pressed && styles.pressed, !!s.progress && styles.disabled]}
+            accessibilityRole="button">
+            <Text style={[type.bodyStrong, styles.flex, styles.otherText]}>{other}</Text>
+            <ChevronRight color={color.accent} />
+          </Pressable>
+        </Animated.View>
       </View>
     </View>
   );
@@ -61,6 +77,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: 14,
   },
+  other: { backgroundColor: color.accentSoft },
+  otherText: { color: color.accent },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.5 },
 });
