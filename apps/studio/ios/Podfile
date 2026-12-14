@@ -5,7 +5,15 @@ require Pod::Executable.execute_command('node', ['-p',
     {paths: [process.argv[1]]},
   )', __dir__]).strip
 
-platform :ios, '15.5' # ML Kit barcode scanning (vision-camera) needs 15.5
+# The lowest iOS version, generated from the native package table (shapeshift native-files):
+# one file per target this project builds; the Pods are built for the highest of them.
+require 'json'
+ios_versions = Dir[File.join(__dir__, 'Podfile.properties.*.json')].map { |f| JSON.parse(File.read(f))['ios.deploymentTarget'] }
+raise 'No Podfile.properties.<target>.json: run shapeshift native-files' if ios_versions.empty?
+platform :ios, ios_versions.max_by { |v| Gem::Version.new(v) }
+
+# Export builds the export variant (docs/export.md §4.3): a release build with its own xcconfig.
+project 'ShapeshiftStudio', 'Debug' => :debug, 'Release' => :release, 'Export' => :release
 prepare_react_native_project!
 
 linkage = ENV['USE_FRAMEWORKS']
