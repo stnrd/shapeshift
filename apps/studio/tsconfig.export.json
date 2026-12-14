@@ -1,0 +1,12 @@
+{
+  // An export build (docs/export.md §4.3): X.export.tsx wins over X.tsx, as in Metro's export mode,
+  // and plugins' '@shapeshift/runtime' is the plugin API. Only the files the app root reaches are
+  // checked; __tests__/export.test.ts also checks that no Studio-only file is among them.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "moduleSuffixes": [".export", ""],
+    "paths": { "@shapeshift/runtime": ["../../packages/runtime/src/plugin-api.ts"] }
+  },
+  "include": [],
+  "files": ["src/App.tsx"]
+}

@@ -5,7 +5,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./core": "./src/core.ts",
+    "./plugin-api": "./src/plugin-api.ts"
   },
   "scripts": {
     "test": "vitest run",
