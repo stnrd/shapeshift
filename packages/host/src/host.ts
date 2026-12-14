@@ -4,6 +4,7 @@
 //   plugins/<name>/index.tsx     one plugin per folder
 //   shapeshift.json              { fingerprint: { runtime, rn, hermes, native } } this project expects
 //   plugins.lock.json            name -> content hash of the compiled plugin (committed)
+//   plugins.sources.json         name -> git tree of plugins/<name>/ for that version (committed)
 //   .shapeshift/cache/<hash>.js  compiled code + .map, content-addressed (not committed)
 //   .shapeshift/devices.json     paired devices and their secrets (not committed), unless the host
 //                                has several projects (projects.ts): then they are kept outside
@@ -36,7 +37,7 @@ import { basename, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
 import { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
-import { LOCK_FILE, pluginSetKey, readPluginSet, writePluginSet } from './plugin-set.ts';
+import { LOCK_FILE, pluginSetKey, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
@@ -136,6 +137,7 @@ export async function createHost({
       git('init', '-q', '-b', 'main');
       writeFileSync(join(dir, '.gitignore'), '.shapeshift/\nnode_modules/\n.opencode/\n');
       if (!existsSync(join(dir, LOCK_FILE))) writePluginSet(dir, {});
+      writePluginSources(dir, readPluginSources(dir));
       git('add', '-A');
       git('commit', '-q', '-m', 'init');
     }
@@ -326,9 +328,17 @@ export async function createHost({
       const results = await compileAll();
       for (const [name, errs] of Object.entries(hold)) if (results[name]?.ok) results[name] = { ok: false, errors: errs, held: true };
       const lock = readLock();
-      for (const [name, r] of Object.entries(results)) if (r.ok) lock[name] = r.hash;
+      const sources = readPluginSources(dir);
+      if (existsSync(join(dir, 'plugins'))) git('add', '-A', 'plugins'); // write-tree reads the index
+      for (const [name, r] of Object.entries(results)) {
+        if (!r.ok) continue;
+        lock[name] = r.hash;
+        sources[name] = git('write-tree', `--prefix=plugins/${name}/`);
+      }
       for (const name of Object.keys(lock)) if (!pluginNames().includes(name)) delete lock[name];
+      for (const name of Object.keys(sources)) if (!(name in lock)) delete sources[name];
       writePluginSet(dir, lock);
+      writePluginSources(dir, sources);
       const sha = commit(`turn ${turn ?? '?'}: ${prompt.split('\n')[0]!.slice(0, 72)}`, {
         'Shapeshift-Turn': turn,
         'Shapeshift-Session': session,
@@ -397,6 +407,7 @@ export async function createHost({
       rmSync(join(dir, 'plugins'), { recursive: true, force: true });
       mkdirSync(join(dir, 'plugins'), { recursive: true });
       writePluginSet(dir, {});
+      writePluginSources(dir, {});
       const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });
       pushState({ force: true });
       return { commit: sha };
