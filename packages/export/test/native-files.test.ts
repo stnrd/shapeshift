@@ -144,12 +144,20 @@ describe('nativeFiles for the Studio', () => {
     expect(generated).toEqual(checkedIn.sort());
   });
 
+  it("uses the ids in the Studio's Xcode project and Gradle build", () => {
+    const pbxproj = readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio.xcodeproj', 'project.pbxproj'), 'utf8');
+    const gradle = readFileSync(join(STUDIO, 'android', 'app', 'build.gradle'), 'utf8');
+    const ids = [...pbxproj.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map((m) => m[1]);
+    expect(new Set(ids)).toEqual(new Set([STUDIO_APP.bundleId]));
+    expect(gradle).toContain(`applicationId "${STUDIO_APP.androidId}"`);
+  });
+
   it('uses the Studio ids, the barcode scanner’s iOS version and no team', () => {
-    expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.stenraadschelders.shapeshiftstudio\n');
+    expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.getshapeshift.shapeshiftstudio\n');
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('IPHONEOS_DEPLOYMENT_TARGET = 15.5\n');
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).not.toContain('DEVELOPMENT_TEAM');
     expect(JSON.parse(file(files, 'ios/Podfile.properties.studio.json'))).toEqual({ 'ios.deploymentTarget': '15.5' });
-    expect(file(files, 'android/app/shapeshift.studio.properties')).toContain('applicationId=com.shapeshiftstudio\n');
+    expect(file(files, 'android/app/shapeshift.studio.properties')).toContain('applicationId=com.getshapeshift.shapeshiftstudio\n');
   });
 });
 
