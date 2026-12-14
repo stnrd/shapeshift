@@ -10,22 +10,36 @@ import { join, relative } from 'path';
 const ROOT = join(__dirname, '..');
 const REPO = join(ROOT, '../..');
 
-const STUDIO_ONLY = [
-  /^apps\/studio\/src\/studio-shell\.tsx$/,
-  /^apps\/studio\/src\/(state|demo|i18n)\//,
-  /^apps\/studio\/src\/ui\/(sheet|screens|components)\//,
-  /^apps\/studio\/src\/platform\/(?!data-storage\.ts$)/,
-  /^packages\/runtime\/src\/(?!core\.ts$|data\.ts$|plugin-api\.ts$)/,
-];
+// What an export leaves out (package.json "shapeshift.studioOnly"), and the runtime files it doesn't
+// copy (packages/runtime/src apart from the core).
+const { files: studioOnly } = require('../package.json').shapeshift.studioOnly as { files: string[] };
+const isStudioOnly = (f: string) => studioOnly.some((s) => f === `apps/studio/${s}` || f.startsWith(`apps/studio/${s}/`));
+const RUNTIME_LEFT_OUT = /^packages\/runtime\/src\/(?!core\.ts$|data\.ts$|plugin-api\.ts$)/;
+// Shared only when the app uses the web view: plugins get it instead of react-native-webview.
+const WHEN_USED = ['apps/studio/src/platform/webview.tsx'];
 
-it('reaches no Studio-only file from the app root', () => {
+const exportGraph = () => {
   const tsc = join(REPO, 'node_modules', 'typescript', 'bin', 'tsc');
   const out = execFileSync(process.execPath, [tsc, '-p', join(ROOT, 'tsconfig.export.json'), '--listFilesOnly'], { encoding: 'utf8' });
-  const files = out
+  return out
     .split('\n')
     .filter((f) => f && !f.includes('node_modules'))
     .map((f) => relative(REPO, f));
+};
+
+it('reaches no Studio-only file from the app root', () => {
+  const files = exportGraph();
   expect(files).toContain('apps/studio/src/studio-shell.export.tsx');
   expect(files).toContain('packages/runtime/src/core.ts');
-  expect(files.filter((f) => STUDIO_ONLY.some((re) => re.test(f)))).toEqual([]);
+  expect(files.filter((f) => isStudioOnly(f) || RUNTIME_LEFT_OUT.test(f))).toEqual([]);
+});
+
+it('knows every source file: in the export, or listed as Studio-only', () => {
+  const inExport = new Set(exportGraph());
+  const all = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'src'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean)
+    .map((f) => `apps/studio/${f}`);
+  const unknown = all.filter((f) => !inExport.has(f) && !isStudioOnly(f) && !WHEN_USED.includes(f) && !/\.export\.tsx?$/.test(f));
+  expect(unknown).toEqual([]);
 });
