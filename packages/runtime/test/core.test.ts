@@ -8,6 +8,7 @@ import React from 'react';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it } from 'vitest';
 import { createCore, memoryBackend } from '../src';
+import * as pluginApi from '../src/plugin-api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -81,5 +82,11 @@ describe('core', () => {
   it('has no loader code, so an exported app has none either (B-3)', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'core.ts'), 'utf8');
     expect(src).not.toMatch(/new Function|\beval\(|WebSocket|shapeshift:\/\/|from '\.\/(loader|device|runtime)'/);
+  });
+
+  it("gives exported plugins the same API as the Studio's loader", async () => {
+    const { core } = await bootCore();
+    const exported = Object.keys(pluginApi).filter((k) => k !== 'bindPluginApi');
+    expect(exported.sort()).toEqual(Object.keys(core.pluginApi).sort());
   });
 });
