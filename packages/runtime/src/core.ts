@@ -28,6 +28,8 @@ import type * as ReactModule from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createData, isNewerDataError, type DataBackend, type DataOptions, type NewerDataError, type SetValue } from './data';
 
+export type { DataBackend, DataOptions, SetValue } from './data';
+
 type Unsubscribe = () => void;
 
 export interface ShellStore<T> {
