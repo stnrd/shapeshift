@@ -15,7 +15,7 @@ import { demoScript } from '../src/demo/script';
 import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '../src/state/events';
 import { dismissToast, getState, update } from '../src/state/store';
 
-const NO_PAUSES = { start: 0, think: 0, write: 0, word: 0, undo: 0 };
+const NO_PAUSES = { think: 0, write: 0, word: 0, undo: 0 };
 // The food scanner's camera, on a phone without one.
 const native = {
   'react-native-vision-camera': {
@@ -99,12 +99,24 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
   };
 }
 
-/** A phone that pressed "Try the demo" and waited for the opening turn. */
-async function demo() {
-  const p = await phone(new Map(), 'demo');
+/** Once connected, send the opening message (the chat does, after consent) and wait for its turn. */
+async function open(p: Awaited<ReturnType<typeof phone>>) {
+  await waitFor(() => p.client.status.state === 'connected');
+  p.client.chat(demoScript.opening());
   await waitFor(() => p.turnEnds().length === 1 && p.screens().length === 1);
   return p;
 }
+
+/** A phone that pressed "Try the demo", allowed the AI and waited for the opening turn. */
+const demo = async () => open(await phone(new Map(), 'demo'));
+
+it('sends nothing by itself after pairing: the phone sends the opening, after asking for consent', async () => {
+  const p = await phone(new Map(), 'demo');
+  await waitFor(() => p.client.status.state === 'connected');
+  await new Promise((r) => setTimeout(r, 50));
+  expect(p.chat).toEqual([]);
+  expect(p.plugins()).toEqual({});
+});
 
 it('ships bundles that match the plugin sources and the compiler', () => {
   execFileSync('node', ['demo/build.mjs', '--check'], { cwd: join(__dirname, '..'), stdio: 'pipe' });
@@ -195,8 +207,7 @@ it('undoes, redoes and starts fresh like a real host', async () => {
 });
 
 it('stops a turn: nothing changes, and the next message runs', async () => {
-  const p = await phone(new Map(), 'demo', { ...NO_PAUSES, think: 200 });
-  await waitFor(() => p.turnEnds().length === 1 && p.screens().length === 1);
+  const p = await open(await phone(new Map(), 'demo', { ...NO_PAUSES, think: 200 }));
   p.client.chat(SNAKE);
   await waitFor(() => p.chat.some((e) => e.type === 'user' && e.text === SNAKE));
   p.client.stop();
@@ -241,8 +252,7 @@ it('starts a new demo when the phone pairs again', async () => {
   await first.say(SNAKE);
   first.client.close();
   // Unpairing empties the phone's storage; here only the pairing code says it is a new start.
-  const again = await phone(new Map(), 'demo');
-  await waitFor(() => again.turnEnds().length === 1);
+  const again = await open(await phone(new Map(), 'demo'));
   expect(again.history()).toMatchObject({ checkpoints: [{ id: 'demo-1' }], current: 'demo-1' });
 });
 

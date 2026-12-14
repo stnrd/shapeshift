@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { openSheet, sendMessage, useStudio } from '../../state';
+import { openSheet, queueMessage, useStudio } from '../../state';
 import { color, space, type } from '../../theme';
 import { Brand, ChevronRight } from '../components';
 
@@ -28,7 +28,7 @@ export function Onboarding() {
   // Not a starter: it opens the chat to type your own, so it looks different from the starters.
   const other = t('Something new…');
   const start = (prompt?: string) => {
-    if (prompt) sendMessage(prompt);
+    if (prompt) queueMessage(prompt);
     openSheet('chat');
   };
 

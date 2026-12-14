@@ -97,6 +97,11 @@ export interface StudioState {
   pairingTo: string | null; // pairing with a code: the address we're connecting to, until it connects or is rejected
   /** The user allowed their messages to go to the AI agent (asked once, before the first message). */
   aiConsent: boolean;
+  /**
+   * A message the app wrote for the user (a starter, the demo's opening), waiting to be sent from
+   * the chat once it is connected: through the chat's send, so it asks for consent like a typed one.
+   */
+  outbox: string | null;
 }
 
 const initial: StudioState = {
@@ -120,6 +125,7 @@ const initial: StudioState = {
   pairing: false,
   pairingTo: null,
   aiConsent: false,
+  outbox: null,
 };
 
 // Kept on globalThis: Metro's Fast Refresh re-runs this module when it is edited, which would
