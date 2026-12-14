@@ -156,6 +156,7 @@ export const nl: Record<string, string> = {
   'About pairing and the demo': 'Over koppelen en de demo',
   'Shapeshift lets you make an app just by chatting, right on this phone. The demo shows you how, no setup needed.': 'Met Shapeshift maak je een app door te chatten, gewoon op deze telefoon. De demo laat zien hoe het werkt, zonder iets in te stellen.',
   'Try the demo': 'Probeer de demo',
+  'Privacy policy': 'Privacybeleid',
   'Make a food scanner: scan a barcode and show the Nutri-Score and nutrition facts': 'Maak een voedselscanner: scan een streepjescode en laat de Nutri-Score en voedingswaarden zien',
   'Make a Snake game, in an app library': 'Maak een Snake-spel, in een appbibliotheek',
   'Make the snake rainbow and faster every 5 points': 'Maak de slang regenboogkleurig en elke 5 punten sneller',

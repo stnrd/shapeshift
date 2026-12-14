@@ -1,6 +1,6 @@
 // Welcome: shown until the phone is paired with a computer (and when the user pairs again).
 import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,8 @@ import { color, radius, space, type } from '../../theme';
 import { Brand, Button, Info } from '../components';
 import { rejectedText } from '../rejected';
 import { Scanner } from './Scanner';
+
+const PRIVACY_URL = 'https://www.getshapeshift.app/privacy';
 
 export function Welcome() {
   const s = useStudio();
@@ -42,7 +44,12 @@ export function Welcome() {
         {info ? (
           <Animated.View entering={FadeInDown.duration(200)} style={styles.info}>
             <Text style={type.small}>{t('Shapeshift lets you make an app just by chatting, right on this phone. The demo shows you how, no setup needed.')}</Text>
-            <Button label={t('Try the demo')} onPress={startDemo} disabled={connecting} testID="welcome-demo" />
+            <View style={styles.infoActions}>
+              <Button label={t('Try the demo')} onPress={startDemo} disabled={connecting} testID="welcome-demo" />
+              <Pressable onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} hitSlop={8} accessibilityRole="link" testID="welcome-privacy">
+                <Text style={[type.small, styles.privacy]}>{t('Privacy policy')}</Text>
+              </Pressable>
+            </View>
           </Animated.View>
         ) : null}
         <Text style={type.display}>{t('Describe an app. Watch it appear on this phone.')}</Text>
@@ -158,6 +165,8 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   info: { backgroundColor: color.raised, borderRadius: radius.card, padding: space.lg, gap: space.md, alignItems: 'flex-start' },
+  infoActions: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  privacy: { color: color.muted, textDecorationLine: 'underline' },
   steps: { gap: space.md },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center' },
