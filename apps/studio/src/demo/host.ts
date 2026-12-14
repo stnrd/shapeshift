@@ -23,7 +23,7 @@ export type Response<App> = { app: App; plugin: string; title: string; details: 
 export interface Script<App> {
   /** The app before the first change, and after starting fresh. */
   empty: App;
-  /** The message the demo sends by itself right after pairing. */
+  /** The demo's first message: the phone sends it after pairing (Welcome), once the user consents. */
   opening(): string;
   /** The plugins of an app: name -> compiled code. */
   plugins(app: App): Record<string, Bundle>;
@@ -59,7 +59,7 @@ export interface DemoHostOptions<App> {
 }
 
 // A short, fixed stand-in for the agent's work: long enough to see the progress card.
-const PACE = { start: 700, think: 1500, write: 2200, word: 25, undo: 600 };
+const PACE = { think: 1500, write: 2200, word: 25, undo: 600 };
 const PING_MS = 10_000; // the device reconnects after 30 s without a message
 const KEY = 'demo';
 
@@ -258,11 +258,6 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
         sendState();
         sendHistory();
         send({ t: 'chat-snapshot', entries: saved.entries, ...(running && { live: { ...running } }) });
-        if (first) {
-          const mine = pairing;
-          await wait(pace.start);
-          if (mine === pairing) await turn(script.opening());
-        }
         break;
       }
       case 'need':

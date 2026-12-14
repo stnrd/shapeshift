@@ -78,6 +78,13 @@ export function allowAi() {
   saveAiConsent();
 }
 
+/** Send `text` from the chat when it is connected, asking for consent first (ChatView). */
+export function queueMessage(text: string) {
+  update({ outbox: text });
+}
+
+export const clearOutbox = () => update({ outbox: null });
+
 export function sendMessage(text: string) {
   const command = commandOf(text);
   if (command) {

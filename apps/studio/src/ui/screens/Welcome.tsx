@@ -4,8 +4,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { DEMO_TOKEN, DEMO_URL } from '../../demo';
-import { DEFAULT_URL, openSheet, pair, showPairing, useStudio } from '../../state';
+import { DEMO_TOKEN, DEMO_URL, demoOpening } from '../../demo';
+import { DEFAULT_URL, openSheet, pair, queueMessage, showPairing, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Brand, Button, Info } from '../components';
 import { rejectedText } from '../rejected';
@@ -22,10 +22,11 @@ export function Welcome() {
   const [info, setInfo] = useState(false);
   const rejected = s.rejected;
   const connecting = !!s.pairingTo;
-  // The demo is a pairing like any other, with a host inside the app. It opens in the chat, where
-  // that host sends the first message by itself.
+  // The demo is a pairing like any other, with a host inside the app. It opens in the chat, which
+  // sends the opening message once connected, after asking for consent like any first message.
   const startDemo = () => {
     openSheet('chat');
+    queueMessage(demoOpening());
     pair(DEMO_URL, DEMO_TOKEN);
   };
 

@@ -15,3 +15,6 @@ export const isDemoUrl = (url: string) => url === DEMO_URL;
 const hot = ((globalThis as any).__shapeshiftDemo ??= {}) as { host?: ReturnType<typeof createDemoHost> };
 
 export const connectDemo = () => (hot.host ??= createDemoHost({ script: demoScript, store: deviceStore })).connect();
+
+/** The demo's first message, in the UI's language: Welcome queues it when the demo starts. */
+export const demoOpening = () => demoScript.opening();

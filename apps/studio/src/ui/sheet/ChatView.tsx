@@ -21,7 +21,7 @@ import {
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
-import { allowAi, attachImages, commandSuggestions, isCommand, needsAiConsent, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
+import { allowAi, attachImages, clearOutbox, commandSuggestions, isCommand, needsAiConsent, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
 import { tShared } from '../../i18n';
 import { color, radius, space, type } from '../../theme';
 import { Markdown } from '../markdown/Markdown';
@@ -60,6 +60,21 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
       return;
     }
     if (sendMessage(msg)) setDraft('');
+  };
+
+  // A message the app queued (a starter, the demo's opening) goes out like a typed one.
+  const outbox = s.outbox;
+  useEffect(() => {
+    if (outbox === null || !connected || busy) return;
+    clearOutbox();
+    send(outbox);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox, connected, busy]);
+
+  // "Not now" keeps the message: in the input when nothing else is typed, to send later.
+  const cancel = () => {
+    if (asking && !draft.trim()) setDraft(asking);
+    setAsking(null);
   };
 
   const allow = () => {
@@ -203,7 +218,7 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
           )}
         </View>
       </View>
-      {asking !== null ? <AiConsentDialog onCancel={() => setAsking(null)} onAllow={allow} /> : null}
+      {asking !== null ? <AiConsentDialog onCancel={cancel} onAllow={allow} /> : null}
     </View>
   );
 }
