@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "private": true,
   "scripts": {
-    "android": "react-native run-android",
+    "android": "react-native run-android --mode studioDebug",
     "demo:build": "node demo/build.mjs",
     "ios": "react-native run-ios",
     "lint": "eslint .",

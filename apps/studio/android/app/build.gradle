@@ -75,6 +75,28 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * The targets this project builds: shapeshift.<target>.properties -> its properties.
+ */
+def shapeshiftTargets = fileTree(dir: projectDir, include: 'shapeshift.*.properties').files.sort { it.name }.collectEntries { f ->
+    def props = new Properties()
+    f.withInputStream { props.load(it) }
+    [(f.name - 'shapeshift.' - '.properties'): props]
+}
+if (shapeshiftTargets.isEmpty()) throw new GradleException("No shapeshift.<target>.properties in android/app: run shapeshift native-files")
+
+// The export flavor's JS bundle is made in Metro's export mode (metro.config.js). The React Native
+// plugin registers the bundle task in its own onVariants, which runs before this one, so this
+// configuration comes after the plugin's.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.flavorName != "export") return
+        tasks.matching { it.name == "createBundle${variant.name.capitalize()}JsAndAssets" }.configureEach {
+            nodeExecutableAndArgs.set(["env", "SHAPESHIFT_TARGET=export", "node"])
+        }
+    }
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -82,11 +104,32 @@ android {
 
     namespace "com.shapeshiftstudio"
     defaultConfig {
-        applicationId "com.getshapeshift.shapeshiftstudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+    }
+    // The app's id and version, generated from the native package table (shapeshift native-files).
+    // One target (an exported app): they set defaultConfig. More (the Studio project, with studio
+    // and export, docs/export.md §4.3): each is a product flavor, with its manifest and name in
+    // src/<target>/.
+    if (shapeshiftTargets.size() == 1) {
+        def app = shapeshiftTargets.values().first()
+        defaultConfig {
+            applicationId app.applicationId
+            versionCode app.versionCode as int
+            versionName app.versionName
+        }
+    } else {
+        flavorDimensions "target"
+        productFlavors {
+            shapeshiftTargets.each { target, app ->
+                create(target) {
+                    dimension "target"
+                    applicationId app.applicationId
+                    versionCode app.versionCode as int
+                    versionName app.versionName
+                }
+            }
+        }
     }
     signingConfigs {
         debug {
