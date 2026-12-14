@@ -338,9 +338,13 @@ function workspacePatches(repo: string) {
 }
 
 /**
- * Puts the app's identity and the used modules' permissions into the copied native projects. The
- * export has one build configuration, so the generated files (native-files.ts, target export)
- * replace the Studio's values in place; the Studio itself doesn't use them yet (§4.5).
+ * Puts the app's identity and the used modules' permissions into the copied native projects.
+ *
+ * The Studio project builds two targets from files generated per target (native-files.ts, §4.5):
+ * Debug and Release are the Studio (ShapeshiftStudio.studio.xcconfig, the studio flavor), the
+ * Export configuration and the export flavor are the export variant. The exported app builds one
+ * target, its own: the Studio's generated files go, the app's take their place, Debug and Release
+ * use them, and the Export configuration goes. build.gradle makes no flavors for one target.
  */
 function applyNative(out: string, app: AppIdentity, used: string[], warnings: string[]) {
   const { files } = nativeFiles({ app, target: 'export', used, iosTarget: IOS_TARGET });
@@ -350,33 +354,39 @@ function applyNative(out: string, app: AppIdentity, used: string[], warnings: st
     return f;
   };
   const edit = (path: string, fn: (text: string) => string) => writeFileSync(join(out, path), fn(readFileSync(join(out, path), 'utf8')));
-  const setting = (xcconfig: string, key: string) => new RegExp(`^${key} = (.*)$`, 'm').exec(xcconfig)?.[1];
 
-  // iOS
-  writeFileSync(join(out, 'ios', IOS_TARGET, 'Info.plist'), get(`ios/${IOS_TARGET}/Info.export.plist`));
+  // Both targets' generated files go; the app's own are written below.
+  const generated = (f: string) => /(^|\/)(Info|InfoPlist)\.(studio|export)\.(plist|strings)$|\.(studio|export)\.xcconfig$|^ios\/Podfile\.properties\.\w+\.json$|^android\/app\/shapeshift\.\w+\.properties$/.test(f);
+  for (const f of walk(join(out, 'ios')).map((p) => relative(out, p)).filter(generated)) rmSync(join(out, f));
+  for (const f of walk(join(out, 'android', 'app')).map((p) => relative(out, p)).filter(generated)) rmSync(join(out, f));
+  for (const t of ['studio', 'export']) rmSync(join(out, 'android', 'app', 'src', t), { recursive: true, force: true });
+
+  // iOS: the generated xcconfig, Info.plist and Podfile.properties, as they are.
+  for (const [path, content] of Object.entries(files)) {
+    if (!path.startsWith('ios/')) continue;
+    mkdirSync(dirname(join(out, path)), { recursive: true });
+    writeFileSync(join(out, path), content);
+  }
   if (Object.keys(files).some((f) => f.endsWith('InfoPlist.export.strings'))) {
     warnings.push('translated usage strings are not in the Xcode project yet; the app shows the development language’s text');
   }
-  const xcconfig = get(`ios/${IOS_TARGET}.export.xcconfig`);
-  const minIOS = setting(xcconfig, 'IPHONEOS_DEPLOYMENT_TARGET')!;
   edit(`ios/${IOS_TARGET}.xcodeproj/project.pbxproj`, (t) => {
-    t = replaceOnce(t, /PRODUCT_BUNDLE_IDENTIFIER = [^;]+;/g, `PRODUCT_BUNDLE_IDENTIFIER = ${app.bundleId};`, 'PRODUCT_BUNDLE_IDENTIFIER in the Xcode project');
-    t = replaceOnce(t, /MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${app.version};`, 'MARKETING_VERSION in the Xcode project');
-    t = replaceOnce(t, /CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${app.build};`, 'CURRENT_PROJECT_VERSION in the Xcode project');
-    t = replaceOnce(t, /IPHONEOS_DEPLOYMENT_TARGET = [^;]+;/g, `IPHONEOS_DEPLOYMENT_TARGET = ${minIOS};`, 'IPHONEOS_DEPLOYMENT_TARGET in the Xcode project');
-    // The Studio's team signs only the Studio: the user's own team, or none (Xcode asks).
-    return t.replace(/^(\s*)DEVELOPMENT_TEAM = [^;]+;\n/gm, app.team ? `$1DEVELOPMENT_TEAM = ${app.team};\n` : '');
+    // The Export configuration, on the project and the target, and the files only it uses.
+    const ids = [...t.matchAll(/^\t\t(\w{24}) \/\* Export \*\/ = \{\n[^]*?^\t\t\};\n/gm)].map((m) => m[1]!);
+    if (ids.length !== 2) throw new Error(`export: expected an Export configuration on the Xcode project and its target, found ${ids.length}; the Studio changed, update packages/export/src/export.ts`);
+    t = t.replace(/^\t\t\w{24} \/\* Export \*\/ = \{\n[^]*?^\t\t\};\n/gm, '');
+    for (const id of ids) t = t.replace(new RegExp(`^\\t+${id} /\\* Export \\*/,\\n`, 'gm'), '');
+    t = t.replace(new RegExp(`^.*(${IOS_TARGET}\\.export\\.xcconfig|Pods-${IOS_TARGET}\\.export\\.xcconfig|Info\\.export\\.plist).*\\n`, 'gm'), '');
+    // Debug and Release: the app's settings instead of the Studio's.
+    t = replaceOnce(t, new RegExp(`${IOS_TARGET}\\.studio\\.xcconfig`, 'g'), `${IOS_TARGET}.export.xcconfig`, 'the Studio xcconfig in the Xcode project');
+    t = replaceOnce(t, /Info\.studio\.plist/g, 'Info.export.plist', 'Info.studio.plist in the Xcode project');
+    // A team set on the target wins over the xcconfig: the app's team, if any, is in the xcconfig.
+    return t.replace(/^\s*DEVELOPMENT_TEAM = [^;]+;\n/gm, '');
   });
-  edit('ios/Podfile', (t) => replaceOnce(t, /^platform :ios, .*$/m, `platform :ios, '${minIOS}'`, 'the platform line in the Podfile'));
+  edit('ios/Podfile', (t) => replaceOnce(t, /\n# Export builds the export variant[^\n]*\nproject [^\n]*'Export' => :release\n/, '\n', 'the Export configuration in the Podfile'));
 
-  // Android
-  const props = get('android/app/shapeshift.export.properties');
-  const prop = (key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(props)?.[1];
-  edit('android/app/build.gradle', (t) => {
-    t = replaceOnce(t, /applicationId "[^"]*"/, `applicationId "${prop('applicationId')}"`, 'applicationId in android/app/build.gradle');
-    t = replaceOnce(t, /versionCode \d+/, `versionCode ${prop('versionCode')}`, 'versionCode in android/app/build.gradle');
-    return replaceOnce(t, /versionName "[^"]*"/, `versionName "${prop('versionName')}"`, 'versionName in android/app/build.gradle');
-  });
+  // Android: one target, so no flavors; its manifest and name go into src/main.
+  writeFileSync(join(out, 'android/app/shapeshift.export.properties'), get('android/app/shapeshift.export.properties'));
   const manifest = get('android/app/src/export/AndroidManifest.xml');
   const permissions = [...manifest.matchAll(/^\s*<uses-permission [^>]*\/>$/gm)].map((m) => m[0].trim());
   edit('android/app/src/main/AndroidManifest.xml', (t) => {
@@ -386,6 +396,11 @@ function applyNative(out: string, app: AppIdentity, used: string[], warnings: st
   });
   writeFileSync(join(out, 'android/app/src/main/res/values/strings.xml'), get('android/app/src/export/res/values/strings.xml'));
   edit('app.json', (t) => JSON.stringify({ ...(JSON.parse(t) as object), displayName: app.name }, null, 2) + '\n');
+
+  // The Studio is in a pnpm workspace, with node_modules two folders further up than in the export.
+  for (const f of ['android/settings.gradle', 'android/app/build.gradle', `ios/${IOS_TARGET}.xcodeproj/project.pbxproj`]) {
+    edit(f, (t) => replaceOnce(t, /\.\.\/\.\.\/node_modules\//g, 'node_modules/', `the node_modules paths in ${f}`));
+  }
 }
 
 /** Files (relative to `dir`) containing Studio code. */

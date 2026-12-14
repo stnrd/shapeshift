@@ -80,8 +80,8 @@ describe('shapeshift export', () => {
     expect(result.native).not.toContain('react-native-haptic-feedback');
     const pkg = JSON.parse(read('package.json'));
     expect(pkg.dependencies['react-native-vision-camera']).toBe('5.2.4');
-    expect(read('ios/ShapeshiftStudio/Info.plist')).toContain('Lift Log uses the camera');
-    expect(read('ios/ShapeshiftStudio/Info.plist')).not.toMatch(/NSLocalNetworkUsageDescription|CFBundleURLSchemes/);
+    expect(read('ios/ShapeshiftStudio/Info.export.plist')).toContain('Lift Log uses the camera');
+    expect(read('ios/ShapeshiftStudio/Info.export.plist')).not.toMatch(/NSLocalNetworkUsageDescription|CFBundleURLSchemes/);
     expect(read('android/app/src/main/AndroidManifest.xml')).toContain('android.permission.CAMERA');
     expect(read('babel.config.js')).not.toContain('worklets');
     expect(read('src/exported-plugins.ts')).toContain('export const Root = View;');
@@ -89,14 +89,34 @@ describe('shapeshift export', () => {
   });
 
   it("uses the app's identity, not the Studio's", () => {
-    const pbxproj = read('ios/ShapeshiftStudio.xcodeproj/project.pbxproj');
-    expect(pbxproj).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.example.liftlog;');
-    expect(pbxproj).toContain('MARKETING_VERSION = 2.1;');
-    expect(pbxproj).toContain('CURRENT_PROJECT_VERSION = 7;');
-    expect(pbxproj).not.toMatch(/DEVELOPMENT_TEAM|getshapeshift/);
-    expect(read('android/app/build.gradle')).toMatch(/applicationId "com.example.liftlog"[^]*versionCode 7[^]*versionName "2.1"/);
+    const xcconfig = read('ios/ShapeshiftStudio.export.xcconfig');
+    expect(xcconfig).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.example.liftlog\n');
+    expect(xcconfig).toContain('MARKETING_VERSION = 2.1\n');
+    expect(xcconfig).toContain('CURRENT_PROJECT_VERSION = 7\n');
+    expect(xcconfig).toContain('IPHONEOS_DEPLOYMENT_TARGET = 15.1\n'); // React Native's: the camera needs no more
+    expect(read('android/app/shapeshift.export.properties')).toContain('applicationId=com.example.liftlog\nversionCode=7\nversionName=2.1\n');
     expect(read('android/app/src/main/res/values/strings.xml')).toContain('>Lift Log<');
     expect(JSON.parse(read('app.json')).displayName).toBe('Lift Log');
+  });
+
+  it('builds one target, its own: no Studio configuration, flavor or team', () => {
+    const pbxproj = read('ios/ShapeshiftStudio.xcodeproj/project.pbxproj');
+    expect(pbxproj).not.toMatch(/DEVELOPMENT_TEAM|getshapeshift|\.studio\.|\/\* Export \*\//);
+    // Debug and Release, on the project and the target, both on the app's xcconfig.
+    expect([...pbxproj.matchAll(/^\t\t\w{24} \/\* (\w+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;/gm)].map((m) => m[1])).toEqual(['Debug', 'Release', 'Debug', 'Release']);
+    expect(pbxproj.match(/baseConfigurationReference = \w{24} \/\* ShapeshiftStudio\.export\.xcconfig \*\//g)).toHaveLength(2);
+    expect(pbxproj).toContain('path = ShapeshiftStudio/Info.export.plist;');
+    expect(read('ios/Podfile')).not.toContain('Export');
+    for (const f of ['ios/ShapeshiftStudio.studio.xcconfig', 'ios/ShapeshiftStudio/Info.studio.plist', 'ios/ShapeshiftStudio/Info.plist', 'ios/Podfile.properties.studio.json', 'android/app/shapeshift.studio.properties', 'android/app/src/studio', 'android/app/src/export']) {
+      expect(existsSync(join(out, f)), f).toBe(false);
+    }
+    expect(JSON.parse(read('ios/Podfile.properties.export.json'))).toEqual({ 'ios.deploymentTarget': '15.1' });
+  });
+
+  it('finds node_modules in its own folder, not two folders up as in the Studio workspace', () => {
+    expect(read('android/settings.gradle')).toContain('includeBuild("../node_modules/@react-native/gradle-plugin")');
+    expect(read('android/app/build.gradle')).toContain('reactNativeDir = file("../../node_modules/react-native")');
+    expect(read('ios/ShapeshiftStudio.xcodeproj/project.pbxproj')).toContain('REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";');
   });
 
   it('is one commit in a new repo', () => {
