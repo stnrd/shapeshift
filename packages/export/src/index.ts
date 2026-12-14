@@ -8,6 +8,7 @@ export {
   plistFile,
   selectPackages,
   STUDIO_APP,
+  STUDIO_EXPORT_APP,
   type AppIdentity,
   type NativeFiles,
   type NativeFilesOptions,

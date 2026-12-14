@@ -192,6 +192,7 @@ describe('nativeFiles for an export', () => {
         'MARKETING_VERSION = 1.2.0',
         'CURRENT_PROJECT_VERSION = 7',
         'IPHONEOS_DEPLOYMENT_TARGET = 15.1',
+        'SHAPESHIFT_TARGET = export',
         '',
       ].join('\n'),
     );

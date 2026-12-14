@@ -51,6 +51,18 @@ export const STUDIO_APP: AppIdentity = {
   },
 };
 
+/**
+ * The export variant built from the Studio project itself (its Export configuration and export
+ * flavor, docs/export.md §4.3): the export shell without plugins, with its own id so it installs
+ * next to the Studio. A real export uses the app's identity instead.
+ */
+export const STUDIO_EXPORT_APP: AppIdentity = {
+  name: 'Shapeshift Export',
+  bundleId: 'com.getshapeshift.shapeshiftexport',
+  version: '1.0',
+  build: 1,
+};
+
 /** What only the Studio has: the device link on the local network and the pairing link. */
 const STUDIO_SHELL = {
   usage: {
@@ -194,6 +206,8 @@ export function nativeFiles(opts: NativeFilesOptions): NativeFiles {
     `MARKETING_VERSION = ${app.version}`,
     `CURRENT_PROJECT_VERSION = ${app.build}`,
     `IPHONEOS_DEPLOYMENT_TARGET = ${minIOS}`,
+    // Build settings reach the bundle script as environment variables: Metro's export mode.
+    `SHAPESHIFT_TARGET = ${target}`,
     '',
   ].join('\n');
 
