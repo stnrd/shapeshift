@@ -16,6 +16,9 @@ react {
     codegenDir = file("../../../../node_modules/@react-native/codegen")
     //   The cli.js file which is the React Native CLI entrypoint. Default is ../../node_modules/react-native/cli.js
     cliFile = file("../../../../node_modules/react-native/cli.js")
+    //   hermesc, from hermes-compiler. The plugin looks for it next to package.json, but pnpm hoists it
+    //   to the workspace root. %OS-BIN% is filled in by the plugin.
+    hermesCommand = file("../../../../node_modules/hermes-compiler/hermesc/%OS-BIN%/hermesc").path
 
     /* Variants */
     //   The list of variants to that are debuggable. For those we're going to
