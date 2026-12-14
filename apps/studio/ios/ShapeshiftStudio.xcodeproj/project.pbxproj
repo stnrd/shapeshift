@@ -275,12 +275,14 @@
 				DEVELOPMENT_TEAM = UTFNRVR8Z7;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = ShapeshiftStudio/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Shapeshift Studio";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.0.1;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -305,12 +307,14 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = UTFNRVR8Z7;
 				INFOPLIST_FILE = ShapeshiftStudio/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Shapeshift Studio";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.0.1;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
