@@ -1,0 +1,26 @@
+default_platform(:android)
+
+platform :android do
+  desc "Push the Play Store listing (text, icon, graphics) from fastlane/metadata/android"
+  lane :metadata do
+    upload_to_play_store(
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true
+    )
+  end
+
+  # Until the app has passed its first review, Play only accepts draft releases:
+  # bundle exec fastlane android internal status:draft
+  desc "Upload the release AAB to the internal testing track"
+  lane :internal do |options|
+    upload_to_play_store(
+      track: "internal",
+      aab: options[:aab] || "android/app/build/outputs/bundle/release/app-release.aab",
+      release_status: options[:status] || "completed",
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+end

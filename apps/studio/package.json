@@ -11,7 +11,8 @@
     "start": "react-native start",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "store:push": "bundle exec fastlane deliver"
+    "store:push": "bundle exec fastlane deliver",
+    "store:push:android": "bundle exec fastlane android metadata"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

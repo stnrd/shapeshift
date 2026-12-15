@@ -1,0 +1,4 @@
+# Android (supply). The iOS settings live in the Deliverfile.
+package_name("com.getshapeshift.shapeshiftstudio")
+# Google Play service account key; never in the repo. CI points the variable at a temp file.
+json_key_file(ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON_PATH", File.expand_path("~/.config/google-play/service_account.json")))
