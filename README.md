@@ -22,7 +22,9 @@
   <a href="#how-it-works">How it works</a>
 </p>
 
-<!-- TODO: demo GIF here -->
+<p align="center">
+  <img src=".github/assets/demo.gif" width="320" alt="Building a barcode scanner and a snake game on a phone by chatting with Shapeshift" />
+</p>
 
 ## What it is
 
