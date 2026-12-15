@@ -72,6 +72,13 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// The version name is the one in apps/studio/package.json, and must be semver (1.2.3).
+// The version code only goes up: CI passes -PshapeshiftVersionCode=<n>, local builds use 1.
+def studioVersion = new groovy.json.JsonSlurper().parse(file("../../package.json")).version
+if (!(studioVersion ==~ /\d+\.\d+\.\d+/)) {
+    throw new GradleException("apps/studio/package.json version '${studioVersion}' is not semver (1.2.3)")
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -82,8 +89,8 @@ android {
         applicationId "com.getshapeshift.shapeshiftstudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode((project.findProperty('shapeshiftVersionCode') ?: '1') as Integer)
+        versionName studioVersion
     }
     signingConfigs {
         debug {
