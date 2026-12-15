@@ -3,7 +3,7 @@ title: Privacy policy
 description: What Shapeshift Studio does with your data.
 ---
 
-_Last updated: 3 December 2026_
+_Last updated: 15 December 2026_
 
 This policy covers the Shapeshift Studio app and the Shapeshift host ("Shapeshift"), made by Sten
 Raadschelders in the Netherlands.
@@ -20,9 +20,13 @@ we run no servers that your data passes through.
   computer (in `~/.shapeshift`) and on your phone. We never receive them.
 - **To the AI provider you choose.** The host passes your messages and attachments to the coding
   agent you configure (for example OpenCode, Claude Code, Codex, pi or Mistral Vibe), which sends
-  them to its AI provider. That provider's privacy policy applies to that data.
-- **Camera.** The Studio uses the camera to scan the pairing code, to take photos for the chat, and
-  in apps you build that use it. Images stay on your device unless you send them in the chat.
+  them to its AI provider under your own account. That provider's privacy policy applies to that
+  data. The Studio asks for your consent before your first message.
+- **Camera and photos.** The Studio uses the camera to scan the pairing code, to take photos for
+  the chat, and in apps you build that use it. You can also pick photos from your library to add to
+  a message. Images stay on your device unless you send them in the chat.
+- **Apps you build.** An app you build can connect to online services if you ask for it (for
+  example a food scanner that looks up products). That data goes to the service the app uses.
 - **Local network.** The Studio connects to the host on your network to receive your app.
 
 ## Your data, your control

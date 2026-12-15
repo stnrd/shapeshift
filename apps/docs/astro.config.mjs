@@ -14,11 +14,11 @@ export default defineConfig({
       sidebar: [
         {
           label: 'Start here',
-          items: ['guides/getting-started', 'guides/how-it-works'],
+          items: ['guides/getting-started', 'guides/how-it-works', 'guides/demo'],
         },
         {
           label: 'Reference',
-          items: ['reference/host-options'],
+          items: ['reference/host-options', 'reference/commands'],
         },
         {
           label: 'About',

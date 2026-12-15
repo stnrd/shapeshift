@@ -16,14 +16,18 @@ Shapeshift has two parts: the **host** on your computer and the **Studio** app o
 
 ## Checkpoints
 
-Every change is a git commit. In the Studio's **Checkpoints** tab you can go back to any earlier
-one, or undo the last change from the chat.
+Every change is a git commit. Tap **Undo** in the chat to undo the last change, or open the
+**Checkpoints** tab to go back to any earlier one. Your app's data stays when you go back.
+
+## Your app's data
+
+What you enter in your app (notes, scores, settings) is saved on the phone and survives restarts
+and new versions of the app.
 
 ## Projects
 
-Each app is a project: its own folder, git history and data, kept in `~/.shapeshift`. Switch
-between them from the host's terminal with `/project-list`, `/project-new`, `/project-open` and
-`/project-rename`.
+Each app is a project with its own code, checkpoints and data. The host serves one project at a
+time and the phone follows it. See [Commands](/reference/commands/) to switch between them.
 
 ## Native features
 
@@ -32,6 +36,6 @@ permissions: once you allow the camera, the apps you build can use it too.
 
 ## Reaching the host
 
-The device link is plain WebSocket and meant for your own network. To reach the host from
-anywhere, put it behind [Tailscale](https://tailscale.com) or a tunnel, and pass that address with
-`--host` and `--url`.
+The device link is plain WebSocket, meant for your own network. To reach the host from anywhere,
+put it behind [Tailscale](https://tailscale.com) or a tunnel and pass that address with `--host`
+and `--url`.

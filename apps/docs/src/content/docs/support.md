@@ -24,4 +24,8 @@ protocol versions. The message tells you which one to update.
 **The agent doesn't start.** Check that it is installed and on your `PATH`, or point to it with
 `--agent-bin`.
 
-**A change broke my app.** Open the **Checkpoints** tab and go back to an earlier checkpoint.
+**A change broke my app.** Tap **Undo** in the chat, or open the **Checkpoints** tab and go back to
+an earlier checkpoint.
+
+**I want to pair with another computer.** Type `/unpair` in the chat, then scan the new computer's
+QR code.
