@@ -1,0 +1,11 @@
+Shapeshift Studio is the phone side of an open-source developer tool. Normally the user runs the Shapeshift host on their own computer, with a coding agent of their choice, and pairs the phone by scanning a QR code. You don't need a computer to review the app; it has a built-in demo:
+
+1. On the welcome screen, tap the (i) button at the top right.
+2. Tap "Try the demo".
+3. Allow the AI consent prompt. The demo then builds a food scanner from its opening message.
+4. Allow the camera and point it at any food barcode to see its Nutri-Score (data from Open Food Facts). The app library in the demo also has Snake and other small apps.
+5. Open the chat to see the conversation, and use Checkpoints to go back to an earlier version.
+
+About guideline 2.5.2: the apps shown are code written by the user, with their own AI agent, on their own computer. That code stays on their machine, where they can read and edit all of it. The phone only displays the user's own work while they develop it, similar to Expo Go. Apps are not distributed to other users, and there is no store or catalogue of apps. The app's own features do not change: the code it runs never changes the Studio itself.
+
+Data: Shapeshift has no servers and collects no data. Messages go to the user's own computer; the AI consent prompt (guideline 5.1.2) explains where they go from there.

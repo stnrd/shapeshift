@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "store:push": "bundle exec fastlane deliver"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

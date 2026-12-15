@@ -1,0 +1,24 @@
+# App Store metadata, screenshots and age rating for the Studio (fastlane deliver).
+# Push with `pnpm store:push` (or `bundle exec fastlane deliver` in apps/studio). It shows an HTML
+# preview and asks before uploading. It never uploads a build and never submits for review.
+
+app_identifier "com.getshapeshift.shapeshiftstudio"
+platform "ios"
+
+# The metadata goes to the version in package.json; deliver creates it in App Store Connect if needed.
+app_version JSON.parse(File.read(File.expand_path("../package.json", File.dirname(configfile_path))))["version"]
+
+# App Store Connect API key, kept outside the repo. Override with APP_STORE_CONNECT_API_KEY_PATH.
+api_key_path ENV.fetch("APP_STORE_CONNECT_API_KEY_PATH", File.expand_path("~/.appstoreconnect/api_key.json"))
+
+skip_binary_upload true
+submit_for_review false
+automatic_release false
+
+screenshots_path "./fastlane/screenshots"
+overwrite_screenshots true
+
+app_rating_config_path "./fastlane/rating_config.json"
+
+# Precheck can't check in-app purchases when signed in with an API key.
+precheck_include_in_app_purchases false
