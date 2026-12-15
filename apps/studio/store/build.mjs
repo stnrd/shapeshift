@@ -1,5 +1,5 @@
 // Builds the App Store screenshots (iPhone 6.9", 1320x2868) from the raw
-// device captures in ./raw. Run: node apps/studio/store/build.mjs
+// device captures in ./raw, into fastlane/screenshots/en-US for deliver. Run: node apps/studio/store/build.mjs
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -7,7 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, 'screenshots');
+const out = join(here, '../fastlane/screenshots/en-US');
 const tmp = join(here, '.build');
 mkdirSync(out, { recursive: true });
 mkdirSync(tmp, { recursive: true });
