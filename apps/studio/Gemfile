@@ -15,3 +15,6 @@ gem 'logger'
 gem 'benchmark'
 gem 'mutex_m'
 gem 'nkf'
+
+# App Store metadata and screenshots (fastlane deliver). Run with: bundle exec fastlane deliver
+gem 'fastlane'
