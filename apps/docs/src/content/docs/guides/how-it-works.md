@@ -26,8 +26,8 @@ and new versions of the app.
 
 ## Projects
 
-Each app is a project with its own code, checkpoints and data. The host serves one project at a
-time and the phone follows it. See [Commands](/reference/commands/) to switch between them.
+Each app is a [project](/guides/projects/) with its own code, checkpoints, chat and data. The host
+serves one project at a time and the phone follows it.
 
 ## Native features
 
