@@ -1,0 +1,34 @@
+---
+title: Shapeshift
+description: Describe an app. Watch it appear on your phone.
+template: splash
+hero:
+  tagline: Describe an app. Watch it appear on your phone.
+  image:
+    file: ../../assets/icon.png
+  actions:
+    - text: Get started
+      link: /guides/getting-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/stnrd/shapeshift
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="Live on your phone" icon="rocket">
+    Each change is checked and sent to the Studio while you watch. No build, no install, no cable.
+  </Card>
+  <Card title="Bring your own agent" icon="puzzle">
+    OpenCode, Claude Code, Codex, pi or Mistral Vibe, running on your own computer.
+  </Card>
+  <Card title="Undo anything" icon="random">
+    Every change is a checkpoint. Go back to any of them from the phone.
+  </Card>
+  <Card title="Self-hosted" icon="laptop">
+    The host runs on your computer. Your code and your agent stay there.
+  </Card>
+</CardGrid>
