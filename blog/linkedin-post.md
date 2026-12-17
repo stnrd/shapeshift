@@ -8,11 +8,11 @@ Then I asked for a Snake game, and now both sit side by side in an app library o
 
 Meet Shapeshift: an app that builds apps, live, on your phone. 🚀
 
-The backstory: for the last couple of weeks I've been experimenting with Cordis and React Native. It turns out Cordis' plugin system is a perfect fit for React Native — it lets me inject JavaScript code into a running app, on the fly. Combine that with an LLM, and you get an app that can build apps by itself.
+The backstory: I was fascinated by the DeepSeek Harness. It's built on Cordis and uses its own LLM to let you customise it, just by asking. I wanted to bring that experience to mobile.
 
-The idea came from watching the DeepSeek Harness — which uses Cordis underneath — change its own functionality just by prompting it. Impressive. So I wondered: can we do this for React Native too? Can your app become just as fluid?
+So for the last couple of weeks I've been combining Cordis with React Native. Cordis' plugin system turns out to be a perfect fit: it lets me inject JavaScript code into a running app, on the fly. Add an LLM, and you get an app that can build apps by itself.
 
-Turns out it can.
+The first time I saw an app appear on my screen, it was a real wow moment. 🤯
 
 Here's how it works:
 
@@ -30,7 +30,7 @@ Works on both Android and iOS.
 
 Want to get a feel for it first? Open the Studio, tap the info icon on the Welcome screen and choose "Try the demo". No computer needed: it builds a food scanner, a Snake game and fireworks right on your phone. For your own ideas, connect the Studio to the host on your computer, and your agent takes it from there.
 
-It's fully open source (Apache 2.0):
+It's fully open source (Apache 2.0), so you can try it yourself:
 🔗 https://github.com/stnrd/shapeshift
 📖 https://getshapeshift.app
 
@@ -38,7 +38,7 @@ The part I find most interesting: the "compiler" of this loop isn't a build step
 
 What would you build first? 👇
 
-#ReactNative #AIAgents #OpenSource
+#AI #ReactNative #Cordis #AppBuilder
 
 ---
 
@@ -54,8 +54,8 @@ What would you build first? 👇
 
 1. ~~A visual~~ — the demo video on the docs home page (`apps/docs/public/demo.mp4`). It follows the same order as the hook: food scanner, Snake, fireworks. It doesn't show attaching a sketch yet.
 2. ~~License~~ — Apache 2.0.
-3. ~~Personal "why"~~ — DeepSeek Harness / Cordis origin story, woven into the body.
-4. ~~Hashtags~~ — added.
+3. ~~Personal "why"~~ — fascinated by how the DeepSeek Harness uses Cordis and its own LLM to customise itself; brought that to mobile with React Native; the wow moment of seeing apps appear.
+4. ~~Hashtags~~ — #AI #ReactNative #Cordis #AppBuilder.
 5. ~~Try-it-yourself~~ — demo section added.
 6. Before posting: check that export is live and the apps are in the App Store and Google Play, since the post promises both.
 7. Timing — post Tuesday–Thursday morning for a dev audience.
