@@ -20,8 +20,6 @@
   <a href="#how-it-works">How it works</a>
 </p>
 
-<!-- TODO: demo GIF here -->
-
 ## What it is
 
 Shapeshift turns your phone into the place where you build apps. You chat with a coding agent from
