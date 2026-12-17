@@ -34,7 +34,7 @@
     "react-native": "0.88.1",
     "react-test-renderer": "19.3.0",
     "typescript": "^7.0.2",
-    "ws": "^8.22.1"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/babel__core": "^7.20.5",
