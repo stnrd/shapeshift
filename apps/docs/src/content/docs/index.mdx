@@ -5,7 +5,7 @@ template: splash
 hero:
   tagline: Describe an app. Watch it appear on your phone.
   image:
-    file: ../../assets/icon.png
+    html: '<video class="hero-video" src="/demo.mp4" poster="/demo-poster.jpg" autoplay loop muted playsinline controls aria-label="Demo: building a food scanner, a snake game and fireworks on a phone by talking to the agent"></video>'
   actions:
     - text: Get started
       link: /guides/getting-started/
@@ -32,3 +32,14 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     The host runs on your computer. Your code and your agent stay there.
   </Card>
 </CardGrid>
+
+<style>{`
+  .hero-video {
+    display: block;
+    width: 100%;
+    max-width: 300px;
+    margin-inline: auto;
+    border-radius: 1rem;
+    box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.35);
+  }
+`}</style>
