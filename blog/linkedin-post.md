@@ -53,10 +53,9 @@ What would you build first? 👇
 ## Still missing / to consider before publishing
 
 1. ~~A visual~~ — the demo video on the docs home page (`apps/docs/public/demo.mp4`). It follows the same order as the hook: food scanner, Snake, fireworks. It doesn't show attaching a sketch yet.
-2. ~~Concrete example~~ — the food scanner, then Snake, now the hook.
-3. ~~License~~ — Apache 2.0.
-4. ~~Personal "why"~~ — DeepSeek Harness / Cordis origin story, woven into the body.
-5. ~~Hashtags~~ — added.
-6. ~~Try-it-yourself~~ — demo section added.
-7. Before posting: check that export is live and the apps are in the App Store and Google Play, since the post promises both.
-8. Timing — post Tuesday–Thursday morning for a dev audience.
+2. ~~License~~ — Apache 2.0.
+3. ~~Personal "why"~~ — DeepSeek Harness / Cordis origin story, woven into the body.
+4. ~~Hashtags~~ — added.
+5. ~~Try-it-yourself~~ — demo section added.
+6. Before posting: check that export is live and the apps are in the App Store and Google Play, since the post promises both.
+7. Timing — post Tuesday–Thursday morning for a dev audience.
