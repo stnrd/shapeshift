@@ -48,6 +48,9 @@ export const STUDIO_APP: AppIdentity = {
     NSCameraUsageDescription: {
       en: 'Shapeshift Studio uses the camera to scan the pairing code your computer shows, to take a photo to show in the chat, and in the apps you build that use the camera.',
     },
+    NSPhotoLibraryUsageDescription: {
+      en: 'Shapeshift Studio lets you pick photos from your library to add to a chat message, for example a sketch or screenshot of the app you want to build.',
+    },
   },
 };
 
@@ -145,6 +148,8 @@ export function nativeFiles(opts: NativeFilesOptions): NativeFiles {
     CFBundleShortVersionString: '$(MARKETING_VERSION)',
     CFBundleSignature: '????',
     CFBundleVersion: '$(CURRENT_PROJECT_VERSION)',
+    // Only standard HTTPS, so no export compliance documents (App Store Connect asks otherwise).
+    ITSAppUsesNonExemptEncryption: false,
     LSRequiresIPhoneOS: true,
     NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, ...(target === 'studio' ? { NSAllowsLocalNetworking: true } : {}) },
     RCTNewArchEnabled: true,

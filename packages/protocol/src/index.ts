@@ -102,7 +102,12 @@ export const NATIVE_PACKAGES = {
   "react-native-image-picker": {
     version: "8.3.0",
     scope: "studio",
-    ios: { usage: { NSCameraUsageDescription: "{name} uses the camera to take photos." } },
+    ios: {
+      usage: {
+        NSCameraUsageDescription: "{name} uses the camera to take photos.",
+        NSPhotoLibraryUsageDescription: "{name} lets you pick photos from your library.",
+      },
+    },
   },
 } as const satisfies Record<string, NativePackage>;
 
