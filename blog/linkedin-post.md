@@ -1,8 +1,10 @@
 # Shapeshift — LinkedIn post (draft)
 
-I asked my phone to build a snake game. Nokia 3310 style.
+I asked my phone to build a food scanner. Point the camera at a barcode, get the nutrition facts and the Nutri-Score.
 
-About two minutes later it was running. Real, playable, native. 🐍
+About two minutes later it was running. Real camera, real data, native. 🥫
+
+Then I asked for a Snake game, and now both sit side by side in an app library on my phone. 🐍
 
 Meet Shapeshift: an app that builds apps, live, on your phone. 🚀
 
@@ -22,6 +24,8 @@ Seconds later, your app is running for real. Ask for a change, try it, undo it i
 
 And because the Studio ships with a bunch of native modules bundled in — camera, native routing, and much more — the apps your agent writes aren't toy web views. They're real native apps.
 
+You don't even have to put it into words. Attach a photo of a sketch on paper, a whiteboard or a screenshot of an app you like, and the agent builds from that. ✏️
+
 Works on both Android and iOS.
 
 Want to get a feel for it first? Open the Studio, tap the info icon on the Welcome screen and choose "Try the demo". No computer needed: it builds a food scanner, a Snake game and fireworks right on your phone. For your own ideas, connect the Studio to the host on your computer, and your agent takes it from there.
@@ -40,15 +44,16 @@ What would you build first? 👇
 
 ## Notes
 
-- Hook (snake game) from the punchier version; body from the fuller original — hybrid.
+- Hook: the food scanner, then Snake, in the same order as the demo video. Body from the fuller original — hybrid.
 - Short one–two sentence paragraphs with white space, per LinkedIn structure guidelines.
 - Agent list includes Mistral Vibe as requested. pi and Mistral Vibe are coding agents in the terminal, like Claude Code: pi from Mario Zechner, Mistral Vibe from Mistral.
-- The demo video (`apps/docs/public/demo.mp4`) captions the build as "about 1.5 minutes, sped up", so the hook says about two minutes, not 30 seconds.
+- The demo video (`apps/docs/public/demo.mp4`) captions the build as "about 1.5 minutes, sped up", so the hook says about two minutes, not 30 seconds. That caption is on the food scanner build.
+- Images: the chat takes up to 4 photos, from the library or the camera. Every agent gets them, either directly or as files to read, but the model has to be able to see images.
 
 ## Still missing / to consider before publishing
 
-1. ~~A visual~~ — the demo video on the docs home page (`apps/docs/public/demo.mp4`). It opens with the food scanner; Snake comes about halfway, so trim it to start there if the hook stays on Snake.
-2. ~~Concrete example~~ — snake game, Nokia 3310 style, now the hook.
+1. ~~A visual~~ — the demo video on the docs home page (`apps/docs/public/demo.mp4`). It follows the same order as the hook: food scanner, Snake, fireworks. It doesn't show attaching a sketch yet.
+2. ~~Concrete example~~ — the food scanner, then Snake, now the hook.
 3. ~~License~~ — Apache 2.0.
 4. ~~Personal "why"~~ — DeepSeek Harness / Cordis origin story, woven into the body.
 5. ~~Hashtags~~ — added.
