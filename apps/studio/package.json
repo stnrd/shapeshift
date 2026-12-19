@@ -70,6 +70,8 @@
         "README.md",
         "__tests__",
         "demo",
+        "fastlane",
+        "store",
         "jest.config.js",
         "jest.setup.js",
         "tsconfig.export.json",

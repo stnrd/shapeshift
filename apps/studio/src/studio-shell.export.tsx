@@ -27,18 +27,30 @@ const core = createCore({
 });
 bindPluginApi(core);
 
+// One plugin that can't start doesn't keep the others, or the app, from starting.
 const started = (async () => {
-  await core.data.ready;
-  for (const p of plugins) {
-    const fiber = core.root.plugin(p as any);
-    names.set(fiber.uid, p.name);
+  try {
+    await core.data.ready;
+  } catch (e) {
+    console.error('[app] reading the saved data failed:', e);
+  }
+  for (const [name, plugin] of plugins) {
+    let fiber: ReturnType<typeof core.root.plugin> | undefined;
+    try {
+      fiber = core.root.plugin(plugin as any);
+      names.set(fiber.uid, name);
+      await fiber;
+    } catch (e) {
+      console.error(`[app] ${name} failed to start:`, e);
+      await fiber?.dispose();
+    }
   }
 })();
 
 export function Shell() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    started.then(() => setReady(true), (e: unknown) => console.error('[app] starting the plugins failed:', e));
+    started.then(() => setReady(true));
   }, []);
   return <Root style={{ flex: 1 }}>{ready ? <AppNavigator runtime={core} /> : null}</Root>;
 }

@@ -5,12 +5,13 @@ import type { Context } from 'cordis';
 import { View } from 'react-native';
 
 export interface ExportedPlugin {
-  name: string;
+  name?: string;
   inject?: string[];
   apply(ctx: Context): void | Promise<void>;
 }
 
-export const plugins: ExportedPlugin[] = [];
+/** Folder name -> plugin. */
+export const plugins: [string, ExportedPlugin][] = [];
 
 /**
  * The app's root view: GestureHandlerRootView when a plugin uses react-native-gesture-handler,

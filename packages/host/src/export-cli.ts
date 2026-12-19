@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { exportProject, type AppIdentity } from '@shapeshift/export';
+import { checkIdentity, exportProject, type AppIdentity } from '@shapeshift/export';
 import { compilePlugin } from './compiler.ts';
 import type { ProjectConfig } from './host.ts';
 import { openProjects } from './projects.ts';
@@ -63,7 +63,7 @@ export async function exportCommand(args: string[]) {
   try {
     const { dir, name } = findProject(opt.home, opt.project);
     const configFile = join(dir, 'shapeshift.json');
-    const config = JSON.parse(readFileSync(configFile, 'utf8')) as ProjectConfig & { app?: Partial<AppIdentity> };
+    const config = JSON.parse(readFileSync(configFile, 'utf8')) as ProjectConfig;
     const given: Partial<AppIdentity> = {
       ...(opt.name ? { name: opt.name } : {}),
       ...(opt['bundle-id'] ? { bundleId: opt['bundle-id'] } : {}),
@@ -76,6 +76,7 @@ export async function exportCommand(args: string[]) {
     const app: AppIdentity = { name: name, version: '1.0', build: 1, bundleId: '', ...saved };
     if (!app.bundleId) fail('the app needs a bundle id: pass --bundle-id, e.g. --bundle-id com.yourname.' + app.name.toLowerCase().replace(/[^a-z0-9]/g, ''));
     if (!Number.isInteger(app.build) || app.build < 1) fail(`--build must be a whole number from 1, not "${opt.build}"`);
+    checkIdentity(app); // before it is saved
     if (Object.keys(given).length) {
       writeFileSync(configFile, JSON.stringify({ ...config, app: saved }, null, 2) + '\n');
       console.log(`saved the app's identity to ${configFile}`);
@@ -88,7 +89,10 @@ export async function exportCommand(args: string[]) {
       out,
       app,
       repo: REPO,
-      imports: async (entry) => (await compilePlugin(entry, { nativeManifest: config.nativeManifest ?? {} })).imports,
+      imports: async (entry) => {
+        const { imports, files } = await compilePlugin(entry, { nativeManifest: config.nativeManifest ?? {} });
+        return { ...imports, files };
+      },
     });
     console.log(`exported ${app.name} at ${result.checkpoint.slice(0, 8)} to ${result.out}`);
     console.log(`  plugins: ${result.plugins.map((p) => p.name).join(', ')}`);
