@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.export.json",
     "store:push": "bundle exec fastlane deliver"
   },
   "dependencies": {
@@ -63,5 +63,39 @@
   },
   "engines": {
     "node": ">= 22.11.0"
+  },
+  "shapeshift": {
+    "studioOnly": {
+      "files": [
+        "README.md",
+        "__tests__",
+        "demo",
+        "fastlane",
+        "store",
+        "jest.config.js",
+        "jest.setup.js",
+        "tsconfig.export.json",
+        "src/demo",
+        "src/i18n",
+        "src/state",
+        "src/studio-shell.tsx",
+        "src/platform/deeplink.ts",
+        "src/platform/images.ts",
+        "src/platform/native.ts",
+        "src/platform/storage.ts",
+        "src/ui/components",
+        "src/ui/format.ts",
+        "src/ui/markdown",
+        "src/ui/rejected.ts",
+        "src/ui/screens",
+        "src/ui/sheet"
+      ],
+      "packages": [
+        "@noble/hashes",
+        "@react-native/new-app-screen",
+        "i18next",
+        "react-i18next"
+      ]
+    }
   }
 }

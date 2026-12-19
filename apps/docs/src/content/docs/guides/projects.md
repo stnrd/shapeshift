@@ -44,5 +44,7 @@ These act on the current project only:
 - `/clear` starts a new conversation. The app stays as it is.
 - `/reset` removes every plugin, so the app starts from scratch. Undo brings them back.
 
+To turn a project into an app of its own, see [Export your app](/guides/export/).
+
 Projects live in `~/.shapeshift/projects/`. See [Commands](/reference/commands/) for the files on
 disk.
