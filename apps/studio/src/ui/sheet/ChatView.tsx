@@ -24,6 +24,7 @@ import { IMAGE_MAX_COUNT } from '@shapeshift/runtime';
 import { allowAi, attachImages, clearOutbox, commandSuggestions, isCommand, needsAiConsent, removeAttachment, sendMessage, stop, type Item, type SentImage, type StudioState } from '../../state';
 import { tShared } from '../../i18n';
 import { color, radius, space, type } from '../../theme';
+import { sentPictureSize } from './sent-picture-size';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
 import { AgentMessage, AiConsentDialog, ArrowUp, Button, Card, ChangeCard, Chip, Cross, Picture, Plus, ProgressCard, QuestionCard, Spark, Stop } from '../components';
@@ -286,15 +287,14 @@ function ChatItem({ item, s, onRetry }: { item: Item; s: StudioState; onRetry: (
 /** An image in a sent message; a placeholder when this phone doesn't have it (sent elsewhere, or before a restart). */
 function SentPicture({ image }: { image: SentImage }) {
   const { t } = useTranslation();
-  // Wide pictures keep their shape, up to a square; tall ones (phone screenshots) up to 4:3 high.
-  const ratio = image.width && image.height ? Math.min(Math.max(image.width / image.height, 0.6), 1.6) : 0.75;
+  const size = sentPictureSize(image);
   if (!image.uri)
     return (
-      <View style={[styles.sentImage, styles.missing, { aspectRatio: ratio }]} accessibilityLabel={t('Image')}>
+      <View style={[styles.sentImage, styles.missing, size]} accessibilityLabel={t('Image')}>
         <Picture />
       </View>
     );
-  return <Image source={{ uri: image.uri }} style={[styles.sentImage, { aspectRatio: ratio }]} accessibilityLabel={t('Image')} accessibilityIgnoresInvertColors />;
+  return <Image source={{ uri: image.uri }} style={[styles.sentImage, size]} accessibilityLabel={t('Image')} accessibilityIgnoresInvertColors />;
 }
 
 const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
@@ -322,7 +322,7 @@ const styles = StyleSheet.create({
   day: { alignSelf: 'center' },
   meColumn: { alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '82%', gap: 4 },
   meImages: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 },
-  sentImage: { width: 150, borderRadius: 14, backgroundColor: color.raised },
+  sentImage: { borderRadius: 14, overflow: 'hidden', backgroundColor: color.raised },
   missing: { alignItems: 'center', justifyContent: 'center' },
   me: {
     backgroundColor: color.accent,
