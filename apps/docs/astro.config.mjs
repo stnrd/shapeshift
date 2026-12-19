@@ -14,7 +14,7 @@ export default defineConfig({
       sidebar: [
         {
           label: 'Start here',
-          items: ['guides/getting-started', 'guides/how-it-works', 'guides/projects', 'guides/demo'],
+          items: ['guides/getting-started', 'guides/how-it-works', 'guides/projects', 'guides/export', 'guides/demo'],
         },
         {
           label: 'Reference',
