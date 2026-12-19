@@ -10,7 +10,7 @@
 //   target 'export': an exported app, only the "always" packages, the ones its plugins import, and
 //                    what those require
 //
-// Every output file name carries the target, so one project can hold both (the Studio's Export
+// Every output path carries the target, so one project can hold both (the Studio's Export
 // build configuration and flavor, §4.3). Nothing here touches project.pbxproj or build.gradle:
 // those read the generated xcconfig and properties.
 import { NATIVE_PACKAGES, type NativePackage } from '@shapeshift/protocol';
@@ -32,17 +32,19 @@ export interface AppIdentity {
   team?: string;
   /** The languages the app has. The first is the development language. Default ['en']. */
   languages?: string[];
-  /** Usage strings for this app: plist key -> language -> text. Overrides the table's defaults. */
+  /**
+   * Usage strings for this app: plist key -> language -> text. Overrides the table's defaults. A key
+   * no package in the table has (the microphone, for a web view) is added to Info.plist as it is.
+   */
   usage?: Record<string, Record<string, string>>;
 }
 
 /** The Studio itself. */
 export const STUDIO_APP: AppIdentity = {
   name: 'Shapeshift Studio',
-  bundleId: 'com.stenraadschelders.shapeshiftstudio',
-  androidId: 'com.shapeshiftstudio',
-  version: '1.0',
-  build: 1,
+  bundleId: 'com.getshapeshift.shapeshiftstudio',
+  version: '0.0.1',
+  build: 2,
   languages: ['en', 'nl'],
   usage: {
     NSCameraUsageDescription: {
@@ -129,8 +131,11 @@ export function nativeFiles(opts: NativeFilesOptions): NativeFiles {
   const defaults: Record<string, string> = { ...(target === 'studio' ? STUDIO_SHELL.usage : {}) };
   for (const p of used) for (const [key, text] of Object.entries<string>(p.ios?.usage ?? {})) defaults[key] ??= text;
   const usageText = (key: string, lang: string): string | undefined =>
-    app.usage?.[key]?.[lang] ?? (lang === dev ? defaults[key]?.replaceAll('{name}', app.name) : undefined);
-  for (const key of Object.keys(defaults)) {
+    app.usage?.[key]?.[lang] ?? (lang === dev ? defaults[key]?.replaceAll('{name}', () => app.name) : undefined);
+  // The app's own keys count too, except those of a package it doesn't use (a removed camera plugin).
+  const inTable = new Set(Object.values(table).flatMap((p) => Object.keys(p.ios?.usage ?? {})));
+  const usageKeys = [...new Set([...Object.keys(defaults), ...Object.keys(app.usage ?? {}).filter((key) => !inTable.has(key))])];
+  for (const key of usageKeys) {
     if (!usageText(key, dev)?.trim()) throw new Error(`usage string ${key} is empty`); // App Review flags empty ones
   }
 
@@ -174,21 +179,22 @@ export function nativeFiles(opts: NativeFilesOptions): NativeFiles {
   };
   if (languages.length > 1) plist.CFBundleLocalizations = languages;
   if (target === 'studio') plist.CFBundleURLTypes = STUDIO_SHELL.urlTypes;
-  for (const key of Object.keys(defaults)) plist[key] = usageText(key, dev)!;
+  for (const key of usageKeys) plist[key] = usageText(key, dev)!;
 
   const files: Record<string, string> = {};
   files[`ios/${iosTarget}/Info.${target}.plist`] = plistFile(plist);
 
   // Translated usage strings. Only languages with a text of their own: the rest falls back to the
-  // development language. A new .lproj has to be added to the Xcode project once (on a Mac).
+  // development language. iOS only reads a file named InfoPlist.strings, so the target is in the
+  // folder. A new .lproj has to be added to the Xcode project once (on a Mac).
   for (const lang of languages.slice(1)) {
-    const lines = Object.keys(defaults)
+    const lines = [...usageKeys]
       .sort()
       .flatMap((key) => {
         const text = app.usage?.[key]?.[lang];
         return text ? [`"${key}" = "${stringsEscape(text)}";`] : [];
       });
-    if (lines.length) files[`ios/${iosTarget}/${lang}.lproj/InfoPlist.${target}.strings`] = `${GENERATED_SLASH}\n${lines.join('\n')}\n`;
+    if (lines.length) files[`ios/${iosTarget}/${target}/${lang}.lproj/InfoPlist.strings`] = `${GENERATED_SLASH}\n${lines.join('\n')}\n`;
   }
 
   files[`ios/${iosTarget}.${target}.xcconfig`] = [
@@ -243,14 +249,19 @@ const GENERATED_SLASH = `// ${GENERATED}`;
 const GENERATED_HASH = `# ${GENERATED}`;
 const GENERATED_XML = `<?xml version="1.0" encoding="utf-8"?>\n<!-- ${GENERATED} -->`;
 
-const ID_PART = /^[A-Za-z][A-Za-z0-9_]*$/;
+// iOS also allows "-" in a bundle id, Android doesn't allow it in an application id.
+const IOS_ID_PART = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const ANDROID_ID_PART = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-function checkIdentity(app: AppIdentity) {
+/** Throws when the stores or the build tools would refuse the app's identity. */
+export function checkIdentity(app: AppIdentity) {
   if (!app.name.trim()) throw new Error('the app needs a name');
-  for (const id of [app.bundleId, app.androidId ?? app.bundleId]) {
-    // The rules both stores accept: iOS also allows "-", Android doesn't.
-    const parts = id.split('.');
-    if (parts.length < 2 || !parts.every((p) => ID_PART.test(p))) throw new Error(`"${id}" is not a valid app id (like com.example.myapp)`);
+  const valid = (id: string, part: RegExp) => id.split('.').length >= 2 && id.split('.').every((p) => part.test(p));
+  if (!valid(app.bundleId, IOS_ID_PART)) throw new Error(`"${app.bundleId}" is not a valid app id (like com.example.myapp)`);
+  const androidId = app.androidId ?? app.bundleId;
+  if (!valid(androidId, ANDROID_ID_PART)) {
+    const hint = app.androidId ? '' : '; give it a separate Android id';
+    throw new Error(`"${androidId}" is not a valid app id for Android (like com.example.myapp)${hint}`);
   }
   if (!/^\d+(\.\d+){0,2}$/.test(app.version)) throw new Error(`"${app.version}" is not a version (like 1.0.0)`);
   if (!Number.isInteger(app.build) || app.build < 1 || app.build > 2_100_000_000) throw new Error(`build ${app.build} must be a whole number from 1`);
@@ -307,5 +318,5 @@ export function plistFile(root: PlistDict): string {
 const xmlEscape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const attrEscape = (s: string) => xmlEscape(s).replaceAll('"', '&quot;');
 const stringsEscape = (s: string) => s.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n');
-/** Android string resources also treat ' and a leading @ or ? specially. */
-const androidStringEscape = (s: string) => xmlEscape(s).replaceAll('"', '\\"').replaceAll("'", "\\'").replace(/^([@?])/, '\\$1');
+/** Android string resources also treat \, ' and a leading @ or ? specially. */
+const androidStringEscape = (s: string) => xmlEscape(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll("'", "\\'").replace(/^([@?])/, '\\$1');

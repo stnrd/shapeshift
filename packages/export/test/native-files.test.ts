@@ -144,12 +144,22 @@ describe('nativeFiles for the Studio', () => {
     expect(generated).toEqual(checkedIn.sort());
   });
 
+  it("has the ids of the Studio's Xcode project and Gradle file, and the Xcode project's version", () => {
+    const pbxproj = readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio.xcodeproj', 'project.pbxproj'), 'utf8');
+    const gradle = readFileSync(join(STUDIO, 'android', 'app', 'build.gradle'), 'utf8');
+    const setting = (key: string) => [...new Set([...pbxproj.matchAll(new RegExp(`${key} = ([^;]+);`, 'g'))].map((m) => m[1]))];
+    expect(setting('PRODUCT_BUNDLE_IDENTIFIER')).toEqual([STUDIO_APP.bundleId]);
+    expect(setting('MARKETING_VERSION')).toEqual([STUDIO_APP.version]);
+    expect(setting('CURRENT_PROJECT_VERSION')).toEqual([String(STUDIO_APP.build)]);
+    expect(gradle).toContain(`applicationId "${STUDIO_APP.androidId ?? STUDIO_APP.bundleId}"`);
+  });
+
   it('uses the Studio ids, the barcode scanner’s iOS version and no team', () => {
-    expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.stenraadschelders.shapeshiftstudio\n');
+    expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.getshapeshift.shapeshiftstudio\n');
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).toContain('IPHONEOS_DEPLOYMENT_TARGET = 15.5\n');
     expect(file(files, 'ios/ShapeshiftStudio.studio.xcconfig')).not.toContain('DEVELOPMENT_TEAM');
     expect(JSON.parse(file(files, 'ios/Podfile.properties.studio.json'))).toEqual({ 'ios.deploymentTarget': '15.5' });
-    expect(file(files, 'android/app/shapeshift.studio.properties')).toContain('applicationId=com.shapeshiftstudio\n');
+    expect(file(files, 'android/app/shapeshift.studio.properties')).toContain('applicationId=com.getshapeshift.shapeshiftstudio\n');
   });
 });
 
@@ -205,7 +215,7 @@ describe('nativeFiles for an export', () => {
     const plist = parsePlist(file(own.files, 'ios/ShapeshiftStudio/Info.export.plist')) as Record<string, unknown>;
     expect(plist.NSCameraUsageDescription).toBe('Counts your "pushups" & more.');
     expect(plist.CFBundleLocalizations).toEqual(['en', 'nl']);
-    expect(file(own.files, 'ios/ShapeshiftStudio/nl.lproj/InfoPlist.export.strings')).toContain('"NSCameraUsageDescription" = "Telt je \\"opdrukken\\".";\n');
+    expect(file(own.files, 'ios/ShapeshiftStudio/export/nl.lproj/InfoPlist.strings')).toContain('"NSCameraUsageDescription" = "Telt je \\"opdrukken\\".";\n');
   });
 
   it('removes permissions a library declares that the app does not need, and takes the highest iOS version', () => {
@@ -236,7 +246,8 @@ describe('nativeFiles for an export', () => {
     const app = { ...APP, usage: { NSCameraUsageDescription: { en: ' ' } } };
     expect(() => nativeFiles({ app, target: 'export', used: ['react-native-vision-camera'] })).toThrow(/NSCameraUsageDescription is empty/);
     expect(() => nativeFiles({ app: { ...APP, bundleId: 'pushups' }, target: 'export' })).toThrow(/not a valid app id/);
-    expect(() => nativeFiles({ app: { ...APP, bundleId: 'com.example.push-ups' }, target: 'export' })).toThrow(/not a valid app id/);
+    expect(() => nativeFiles({ app: { ...APP, bundleId: 'com.example.push-ups' }, target: 'export' })).toThrow(/not a valid app id for Android.*separate Android id/);
+    expect(() => nativeFiles({ app: { ...APP, androidId: 'com.example.push-ups' }, target: 'export' })).toThrow(/not a valid app id for Android/);
     expect(() => nativeFiles({ app: { ...APP, version: 'v1' }, target: 'export' })).toThrow(/not a version/);
     expect(() => nativeFiles({ app: { ...APP, build: 0 }, target: 'export' })).toThrow(/whole number/);
   });
@@ -244,6 +255,32 @@ describe('nativeFiles for an export', () => {
   it('escapes the app name for Android', () => {
     const { files } = nativeFiles({ app: { ...APP, name: "Sten's <Gym>" }, target: 'export' });
     expect(file(files, 'android/app/src/export/res/values/strings.xml')).toContain(`<string name="app_name">Sten\\'s &lt;Gym&gt;</string>`);
+    const slash = nativeFiles({ app: { ...APP, name: 'A\\nB' }, target: 'export' });
+    expect(file(slash.files, 'android/app/src/export/res/values/strings.xml')).toContain('>A\\\\nB<');
+  });
+
+  it('accepts an iOS id with a hyphen next to an Android id', () => {
+    const { files } = nativeFiles({ app: { ...APP, bundleId: 'com.my-company.app', androidId: 'com.mycompany.app' }, target: 'export' });
+    expect(file(files, 'ios/ShapeshiftStudio.export.xcconfig')).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.my-company.app\n');
+    expect(file(files, 'android/app/shapeshift.export.properties')).toContain('applicationId=com.mycompany.app\n');
+  });
+
+  it('puts the app name in a usage string as it is, also with $ in it', () => {
+    const { files } = nativeFiles({ app: { ...APP, name: 'Cash$$ $& Co' }, target: 'export', used: ['react-native-vision-camera'] });
+    const plist = parsePlist(file(files, 'ios/ShapeshiftStudio/Info.export.plist')) as Record<string, unknown>;
+    expect(plist.NSCameraUsageDescription).toBe('Cash$$ $& Co uses the camera to take photos.');
+  });
+
+  it('keeps usage strings no package in the table has, but not those of a package the app does not use', () => {
+    const usage = {
+      NSMicrophoneUsageDescription: { en: 'Records your voice notes.', nl: 'Neemt je spraaknotities op.' },
+      NSCameraUsageDescription: { en: 'Left over from a removed plugin.' },
+    };
+    const { files } = nativeFiles({ app: { ...APP, languages: ['en', 'nl'], usage }, target: 'export', used: ['react-native-webview'] });
+    const plist = parsePlist(file(files, 'ios/ShapeshiftStudio/Info.export.plist')) as Record<string, unknown>;
+    expect(plist.NSMicrophoneUsageDescription).toBe('Records your voice notes.');
+    expect(plist).not.toHaveProperty('NSCameraUsageDescription');
+    expect(file(files, 'ios/ShapeshiftStudio/export/nl.lproj/InfoPlist.strings')).toContain('"NSMicrophoneUsageDescription" = "Neemt je spraaknotities op.";');
   });
 });
 
