@@ -3,6 +3,7 @@
 // host's compiler passed in.
 export { exportProject, findStudioCode, STUDIO_MARKERS, type ExportedPlugin, type ExportOptions, type ExportResult } from './export.ts';
 export {
+  checkIdentity,
   filterDependencies,
   nativeFiles,
   plistFile,

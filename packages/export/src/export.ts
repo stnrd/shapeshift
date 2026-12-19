@@ -11,9 +11,9 @@
 //
 // Node only: it reads git and writes files. The compiler is the host's, so the caller passes it in.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { nativeFiles, selectPackages, filterDependencies, type AppIdentity } from './native-files.ts';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { checkIdentity, nativeFiles, selectPackages, filterDependencies, type AppIdentity } from './native-files.ts';
 
 export interface ExportOptions {
   /** The project folder (a git repo with plugins.lock.json). */
@@ -25,8 +25,8 @@ export interface ExportOptions {
   app: AppIdentity;
   /** The Shapeshift repo: apps/studio, packages/runtime and packages/protocol are copied from it. */
   repo: string;
-  /** The imports of the plugin at `entry` (the host's compiler; only native and bundled are used). */
-  imports(entry: string): Promise<{ native: string[]; bundled: string[] }>;
+  /** What the plugin at `entry` imports, and the project files in it (from the host's compiler). */
+  imports(entry: string): Promise<{ native: string[]; bundled: string[]; files: string[] }>;
 }
 
 export interface ExportedPlugin {
@@ -62,9 +62,11 @@ const ENTRIES = ['index.tsx', 'index.ts', 'index.jsx', 'index.js'];
 export const STUDIO_MARKERS: readonly RegExp[] = [
   /new Function\(/,
   /shapeshift:\/\//,
+  /android:scheme="shapeshift"/,
   /@noble\/hashes/,
   /createDeviceClient|createLoader|createRuntime\b/,
   /shapeshift-device/,
+  /\bpairToken\b|\bSTUDIO_FINGERPRINT\b/,
 ];
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
@@ -74,9 +76,25 @@ export async function exportProject(o: ExportOptions): Promise<ExportResult> {
   const project = resolve(o.project);
   const repo = resolve(o.repo);
   const out = resolve(o.out);
-  const warnings: string[] = [];
   if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} is not empty; export into a new folder`);
   if (!o.app.bundleId) throw new Error('the app needs a bundle id (--bundle-id); it can’t change after the first store upload');
+  checkIdentity(o.app);
+
+  // Made next to `out` and moved there when it is complete, so a failed export leaves nothing behind.
+  mkdirSync(dirname(out), { recursive: true });
+  const work = mkdtempSync(join(dirname(out), '.shapeshift-export-'));
+  try {
+    const result = await writeProject(o, project, repo, join(work, 'app'));
+    if (existsSync(out)) rmdirSync(out);
+    renameSync(join(work, 'app'), out);
+    return { ...result, out };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function writeProject(o: ExportOptions, project: string, repo: string, out: string): Promise<Omit<ExportResult, 'out'>> {
+  const warnings: string[] = [];
 
   // 1. The plugin set at the checkpoint.
   const checkpoint = git(project, 'rev-parse', '--verify', `${o.checkpoint ?? 'HEAD'}^{commit}`).trim();
@@ -95,7 +113,7 @@ export async function exportProject(o: ExportOptions): Promise<ExportResult> {
   mkdirSync(out, { recursive: true });
   // Compiled inside the project, so the plugins' npm packages resolve from its node_modules.
   mkdirSync(join(project, '.shapeshift'), { recursive: true });
-  const scratch = mkdtempSync(join(project, '.shapeshift', 'export-'));
+  const scratch = realpathSync(mkdtempSync(join(project, '.shapeshift', 'export-')));
   try {
     for (const [name, hash] of Object.entries(lock)) {
       let tree = sources[name];
@@ -105,12 +123,31 @@ export async function exportProject(o: ExportOptions): Promise<ExportResult> {
       }
       writeTree(project, tree, join(out, 'plugins', name));
       writeTree(project, tree, join(scratch, 'plugins', name));
+      plugins.push({ name, hash, tree });
+    }
+    // Code the plugins share without being a plugin (plugins/shared/format.ts) isn't in the lock.
+    const shared = new Map<string, string>();
+    for (const line of git(project, 'ls-tree', '-z', checkpoint, 'plugins/').split('\0').filter(Boolean)) {
+      const [meta = '', path = ''] = line.split('\t');
+      const name = path.slice('plugins/'.length);
+      if (name in lock || meta.split(' ')[1] !== 'tree') continue;
+      shared.set(name, meta.split(' ')[2]!);
+      writeTree(project, shared.get(name)!, join(scratch, 'plugins', name), { skipOthers: true });
+    }
+    // Only now that every folder is there: a plugin can import from another one's.
+    for (const { name } of plugins) {
       const entry = ENTRIES.map((f) => join(scratch, 'plugins', name, f)).find(existsSync);
       if (!entry) throw new Error(`plugins/${name} has no index.tsx`);
       const imports = await o.imports(entry);
       for (const m of imports.native) native.add(m);
       for (const m of imports.bundled) bundled.add(m);
-      plugins.push({ name, hash, tree });
+      for (const f of imports.files) {
+        const folder = relative(join(scratch, 'plugins'), f).split(sep)[0]!;
+        const tree = shared.get(folder);
+        if (!tree || existsSync(join(out, 'plugins', folder))) continue;
+        writeTree(project, tree, join(out, 'plugins', folder));
+        warnings.push(`plugins/${folder} is not a plugin but ${name} imports from it, so it was taken from the checkpoint itself, which can be newer than what the phone runs`);
+      }
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -162,7 +199,7 @@ export async function exportProject(o: ExportOptions): Promise<ExportResult> {
   git(out, 'add', '-A');
   gitCommit(out, 'commit', '-q', '-m', `Export of ${o.app.name} at ${checkpoint.slice(0, 8)}`);
   const commit = git(out, 'rev-parse', 'HEAD').trim();
-  return { out, checkpoint, commit, plugins, native: keep, bundled: [...bundled].sort(), warnings };
+  return { checkpoint, commit, plugins, native: keep, bundled: [...bundled].sort(), warnings };
 }
 
 interface PackageJson {
@@ -175,12 +212,14 @@ interface PackageJson {
   [key: string]: unknown;
 }
 
-/** The files of git tree `tree` in `repo`, written under `dir`. */
-function writeTree(repo: string, tree: string, dir: string) {
+/** The files of git tree `tree` in `repo`, written under `dir`. Anything else in it is an error, unless skipped. */
+function writeTree(repo: string, tree: string, dir: string, { skipOthers = false } = {}) {
   for (const line of git(repo, 'ls-tree', '-r', '-z', tree).split('\0').filter(Boolean)) {
     const [meta = '', path = ''] = line.split('\t');
     const [mode, type, sha] = meta.split(' ');
-    if (type !== 'blob' || mode === '120000') throw new Error(`${path} in a plugin is a ${mode === '120000' ? 'symbolic link' : type}; only files can be exported`);
+    const other = type !== 'blob' || mode === '120000';
+    if (other && skipOthers) continue;
+    if (other) throw new Error(`${path} in a plugin is a ${mode === '120000' ? 'symbolic link' : type}; only files can be exported`);
     const file = join(dir, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, execFileSync('git', ['cat-file', 'blob', sha!], { cwd: repo, maxBuffer: 256 * 1024 * 1024 }));
@@ -217,7 +256,8 @@ function writeRuntime(repo: string, out: string) {
     writeFileSync(join(dir, f), src.replaceAll("from '@shapeshift/protocol'", "from './events'"));
   }
   const protocol = readFileSync(join(repo, 'packages', 'protocol', 'src', 'index.ts'), 'utf8');
-  const event = /\/\*\*[^]*?\*\/\s*export interface LoaderEvent \{[^}]*\}|export interface LoaderEvent \{[^}]*\}/.exec(protocol);
+  // With its own comment only: (?!\*\/) keeps the match from starting at an earlier one.
+  const event = /(?:\/\*\*(?:(?!\*\/)[^])*\*\/\s*)?export interface LoaderEvent \{[^}]*\}/.exec(protocol);
   if (!event) throw new Error("export: can't find LoaderEvent in packages/protocol; update packages/export/src/export.ts");
   writeFileSync(join(dir, 'events.ts'), `// What the runtime core reports (from @shapeshift/protocol). An exported app has no host to\n// send these to.\n${event[0]}\n`);
   writeFileSync(
@@ -242,15 +282,21 @@ function pluginList(plugins: ExportedPlugin[], gestures: boolean) {
     "// Generated by shapeshift export from each plugin's own source; see shapeshift-export.json.",
     "import type { Context } from 'cordis';",
     gestures ? "import { GestureHandlerRootView } from 'react-native-gesture-handler';" : "import { View } from 'react-native';",
-    ...ids.map((p) => `import ${p.id} from '../plugins/${p.name}';`),
+    ...ids.map((p) => `import * as ${p.id} from '../plugins/${p.name}';`),
     '',
     'export interface ExportedPlugin {',
-    '  name: string;',
+    '  name?: string;',
     '  inject?: string[];',
     '  apply(ctx: Context): void | Promise<void>;',
     '}',
     '',
-    `export const plugins: ExportedPlugin[] = [${ids.map((p) => p.id).join(', ')}];`,
+    '// A plugin is the default export of its module, or the module itself (export function apply).',
+    "const plugin = (module: object) => ((module as { default?: unknown }).default || module) as ExportedPlugin;",
+    '',
+    '/** Folder name -> plugin. */',
+    'export const plugins: [string, ExportedPlugin][] = [',
+    ...ids.map((p) => `  [${JSON.stringify(p.name)}, plugin(${p.id})],`),
+    '];',
     '',
     gestures ? '/** The app’s root view: a plugin uses react-native-gesture-handler. */' : '/** The app’s root view (no plugin uses react-native-gesture-handler). */',
     `export const Root = ${gestures ? 'GestureHandlerRootView' : 'View'};`,
@@ -354,7 +400,7 @@ function applyNative(out: string, app: AppIdentity, used: string[], warnings: st
 
   // iOS
   writeFileSync(join(out, 'ios', IOS_TARGET, 'Info.plist'), get(`ios/${IOS_TARGET}/Info.export.plist`));
-  if (Object.keys(files).some((f) => f.endsWith('InfoPlist.export.strings'))) {
+  if (Object.keys(files).some((f) => f.endsWith('/InfoPlist.strings'))) {
     warnings.push('translated usage strings are not in the Xcode project yet; the app shows the development language’s text');
   }
   const xcconfig = get(`ios/${IOS_TARGET}.export.xcconfig`);
@@ -384,17 +430,32 @@ function applyNative(out: string, app: AppIdentity, used: string[], warnings: st
     if (permissions.some((p) => p.includes('tools:')) && !t.includes('xmlns:tools')) t = t.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ');
     return t;
   });
+  // Pairing links open the Studio, not the app.
+  edit('android/app/src/main/AndroidManifest.xml', (t) =>
+    replaceOnce(t, /\n\s*<!-- Pairing links (?:(?!-->)[^])*-->\s*<intent-filter>(?:(?!<\/intent-filter>)[^])*android:scheme="shapeshift"[^]*?<\/intent-filter>/, '', 'the pairing link in AndroidManifest.xml'),
+  );
+  // The Studio allows http for the device link on the local network. The app gets React Native's
+  // default: only in debug builds, for Metro (its Gradle plugin fills in the placeholder).
+  edit('android/app/src/main/AndroidManifest.xml', (t) =>
+    replaceOnce(t, /android:networkSecurityConfig="@xml\/network_security_config"/, 'android:usesCleartextTraffic="$${usesCleartextTraffic}"', 'networkSecurityConfig in AndroidManifest.xml'),
+  );
+  rmSync(join(out, 'android/app/src/main/res/xml/network_security_config.xml'));
   writeFileSync(join(out, 'android/app/src/main/res/values/strings.xml'), get('android/app/src/export/res/values/strings.xml'));
   edit('app.json', (t) => JSON.stringify({ ...(JSON.parse(t) as object), displayName: app.name }, null, 2) + '\n');
+
+  // The Studio is in a pnpm workspace, with node_modules two folders further up than in the export.
+  for (const f of ['android/settings.gradle', 'android/app/build.gradle', `ios/${IOS_TARGET}.xcodeproj/project.pbxproj`]) {
+    edit(f, (t) => replaceOnce(t, /\.\.\/\.\.\/node_modules\//g, 'node_modules/', `the node_modules paths in ${f}`));
+  }
 }
 
-/** Files (relative to `dir`) containing Studio code. */
+/** Files (relative to `dir`) containing Studio code. Not in plugins/: that is the app's own code. */
 export function findStudioCode(dir: string): string[] {
   const found: string[] = [];
   const skip = new Set(['node_modules', '.git', 'Pods', 'build']);
   const visit = (d: string) => {
     for (const f of readdirSync(d)) {
-      if (skip.has(f)) continue;
+      if (skip.has(f) || (d === dir && f === 'plugins')) continue;
       const p = join(d, f);
       if (statSync(p).isDirectory()) visit(p);
       else if (/\.(m?[jt]sx?|json|plist|xml|gradle|swift|kt|rb)$|^Podfile$/.test(f)) {

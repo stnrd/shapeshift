@@ -3,7 +3,7 @@
 // native modules the plugins use. Installing and building it is too slow for a unit test; the
 // result was bundled by hand for Android and iOS.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,8 +31,11 @@ const newOut = () => {
   outs.push(d);
   return d;
 };
-const run = (out = newOut(), app = APP) =>
-  exportProject({ project: project.dir, out, app, repo: REPO, imports: async (entry) => (await compilePlugin(entry, { nativeManifest })).imports });
+const imports = async (entry: string) => {
+  const compiled = await compilePlugin(entry, { nativeManifest });
+  return { ...compiled.imports, files: compiled.files };
+};
+const run = (out = newOut(), app = APP, dir = project.dir) => exportProject({ project: dir, out, app, repo: REPO, imports });
 
 let result: ExportResult;
 let out: string;
@@ -59,12 +62,12 @@ describe('shapeshift export', () => {
   it('takes each plugin at the version the phone runs, not the newer source at HEAD', () => {
     expect(result.plugins.map((p) => p.name)).toEqual(['home', 'photo']);
     expect(read('plugins/home/index.tsx')).toContain('version one');
-    expect(read('src/exported-plugins.ts')).toMatch(/import plugin0 from '..\/plugins\/home';\nimport plugin1 from '..\/plugins\/photo';/);
+    expect(read('src/exported-plugins.ts')).toMatch(/import \* as plugin0 from '..\/plugins\/home';\nimport \* as plugin1 from '..\/plugins\/photo';/);
     expect(JSON.parse(read('shapeshift-export.json')).plugins.home.hash).toBe(result.plugins[0]!.hash);
   });
 
   it('leaves the Studio out: its own files, packages and the runtime loader', () => {
-    for (const f of ['src/state', 'src/demo', 'src/ui/sheet', 'src/platform/storage.ts', '__tests__', 'tsconfig.export.json']) expect(existsSync(join(out, f)), f).toBe(false);
+    for (const f of ['src/state', 'src/demo', 'src/ui/sheet', 'src/platform/storage.ts', 'fastlane', 'store', '__tests__', 'tsconfig.export.json']) expect(existsSync(join(out, f)), f).toBe(false);
     expect(read('src/studio-shell.tsx')).toContain('createCore');
     expect(existsSync(join(out, 'src/studio-shell.export.tsx'))).toBe(false);
     expect(existsSync(join(out, 'runtime/loader.ts'))).toBe(false);
@@ -99,6 +102,33 @@ describe('shapeshift export', () => {
     expect(JSON.parse(read('app.json')).displayName).toBe('Lift Log');
   });
 
+  it('copies one type of the protocol, not the code before it', () => {
+    const events = read('runtime/events.ts');
+    expect(events).toContain('export interface LoaderEvent {');
+    expect(events.split('\n').length).toBeLessThan(40);
+    expect(events).not.toMatch(/pairToken|NATIVE_PACKAGES/);
+  });
+
+  it('finds node_modules in its own folder, not two folders up as in the Studio workspace', () => {
+    expect(read('android/settings.gradle')).toContain('includeBuild("../node_modules/@react-native/gradle-plugin")');
+    expect(read('android/app/build.gradle')).toContain('reactNativeDir = file("../../node_modules/react-native")');
+    expect(read('ios/ShapeshiftStudio.xcodeproj/project.pbxproj')).toContain('REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";');
+    // No path in the native projects climbs out of the export.
+    const depth = { 'android/settings.gradle': 1, 'android/build.gradle': 1, 'android/app/build.gradle': 2, 'ios/Podfile': 1 };
+    for (const [f, max] of Object.entries(depth)) {
+      for (const [up] of read(f).matchAll(/(?:\.\.\/)+/g)) expect(up.length / 3, `${f}: ${up}`).toBeLessThanOrEqual(max);
+    }
+  });
+
+  it('has no pairing link, and allows http only where React Native does', () => {
+    const manifest = read('android/app/src/main/AndroidManifest.xml');
+    expect(manifest).not.toContain('networkSecurityConfig');
+    expect(manifest).not.toContain('android:scheme');
+    expect(manifest.match(/<intent-filter>/g)).toHaveLength(1); // the launcher
+    expect(manifest).toContain('android:usesCleartextTraffic="${usesCleartextTraffic}"');
+    expect(existsSync(join(out, 'android/app/src/main/res/xml/network_security_config.xml'))).toBe(false);
+  });
+
   it('is one commit in a new repo', () => {
     expect(execFileSync('git', ['log', '--format=%s'], { cwd: out, encoding: 'utf8' }).trim()).toBe(`Export of Lift Log at ${result.checkpoint.slice(0, 8)}`);
     expect(execFileSync('git', ['status', '--porcelain'], { cwd: out, encoding: 'utf8' })).toBe('');
@@ -111,6 +141,55 @@ describe('shapeshift export', () => {
     writeFileSync(join(busy, 'x'), '');
     await expect(run(busy)).rejects.toThrow(/not empty/);
   });
+
+  it('leaves nothing behind when it fails, so the same command works once the problem is fixed', async () => {
+    const p = makeProject({ name: 'retry', fingerprint: { runtime: 'studio-0.1' }, nativeManifest });
+    const host = await createHost({ dir: p.dir });
+    p.write('home', screen('home', 'hi'));
+    await host.checkpoint({ turn: 1, prompt: 'one' });
+    await host.close();
+    const target = newOut();
+    const broken = exportProject({ project: p.dir, out: target, app: APP, repo: REPO, imports: () => Promise.reject(new Error('does not compile')) });
+    await expect(broken).rejects.toThrow('does not compile');
+    expect(readdirSync(resolve(target, '..'))).toEqual([]);
+    await expect(run(target, { ...APP, bundleId: 'nope' }, p.dir)).rejects.toThrow(/not a valid app id/);
+    mkdirSync(target); // an empty folder is fine too
+    expect((await run(target, APP, p.dir)).out).toBe(target);
+    expect(readdirSync(resolve(target, '..'))).toEqual(['app']);
+  }, 60_000);
+
+  it('exports plugins that share code, bundle a package with dependencies and use new Function', async () => {
+    const p = makeProject({ name: 'shared', fingerprint: { runtime: 'studio-0.1' }, nativeManifest });
+    // As pnpm installs it: "outer" is linked into node_modules, what it depends on is only next to it.
+    const store = join(p.dir, 'node_modules', '.pnpm', 'outer@1.2.3', 'node_modules');
+    const pkg = (name: string, version: string, code: string) => {
+      mkdirSync(join(store, name), { recursive: true });
+      writeFileSync(join(store, name, 'package.json'), JSON.stringify({ name, version, main: 'index.js' }));
+      writeFileSync(join(store, name, 'index.js'), code);
+    };
+    pkg('outer', '1.2.3', "exports.outer = () => require('inner').inner()\n");
+    pkg('inner', '4.5.6', "exports.inner = () => 'x'\n");
+    symlinkSync(join(store, 'outer'), join(p.dir, 'node_modules', 'outer'));
+    const host = await createHost({ dir: p.dir });
+    // "home" comes before "timer" and "shared" isn't a plugin: it has no index.tsx.
+    p.write('home', screen('home', 'hi', "import { fmt } from '../shared/format'\nimport { tick } from '../timer/tick'\n// @ts-ignore\nimport { outer } from 'outer'\nexport const all = [fmt, tick, outer, new Function('return 1')]"));
+    p.write('timer', screen('timer', 'timer'));
+    writeFileSync(join(p.dir, 'plugins', 'timer', 'tick.ts'), 'export const tick = 1\n');
+    for (const d of ['shared', 'unused']) {
+      mkdirSync(join(p.dir, 'plugins', d));
+      writeFileSync(join(p.dir, 'plugins', d, 'format.ts'), 'export const fmt = (n: number) => String(n)\n');
+    }
+    const { errors } = await host.checkpoint({ turn: 1, prompt: 'one' });
+    expect(Object.keys(errors).sort()).toEqual(['shared', 'unused']); // no index.tsx
+    await host.close();
+    const target = newOut();
+    const r = await run(target, APP, p.dir);
+    expect(r.plugins.map((x) => x.name)).toEqual(['home', 'timer']);
+    expect(readdirSync(join(target, 'plugins')).sort()).toEqual(['home', 'shared', 'timer']);
+    expect(r.warnings.join('\n')).toContain('plugins/shared is not a plugin but home imports from it');
+    expect(r.bundled).toEqual(['outer']);
+    expect(JSON.parse(readFileSync(join(target, 'package.json'), 'utf8')).dependencies).toMatchObject({ outer: '1.2.3' });
+  }, 60_000);
 
   it('finds Studio code that slipped in', () => {
     writeFileSync(join(out, 'src', 'leak.ts'), "const ws = 'shapeshift://pair'\n");
