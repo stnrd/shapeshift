@@ -7,7 +7,9 @@ description: How to add swipes, drags, pinches, double taps and long presses to 
 
 The Studio has react-native-gesture-handler **v3**: gestures are hooks (`usePanGesture`, ...).
 The v2 builder API (`Gesture.Pan().onUpdate(...)`) still works, but write v3. The app is already
-wrapped in `GestureHandlerRootView`; don't add another one.
+wrapped in `GestureHandlerRootView`; don't add another one, except inside a React Native `<Modal>`:
+on Android that is a separate view tree, where gestures do nothing without their own root. Wrap the
+modal's content in `<GestureHandlerRootView style={{ flex: 1 }}>`.
 
 For a plain tap use `Pressable` from react-native, not a tap gesture. Use gestures for what a
 press can't do: swipe a row, drag, pinch, double tap.

@@ -7,7 +7,8 @@
 // the captured variables (`__closure`) checked, so calling a normal JS function from a worklet
 // (a setState, a prop callback) fails here too, with the fix in the message. A function that isn't
 // a worklet is called directly.
-// Exports not listed below still resolve (fallback), so a plugin using a rarer API doesn't fail to load.
+// Every export of the real packages must be a key of the mocks (precheck.test.ts checks it): next to a
+// default import, esbuild copies the keys a module has, so the fallback below isn't asked.
 import React from 'react'
 import * as RN from 'react-native'
 import { calls } from './modules.js'
@@ -23,6 +24,10 @@ export function flushLater() {
   }
   pending.length = 0 // an animation that keeps restarting itself: stop after 20 rounds
 }
+/** Something is waiting: after flushLater, what the effects of the state it set started. */
+export const hasLater = () => pending.length > 0
+/** Forget what is waiting, so it doesn't run in the next screen. */
+export const clearLater = () => void (pending.length = 0)
 
 // ---------------- worklets on the "UI thread" ----------------
 
@@ -61,14 +66,16 @@ function toUI(fn, captured) {
     const compiled = new Function('return ' + fn.__initData.code)()
     const names = closureNames(fn.__initData.code)
     const closure = (fn.__closure ?? []).map((v, i) => capture(v, names[i]))
+    const self = { __closure: closure }
     ui = function (...args) {
       uiDepth++
       try {
-        return compiled.apply({ __closure: closure }, args)
+        return compiled.apply(self, args)
       } finally {
         uiDepth--
       }
     }
+    self._recur = ui // a worklet that calls itself: the plugin compiles that to this._recur
   } else if (isWorklet(fn)) {
     ui = fn
   } else {
@@ -94,6 +101,18 @@ export function runWorklet(fn, ...args) {
 }
 const original = (fn) => fn?.[ORIGINAL] ?? fn
 
+/** Adds the names `api` doesn't have yet, each with its fallback. */
+function withNames(names, fallback, api) {
+  for (const name of names) if (!(name in api)) api[name] = fallback(name)
+  return api
+}
+const WORKLETS_RARE = [
+  'WorkletsModule', 'getDynamicFeatureFlag', 'getStaticFeatureFlag', 'getUIRuntimeHolder', 'getUISchedulerHolder', 'isSerializableRef',
+  'isShareableRef', 'makeShareableCloneOnUIRecursive', 'registerCustomSerializable', 'runOnRuntimeAsyncWithId', 'runOnRuntimeSyncWithId',
+  'scheduleOnRuntimeWithId', 'serializableMappingCache', 'setDynamicFeatureFlag', 'shareableMappingCache', 'toggleSlowAnimationsOnUIRuntime',
+]
+const workletsFallback = () => worklet(() => undefined)
+
 const scheduleOnRN = worklet((fn, ...args) => (call('scheduleOnRN'), later(original(fn), args)))
 const runOnJS = worklet((fn) => worklet((...args) => scheduleOnRN(fn, ...args)))
 const scheduleOnUI = worklet((fn, ...args) => (call('scheduleOnUI'), later(() => runWorklet(fn, ...args))))
@@ -101,7 +120,7 @@ const runOnUI = (fn) => (...args) => scheduleOnUI(fn, ...args)
 const runOnUISync = (fn, ...args) => runWorklet(fn, ...args)
 
 export const worklets = new Proxy(
-  {
+  withNames(WORKLETS_RARE, workletsFallback, {
     __esModule: true,
     scheduleOnRN,
     runOnJS,
@@ -130,11 +149,14 @@ export const worklets = new Proxy(
     isSynchronizable: () => false,
     callMicrotasks: () => {},
     getCurrentThreadId: () => (uiDepth > 0 ? 2 : 1),
-  },
+    isWorkletRuntime: () => uiDepth > 0,
+    isBundleModeEnabled: () => false,
+    UIRuntimeId: 1,
+  }),
   {
     get(t, key) {
       if (key in t || typeof key === 'symbol' || key === 'then' || key === 'default') return t[key]
-      t[key] = worklet(() => undefined)
+      t[key] = workletsFallback(key)
       return t[key]
     },
   },
@@ -287,6 +309,16 @@ const LAYOUT = [
   'Keyframe', 'SharedTransition', 'BaseAnimationBuilder', 'ComplexAnimationBuilder',
 ]
 
+const RARE = [
+  'NativeEventsManager', 'ReanimatedLogLevel', 'ScreenTransition', 'advanceAnimationByFrame', 'advanceAnimationByTime', 'configureReanimatedLogger',
+  'contrastColor', 'createAnimatedPropAdapter', 'enableLayoutAnimations', 'finishScreenTransition', 'getAnimatedStyle', 'getDynamicFeatureFlag',
+  'getStaticFeatureFlag', 'getUseOfValueInStyleWarning', 'getViewProp', 'isConfigured', 'isReanimated3', 'makeShareableCloneRecursive',
+  'reanimatedVersion', 'runOnRuntime', 'setDynamicFeatureFlag', 'setGestureState', 'setUpTests', 'startMapper', 'startScreenTransition',
+  'stopMapper', 'withReanimatedTimer',
+]
+const reanimatedFallback = (key) =>
+  /^use[A-Z]/.test(key) ? () => (call(key), {}) : /^[A-Z]/.test(key) ? builder(key) : worklet(() => (call(key), undefined))
+
 const api = {
   ...Animated,
   ...Object.fromEntries(LAYOUT.map((name) => [name, builder(name)])),
@@ -338,6 +370,20 @@ const api = {
   ReducedMotionConfig: () => null,
   LayoutAnimationConfig: ({ children }) => children ?? null,
   PerformanceMonitor: () => null,
+  SharedTransitionBoundary: ({ children }) => children ?? null,
+  // CSS transitions and animations: the style as it is
+  css: { create: (styles) => styles, keyframes: (frames) => frames },
+  cubicBezier: () => 'ease',
+  linear: () => 'linear',
+  steps: () => 'linear',
+  createCSSAnimatedComponent: createAnimatedComponent,
+  useTimestamp: () => useSharedValue(0),
+  ...Object.fromEntries(
+    ['GentleSpringConfig', 'GentleSpringConfigWithDuration', 'Reanimated3DefaultSpringConfig', 'Reanimated3DefaultSpringConfigWithDuration', 'SnappySpringConfig', 'SnappySpringConfigWithDuration', 'WigglySpringConfig', 'WigglySpringConfigWithDuration'].map((name) => [name, {}]),
+  ),
+  IOSReferenceFrame: { XArbitraryZVertical: 0, XArbitraryCorrectedZVertical: 1, XMagneticNorthZVertical: 2, XTrueNorthZVertical: 3, Auto: 4 },
+  PlatformColor: RN.PlatformColor,
+  DynamicColorIOS: (colors) => colors.light,
   // deprecated in Reanimated 4, still exported: the same functions as react-native-worklets
   runOnJS,
   runOnUI,
@@ -348,11 +394,11 @@ const api = {
 }
 
 export const reanimated = new Proxy(
-  { __esModule: true, default: Animated, ...api },
+  withNames(RARE, reanimatedFallback, { __esModule: true, default: Animated, ...api }),
   {
     get(t, key) {
       if (key in t || typeof key === 'symbol' || key === 'then') return t[key]
-      t[key] = /^use[A-Z]/.test(key) ? () => (call(key), {}) : /^[A-Z]/.test(key) ? builder(key) : worklet(() => (call(key), undefined))
+      t[key] = reanimatedFallback(key)
       return t[key]
     },
   },

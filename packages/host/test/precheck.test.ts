@@ -2,6 +2,8 @@
 // over plugins that are each broken in one specific way, plus a large plugin that must pass (no
 // false alarms). Ported from the spike's test/precheck.mjs.
 import { NATIVE_MODULES } from '@shapeshift/protocol';
+import { build } from 'esbuild';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ensureBundle, precheckProject, type PrecheckResult } from '../src/precheck/index.ts';
 import { makeProject, removeProjects } from './helpers.ts';
@@ -214,7 +216,7 @@ export default { name: 'swipe', inject: ['ui'], apply(ctx: Context) { ctx.ui.scr
     );
     const r = await precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
     expect(r.ok, show(r)).toBe(true);
-    expect(r.screens['screen:home (after interactions)']).toMatch(/1 removed, 1 double taps/);
+    expect(r.screens['screen:home (after interactions)']).toMatch(/2 removed, 1 double taps/);
   });
 
   it('fails a gesture callback that calls a JS function on the UI thread without scheduleOnRN', async () => {
@@ -280,9 +282,9 @@ function SwipeRow({ title, onDelete }: { title: string; onDelete: () => void }) 
   const pan = usePanGesture({
     activeOffsetX: [-10, 10],
     failOffsetY: [-10, 10],
-    onUpdate: (e) => { x.value = Math.min(0, e.translationX - 200) },
+    onUpdate: (e) => { x.value = Math.min(0, e.translationX) },
     onDeactivate: (e) => {
-      if (e.translationX - 200 < -120 || e.velocityX < -800) x.value = withTiming(-500, { duration: 180 }, (done) => { if (done) scheduleOnRN(onDelete) })
+      if (e.translationX < -120 || e.velocityX < -800) x.value = withTiming(-500, { duration: 180 }, (done) => { if (done) scheduleOnRN(onDelete) })
       else x.value = withSpring(0)
     },
   })
@@ -345,5 +347,126 @@ export default { name: 'skills', inject: ['ui'], apply(ctx: Context) { ctx.ui.sc
     expect(r.ok, show(r)).toBe(true);
     // a swiped row was deleted (scheduleOnRN after withTiming), the slider and the double tap ran
     expect(r.screens['screen:home (after interactions)']).toMatch(/Liked.*1 items, right/);
+  });
+
+  const home = (imports: string, body: string, before = '') => `import { useEffect, useState } from 'react'
+import { Text, View } from 'react-native'
+${imports}
+import type { Context } from 'cordis'
+${before}
+function Home() {
+${body}
+}
+export default { name: 'p', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('home', Home) } }`;
+  const check = async (source: string) => {
+    const ws = makeProject();
+    ws.write('p', source);
+    return precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+  };
+
+  it('has every export of the real packages in the mocks, also next to a default import', async () => {
+    for (const pkg of ['react-native-svg', 'react-native-reanimated', 'react-native-worklets', 'react-native-gesture-handler']) {
+      const bundle = await build({
+        entryPoints: [join(__dirname, '..', '..', '..', 'node_modules', pkg, 'src', 'index.ts')],
+        bundle: true, write: false, outdir: 'out', format: 'esm', metafile: true, logLevel: 'silent',
+        resolveExtensions: ['.native.tsx', '.native.ts', '.tsx', '.ts', '.js', '.json'],
+        loader: { '.js': 'jsx' },
+        plugins: [{ name: 'external', setup: (b) => b.onResolve({ filter: /^[^./]/ }, (a) => ({ path: a.path, external: true })) }],
+      });
+      // The RNSVG* native components aren't for plugins.
+      const names = Object.values(bundle.metafile.outputs)[0]!.exports.filter((n) => n !== 'default' && !n.startsWith('RNSVG'));
+      expect(names.length).toBeGreaterThan(20);
+      const all = names.map((n) => `['${n}', api.${n}]`).join(', ');
+      const imports = pkg === 'react-native-reanimated' || pkg === 'react-native-svg' ? `import Default, * as api from '${pkg}'\nexport const used = Default` : `import * as api from '${pkg}'`;
+      const r = await check(home(imports, `  const missing = ([${all}] as [string, unknown][]).filter(([, v]) => v === undefined).map(([n]) => n)\n  return <Text>missing: {missing.join(' ') || 'none'}.</Text>`));
+      expect(r.ok, show(r)).toBe(true);
+      expect(r.screens['screen:home'], pkg).toBe('missing: none .');
+    }
+  }, 60_000);
+
+  it('passes CSS transitions, a shared transition boundary and a worklet that calls itself', async () => {
+    const r = await check(
+      home(
+        `import Animated, { SharedTransitionBoundary, css, cubicBezier, useSharedValue } from 'react-native-reanimated'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
+import { scheduleOnRN } from 'react-native-worklets'`,
+        `  const [snapped, setSnapped] = useState(-1)
+  const x = useSharedValue(0)
+  const pan = usePanGesture({ onUpdate: (e) => { x.value = snap(e.translationX) }, onDeactivate: () => { scheduleOnRN(setSnapped, x.value) } })
+  return <SharedTransitionBoundary isActive><GestureDetector gesture={pan}><Animated.View style={styles.box}><Text>at {snapped}</Text></Animated.View></GestureDetector></SharedTransitionBoundary>`,
+        `const styles = css.create({ box: { transitionProperty: 'opacity', transitionDuration: 200, transitionTimingFunction: cubicBezier(0.2, 0, 0, 1) } })
+function snap(v: number): number {
+  'worklet'
+  return v > 100 ? snap(v - 100) : v
+}`,
+      ),
+    );
+    expect(r.ok, show(r)).toBe(true);
+    expect(r.screens['screen:home (after interactions)']).toBe('at 40'); // 240 to the right
+  });
+
+  it('runs the code behind a far swipe to the left', async () => {
+    const r = await check(
+      home(
+        "import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'",
+        `  const [gone, setGone] = useState(false)
+  const pan = usePanGesture({ onDeactivate: (e) => { if (e.translationX < -120) setGone(true) } })
+  return <GestureDetector gesture={pan}><View><Text>{gone ? 'gone' : 'here'}</Text></View></GestureDetector>`,
+      ),
+    );
+    expect(r.problems.map((p) => p.message).join('\n')).toMatch(/non-worklet function `setGone` on the UI thread/);
+  });
+
+  it('presses the buttons below a long list of swipe rows', async () => {
+    const r = await check(
+      home(
+        "import { Pressable } from 'react-native'\nimport { GestureDetector, usePanGesture } from 'react-native-gesture-handler'",
+        `  const [pressed, setPressed] = useState(false)
+  return <View>{Array.from({ length: 30 }, (_, i) => <Row key={i} />)}<Pressable onPress={() => setPressed(true)}><Text>{pressed ? 'pressed' : 'press'}</Text></Pressable></View>`,
+        `function Row() {
+  const pan = usePanGesture({ onUpdate: () => {} })
+  return <GestureDetector gesture={pan}><View><Text>row</Text></View></GestureDetector>
+}`,
+      ),
+    );
+    expect(r.ok, show(r)).toBe(true);
+    expect(r.screens['screen:home (after interactions)']).toMatch(/pressed/);
+  });
+
+  it('runs every v2 callback: onUpdate next to onChange, and onEnd with success', async () => {
+    const gesture = (chain: string) =>
+      check(
+        home(
+          "import { Gesture, GestureDetector } from 'react-native-gesture-handler'",
+          `  const [n, setN] = useState(0)
+  const g = ${chain}
+  return <GestureDetector gesture={g}><View><Text>{n}</Text></View></GestureDetector>`,
+        ),
+      );
+    for (const chain of ['Gesture.Tap().onEnd((_e, success) => { if (success) setN(1) })', 'Gesture.Pan().onUpdate(() => { setN(1) }).onChange(() => {})', 'Gesture.Pan().onUpdate(() => {}).onChange(() => { setN(1) })']) {
+      expect((await gesture(chain)).problems.map((p) => p.message).join('\n'), chain).toMatch(/non-worklet function `setN`/);
+    }
+  });
+
+  it('reports an error in an animation that an effect starts after the last swipe, on its own screen', async () => {
+    const ws = makeProject();
+    ws.write(
+      'p',
+      home(
+        `import { useSharedValue, withTiming } from 'react-native-reanimated'
+import { GestureDetector, useTapGesture } from 'react-native-gesture-handler'
+import { scheduleOnRN } from 'react-native-worklets'`,
+        `  const [on, setOn] = useState(false)
+  const x = useSharedValue(0)
+  const tap = useTapGesture({ onActivate: () => { scheduleOnRN(setOn, true) } })
+  useEffect(() => { if (on) x.value = withTiming(1, {}, () => { throw new Error('late') }) }, [on])
+  return <GestureDetector gesture={tap}><View><Text>one</Text></View></GestureDetector>`,
+      ),
+    );
+    ws.write('q', `import { Text } from 'react-native'
+import type { Context } from 'cordis'
+export default { name: 'q', inject: ['ui'], apply(ctx: Context) { ctx.ui.screen('two', () => <Text>two</Text>) } }`);
+    const r = await precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    expect(r.problems.map((p) => `${p.plugin} ${p.slot} ${p.message}`)).toEqual(['p screen:home late']);
   });
 });

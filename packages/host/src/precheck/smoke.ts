@@ -33,7 +33,7 @@ import { haptics } from './native/haptics.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { reactNativeSvg } from './native/svg.js';
 // @ts-expect-error plain JS mocks (see native/)
-import { flushLater, reanimated, worklets } from './native/reanimated.js';
+import { clearLater, flushLater, hasLater, reanimated, worklets } from './native/reanimated.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { gestureHandler } from './native/gestures.js';
 import type { PrecheckProblem, SmokeResult } from './types.ts';
@@ -75,6 +75,18 @@ async function actAsync<T>(fn: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/**
+ * Runs the animation callbacks and scheduleOnRN calls that are waiting, also those of the effects
+ * of the state they set: act() runs effects after its callback, so one round isn't enough.
+ */
+function settle() {
+  try {
+    for (let round = 0; round < 20 && hasLater(); round++) act(flushLater);
+  } finally {
+    clearLater(); // what is left belongs to this screen, not to the next one
+  }
+}
+
 type Props = Record<string, any>;
 
 // Inputs to try per handler prop. Values are the kind of thing a user would do.
@@ -87,6 +99,9 @@ const INTERACTIONS: [string, (props: Props) => unknown[]][] = [
   ['onRefresh', () => []],
   ['onEndReached', () => [{ distanceFromEnd: 0 }]],
 ];
+// Far swipes of a pan gesture (native/gestures.js). After everything else, so a list of swipe rows
+// doesn't use up the interactions before the buttons had theirs.
+const SWIPES: typeof INTERACTIONS = ['onSwipeLeft', 'onSwipeUp', 'onSwipeDown', 'onSwipeRight'].map((prop) => [prop, () => []]);
 
 const errorText = (e: unknown) => String((e as Error | null)?.message ?? e);
 
@@ -140,7 +155,7 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
         continue;
       }
       try {
-        act(flushLater); // animation callbacks and scheduleOnRN from the first render
+        settle(); // animation callbacks and scheduleOnRN from the first render
       } catch (e) {
         add({ kind: 'handler', plugin, slot, message: errorText(e), during: 'first render (animation callback)' });
       }
@@ -168,20 +183,20 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
       // Interactions: each handler once, re-querying the tree after every step (it may change).
       const done = new Set<string>();
       for (let step = 0; step < maxInteractions; step++) {
-        const next = findHandler(r, done);
+        const next = findHandler(r, done, INTERACTIONS) ?? findHandler(r, done, SWIPES);
         if (!next) break;
         const { node, prop, label } = next;
         done.add(label);
         phase = `${prop} on ${label}`;
         try {
           act(() => {
-            const args = INTERACTIONS.find(([p]) => p === prop)![1](node.props);
+            const args = [...INTERACTIONS, ...SWIPES].find(([p]) => p === prop)![1](node.props);
             const out = node.props[prop](...args);
             if (out && typeof out.then === 'function') {
               out.catch((e: unknown) => add({ kind: 'handler', plugin, slot, message: errorText(e), during: phase }));
             }
           });
-          act(flushLater);
+          settle();
         } catch (e) {
           add({ kind: 'handler', plugin, slot, message: errorText(e), during: phase });
         }
@@ -189,6 +204,7 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
       }
       screens[slot + ' (after interactions)'] = textOf(r.toJSON());
       act(() => r.unmount());
+      clearLater();
       // after a render error the loader unloads the plugin; don't let that block the report
       if (rt.loader.pendingRollback) await Promise.race([rt.loader.pendingRollback, new Promise<void>((res) => setTimeout(() => res(), 1000))]);
     }
@@ -232,11 +248,11 @@ function textOf(node: Json) {
  * the outermost component that has the prop is used. Labels are tree positions, so a re-render (new
  * inline functions) does not make the same button count as new.
  */
-function findHandler(r: ReactTestRenderer, done: Set<string>) {
+function findHandler(r: ReactTestRenderer, done: Set<string>, interactions: typeof INTERACTIONS) {
   const nodes = r.root.findAll((n) => typeof n.type !== 'string', { deep: true });
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i]!;
-    for (const [prop] of INTERACTIONS) {
+    for (const [prop] of interactions) {
       if (typeof n.props[prop] !== 'function' || passedDown(n, prop)) continue;
       const type = n.type as { displayName?: string; name?: string };
       const label = `${type.displayName ?? type.name ?? 'component'}#${i}.${prop}`;

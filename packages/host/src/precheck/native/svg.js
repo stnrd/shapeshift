@@ -1,7 +1,7 @@
 // react-native-svg, mocked for the smoke test. The real elements are native components (RNSVG*).
 // Here: every element is a View that keeps its children, so a plugin's icons and charts render
 // (and a string inside <Svg> outside its <Text> is still reported like on the phone).
-// Exports not listed below still resolve (fallback), so a plugin using a rarer element doesn't fail to load.
+// Every element and function of the real package must be a key of the mock (see reanimated.js).
 import React from 'react'
 import { Text as ReactNativeText, View } from 'react-native'
 import { calls } from './modules.js'
@@ -58,4 +58,6 @@ export const reactNativeSvg = fallback({
   camelCase: (s) => String(s).replace(/[-:]([a-z])/g, (_, c) => c.toUpperCase()),
   fetchText: () => Promise.resolve(''),
   inlineStyles: (x) => x,
+  SvgAst: svg.SvgXml,
+  loadLocalRawResource: () => Promise.resolve(''),
 })
