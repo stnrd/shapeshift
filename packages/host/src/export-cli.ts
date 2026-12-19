@@ -15,7 +15,7 @@ const HELP = `Usage: shapeshift export [options]
 
   Makes a normal React Native project of an app: its plugins at a checkpoint (by default the
   versions the phone runs), the app shell without the Studio, and only the native modules the
-  plugins use. The result is a new git repo (docs/export.md).
+  plugins use. The result is a new git repo. Guide: https://getshapeshift.app/guides/export/
 
   --project <p>        a project's number, id or name (shapeshift's list), or its folder
                        default: the active project

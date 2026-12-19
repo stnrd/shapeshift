@@ -39,7 +39,10 @@ it.
   phone; when one fails, the agent fixes it first.
 - **Undo anything.** Every change is a checkpoint (a git commit underneath). Go back to any of them
   from the phone.
-- **Real native features.** Apps can use the camera, barcode scanning, web views and haptics.
+- **Real native features.** Apps can use the camera, barcode scanning, web views, haptics, SVG
+  graphics, animations and gestures.
+- **Take it with you.** [Export](https://getshapeshift.app/guides/export/) an app as a normal React
+  Native project, without the Studio, to build and release yourself.
 - **Several apps, one host.** Each app is a project with its own code, history and data.
 - **Self-hosted.** The host runs on your machine; your code and your agent stay there.
 
