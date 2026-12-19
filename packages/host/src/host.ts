@@ -28,12 +28,13 @@
 // dropped (its socket may be half-open after a network change). The device runs the mirror check.
 // Chat: the host keeps no chat itself. On connect a device gets the chat bridge's snapshot (the
 // stored conversation, plus the running turn), then the chat events as they happen.
+import type { AppIdentity } from '@shapeshift/export';
 import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, olderSide, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
 import { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
@@ -61,10 +62,12 @@ export interface ProjectConfig {
   /** The Studio binary this project's plugins are built and checked for. */
   fingerprint: Fingerprint;
   nativeManifest?: NativeManifest;
+  /** Who the exported app is (shapeshift export). */
+  app?: Partial<AppIdentity>;
 }
 
 export type CompileResult =
-  | { ok: true; hash: string; bytes: number; imports: { shared: string[]; native: string[]; bundled: string[] } }
+  | { ok: true; hash: string; bytes: number; imports: { shared: string[]; native: string[]; bundled: string[] }; files: string[] }
   | { ok: false; errors: string[]; held?: boolean };
 
 export interface CheckpointResult {
@@ -181,7 +184,7 @@ export async function createHost({
         const out = await compilePlugin(entry, { ...compileOpts, nativeManifest: config.nativeManifest ?? {} });
         writeFileSync(join(cacheDir, out.hash + '.js'), out.code);
         if (out.map) writeFileSync(join(cacheDir, out.hash + '.js.map'), out.map);
-        results[name] = { ok: true, hash: out.hash, bytes: out.bytes, imports: out.imports };
+        results[name] = { ok: true, hash: out.hash, bytes: out.bytes, imports: out.imports, files: out.files };
       } catch (e) {
         const problems = (e as { problems?: { message: string }[] }).problems;
         results[name] = { ok: false, errors: problems ? problems.map((p) => p.message) : [String((e as Error).message)] };
@@ -330,10 +333,19 @@ export async function createHost({
       const lock = readLock();
       const sources = readPluginSources(dir);
       if (existsSync(join(dir, 'plugins'))) git('add', '-A', 'plugins'); // write-tree reads the index
+      // Files git ignores (a plugin named "build", with that in the user's global gitignore) run on
+      // the phone like any other, so they belong in the checkpoint too.
+      const root = join(realpathSync(dir), 'plugins') + sep;
+      const compiled = [...new Set(Object.values(results).flatMap((r) => (r.ok ? r.files : [])))].filter((f) => f.startsWith(root));
+      if (compiled.length) git('--literal-pathspecs', 'add', '-f', '--', ...compiled.map((f) => join('plugins', f.slice(root.length))));
       for (const [name, r] of Object.entries(results)) {
         if (!r.ok) continue;
         lock[name] = r.hash;
-        sources[name] = git('write-tree', `--prefix=plugins/${name}/`);
+        try {
+          sources[name] = git('write-tree', `--prefix=plugins/${name}/`);
+        } catch {
+          delete sources[name]; // only export needs it, and that can do without
+        }
       }
       for (const name of Object.keys(lock)) if (!pluginNames().includes(name)) delete lock[name];
       for (const name of Object.keys(sources)) if (!(name in lock)) delete sources[name];
@@ -385,7 +397,12 @@ export async function createHost({
     async rollback(target: string): Promise<RollbackResult> {
       const cp = host.checkpoints().find((c) => c.commit.startsWith(target));
       if (!cp) throw new Error('unknown checkpoint ' + target);
+      const configFile = join(dir, 'shapeshift.json');
+      const { app } = JSON.parse(readFileSync(configFile, 'utf8')) as ProjectConfig;
       git('restore', `--source=${cp.commit}`, '--staged', '--worktree', ':/');
+      // The exported app's identity isn't part of the app's history: a bundle id and build number
+      // that were used in a store stay used.
+      if (app) writeFileSync(configFile, JSON.stringify({ ...(JSON.parse(readFileSync(configFile, 'utf8')) as ProjectConfig), app }, null, 2) + '\n');
       const lock = readLock();
       const missing = Object.values(lock).filter((h) => !existsSync(join(cacheDir, h + '.js')));
       if (missing.length) await compileAll(); // cache was cleared: rebuild from the restored sources
