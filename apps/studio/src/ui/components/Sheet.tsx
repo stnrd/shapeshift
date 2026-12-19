@@ -1,7 +1,7 @@
 // The swipe-up window. Slides in from the bottom, and is dragged down by its top bar (grab
 // handle and tabs) to close, so scrolling inside the chat still works.
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -11,7 +11,7 @@ import { color, radius, shadow } from '../../theme';
 
 const SPRING = { damping: 24, stiffness: 240, mass: 0.9 };
 
-// Space between the chat bar and the iOS keyboard while it's open.
+// Space between the chat bar and the keyboard while it's open.
 const KEYBOARD_GAP = 16;
 
 export function Sheet({
@@ -66,7 +66,9 @@ export function Sheet({
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('Close')} />
       </Animated.View>
       <Animated.View style={[styles.sheet, { top, paddingBottom: Math.max(insets.bottom, 10) }, sheetStyle]} testID="sheet">
-        <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={top + KEYBOARD_GAP}>
+        {/* 'padding' on Android too: the app draws edge to edge, so adjustResize no longer
+            shrinks the window and the keyboard would cover the chat bar. */}
+        <KeyboardAvoidingView style={styles.fill} behavior="padding" keyboardVerticalOffset={top + KEYBOARD_GAP}>
           <GestureDetector gesture={pan}>
             <View style={styles.header}>
               <View style={styles.grab} />
