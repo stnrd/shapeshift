@@ -48,6 +48,7 @@ export default {
   (A default React import once crashed on the phone with "19.3.0 is not a function".)
 - Use React Native core components only: View, Text, Pressable, ScrollView, TextInput, Image, StyleSheet,
   plus the components of the native modules below.
+- Draw icons with `react-native-svg` (load its skill), never with emoji or text symbols like ✓ ✕ ➕.
 - The user's data (anything they enter or would be upset to lose: workouts, notes, settings) goes in
   `useData('<plugin>.<key>', { version: 1, initial })`. It is saved on the phone and survives restarts.
   - When you change the **shape** of that data (rename or add a field, change a type), raise `version`
