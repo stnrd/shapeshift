@@ -4,8 +4,8 @@
 // notification and the Chat / Checkpoints sheet. New users see the welcome screen until paired,
 // and onboarding while their app is still empty.
 //
-// An exported app builds studio-shell.export.tsx instead (Metro picks it in export builds,
-// docs/export.md §4.3), so nothing this file imports ends up in it. Keep Studio-only imports
+// An exported app builds studio-shell.export.tsx instead (Metro picks it in export builds),
+// so nothing this file imports ends up in it. Keep Studio-only imports
 // here: the rest of the app (App.tsx, ui/AppNavigator.tsx) is shared with the export.
 import React, { useEffect } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, View } from 'react-native';

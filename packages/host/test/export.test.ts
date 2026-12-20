@@ -1,4 +1,4 @@
-// shapeshift export (docs/export.md §5): a project at a checkpoint -> a React Native project in a
+// shapeshift export: a project at a checkpoint -> a React Native project in a
 // new git repo, with the versions of the plugins the phone runs, no Studio code and only the
 // native modules the plugins use. Installing and building it is too slow for a unit test; the
 // result was bundled by hand for Android and iOS.

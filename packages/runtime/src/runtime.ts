@@ -1,6 +1,5 @@
 // The plugin runtime the Studio uses: the core (core.ts: slots, navigation, useData) plus the
-// loader (loader.ts: code from the host, rollback). An exported app uses the core alone
-// (docs/export.md §4.2).
+// loader (loader.ts: code from the host, rollback). An exported app uses the core alone.
 
 import type * as CordisModule from 'cordis';
 import type * as ReactModule from 'react';

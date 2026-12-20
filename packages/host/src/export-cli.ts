@@ -1,5 +1,5 @@
-// shapeshift export: a project at one checkpoint -> a normal React Native project (@shapeshift/export,
-// docs/export.md §5). The app's identity is kept in the project's shapeshift.json ("app"), so the
+// shapeshift export: a project at one checkpoint -> a normal React Native project (@shapeshift/export).
+// The app's identity is kept in the project's shapeshift.json ("app"), so the
 // next export asks for nothing.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

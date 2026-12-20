@@ -11,7 +11,7 @@
 //   behind the status bar / Dynamic Island, so its colour goes straight through to the top of the
 //   phone whatever it is. The plugin keeps its content clear of the status bar with
 //   useSafeAreaInsets() (top is 0 under a header).
-// - Shared by the Studio and an exported app (docs/export.md §4.3), so it imports no Studio state:
+// - Shared by the Studio and an exported app, so it imports no Studio state:
 //   the runtime and the Studio's empty-app behaviour (onboarding on 'home') come in as props.
 // - A screen's `background` option is painted in the header and under the screen. The status bar
 //   text and header tint follow it (light on dark backgrounds).

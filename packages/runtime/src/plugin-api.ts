@@ -2,7 +2,7 @@
 // the loader hands each plugin the API of the running runtime through require(); an exported app
 // bundles its plugins with Metro, which maps '@shapeshift/runtime' to this file
 // (apps/studio/metro.config.js). The export shell binds it to its core once, at startup, before
-// any plugin renders (docs/export.md §4.2, §4.3).
+// any plugin renders.
 import type { ReactNode } from 'react';
 import type { Core, Insets, Navigation, Params } from './core';
 import type { DataOptions, SetValue } from './data';

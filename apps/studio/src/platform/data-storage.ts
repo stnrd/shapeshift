@@ -1,6 +1,6 @@
 // The user's app data (what plugins write through useData), in the shapeshift-data AsyncStorage
 // database. Shared with an exported app, which keeps the same database name and key format so data
-// handed over from the Studio reads the same (docs/export.md §4.6). The Studio's own storage (the
+// handed over from the Studio reads the same. The Studio's own storage (the
 // device link) is in ./storage.
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import type { DataBackend } from '@shapeshift/runtime/core';

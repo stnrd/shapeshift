@@ -28,7 +28,7 @@ const WebView = LockedWebView as unknown as typeof RawWebView;
 // __esModule: plugins are compiled to CommonJS, and esbuild's interop only reads `default` with it.
 export const webview = { __esModule: true, WebView, default: WebView };
 
-// In an exported app Metro bundles the plugins, and their 'react-native-webview' is this file
-// (docs/export.md §4.3), so these are the exports a plugin can use.
+// In an exported app Metro bundles the plugins, and their 'react-native-webview' is this file,
+// so these are the exports a plugin can use.
 export { WebView };
 export default WebView;

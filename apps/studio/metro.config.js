@@ -6,7 +6,7 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
 // @shapeshift/protocol) are symlinks to their TypeScript source under packages/.
 const WORKSPACE_ROOT = path.resolve(__dirname, '../..');
 
-// Export builds (docs/export.md §4.3): SHAPESHIFT_TARGET=export makes Metro pick X.export.tsx over
+// Export builds: SHAPESHIFT_TARGET=export makes Metro pick X.export.tsx over
 // X.tsx wherever both exist (the way it picks X.ios.tsx on iOS), so the Studio-only code behind
 // src/studio-shell.tsx is never opened. Plugins import their API from '@shapeshift/runtime'; in
 // an export that is the plugin API bound to the app's core, not the Studio's runtime package. And

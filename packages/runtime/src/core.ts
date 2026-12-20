@@ -1,4 +1,4 @@
-// The plugin runtime's core (working-document §6, items 3, 7, 8, 12): what a Shapeshift app needs
+// The plugin runtime's core: what a Shapeshift app needs
 // to run its plugins, in the Studio and in an exported app alike. No Node APIs, so the same code
 // runs on Node (tests) and Hermes (the phone).
 //
@@ -15,7 +15,7 @@
 //
 // The core has no loader: it doesn't evaluate code, roll back or talk to a host. The Studio adds
 // the loader (loader.ts, joined in runtime.ts); an exported app imports its plugins statically
-// and only needs this file (docs/export.md §4.2). What the core needs from whoever loads the
+// and only needs this file. What the core needs from whoever loads the
 // plugins comes in as CoreHooks.
 //
 // React, React Native and Cordis are passed in rather than imported, so plugins and the shell

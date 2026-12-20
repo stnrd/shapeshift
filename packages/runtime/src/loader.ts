@@ -1,6 +1,6 @@
 // The Studio's plugin loader: evaluates the code the host sends (new Function), starts it in the
 // Cordis root, keeps the last version that worked and rolls back to it when a version crashes.
-// Not part of an exported app, which imports its plugins statically (docs/export.md §4.2).
+// Not part of an exported app, which imports its plugins statically.
 //
 //   load(name, code)   eval -> ctx.plugin -> dispose the previous version
 //   commit(name)       the version rendered fine: remember it as the last good one

@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// An export build leaves the Studio out (docs/export.md §4.3): App.tsx imports ./studio-shell,
+// An export build leaves the Studio out: App.tsx imports ./studio-shell,
 // which is studio-shell.export.tsx in an export build. tsconfig.export.json resolves files the way
 // Metro's export mode does, so the files it reaches are the export's own code. None of them may
 // be Studio-only: the chat, pairing and state, the demo host, or the runtime's loader and device

@@ -1,4 +1,4 @@
-// The core without the loader, as an exported app uses it (docs/export.md §4.2): plugins are
+// The core without the loader, as an exported app uses it: plugins are
 // plain objects started in the Cordis root, and the core reports through its hooks.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -79,7 +79,7 @@ describe('core', () => {
     expect(errors).toEqual([{ name: 'broken', error: expect.objectContaining({ message: 'boom' }) }]);
   });
 
-  it('has no loader code, so an exported app has none either (B-3)', () => {
+  it('has no loader code, so an exported app has none either', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'core.ts'), 'utf8');
     expect(src).not.toMatch(/new Function|\beval\(|WebSocket|shapeshift:\/\/|from '\.\/(loader|device|runtime)'/);
   });

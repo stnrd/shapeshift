@@ -1,5 +1,5 @@
 // plugins.sources.json: for each plugin in the set, the git tree its running version was compiled
-// from. Export reads plugins from there, not from HEAD (docs/export.md §4.1).
+// from. Export reads plugins from there, not from HEAD.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

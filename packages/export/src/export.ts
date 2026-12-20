@@ -1,13 +1,13 @@
-// `shapeshift export`, level 0 (docs/export.md §3, §5): a Studio project at one checkpoint becomes
+// `shapeshift export`, level 0: a Studio project at one checkpoint becomes
 // a normal React Native project, in a new git repo the user owns.
 //
 //   1. the plugin set: the lock at the checkpoint, each plugin from the source it was compiled
-//      from (plugins.sources.json), not from HEAD (§4.1)
+//      from (plugins.sources.json), not from HEAD
 //   2. the Studio app (apps/studio), without its Studio-only files and packages, with every
-//      X.export.tsx in place of X.tsx (§4.3)
+//      X.export.tsx in place of X.tsx
 //   3. the runtime core, the static plugin list, and only the native modules the plugins use,
-//      with their permissions (§4.4, §4.5)
-//   4. a check that no Studio code came along (B-3), then `git init` and one commit
+//      with their permissions
+//   4. a check that no Studio code came along, then `git init` and one commit
 //
 // Node only: it reads git and writes files. The compiler is the host's, so the caller passes it in.
 import { execFileSync } from 'node:child_process';
@@ -58,7 +58,7 @@ const RUNTIME_FILES = ['core.ts', 'data.ts', 'plugin-api.ts'];
 const IOS_TARGET = 'ShapeshiftStudio';
 const ENTRIES = ['index.tsx', 'index.ts', 'index.jsx', 'index.js'];
 
-/** Text that must not be in an exported app: the loader, the device link and pairing (B-3). */
+/** Text that must not be in an exported app: the loader, the device link and pairing. */
 export const STUDIO_MARKERS: readonly RegExp[] = [
   /new Function\(/,
   /shapeshift:\/\//,
@@ -192,7 +192,7 @@ async function writeProject(o: ExportOptions, project: string, repo: string, out
     JSON.stringify({ checkpoint, plugins: Object.fromEntries(plugins.map((p) => [p.name, { hash: p.hash, tree: p.tree }])), native: keep, bundled: [...bundled].sort() }, null, 2) + '\n',
   );
 
-  // 4. Nothing of the Studio may come along (B-3), then commit.
+  // 4. Nothing of the Studio may come along, then commit.
   const found = findStudioCode(out);
   if (found.length) throw new Error(`the export contains Studio code, so it was not committed:\n${found.map((f) => `  ${f}`).join('\n')}`);
   git(out, 'init', '-q', '-b', 'main');
@@ -386,7 +386,7 @@ function workspacePatches(repo: string) {
 /**
  * Puts the app's identity and the used modules' permissions into the copied native projects. The
  * export has one build configuration, so the generated files (native-files.ts, target export)
- * replace the Studio's values in place; the Studio itself doesn't use them yet (§4.5).
+ * replace the Studio's values in place; the Studio itself doesn't use them yet.
  */
 function applyNative(out: string, app: AppIdentity, used: string[], warnings: string[]) {
   const { files } = nativeFiles({ app, target: 'export', used, iosTarget: IOS_TARGET });

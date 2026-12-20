@@ -4,7 +4,7 @@
 // Next to it, plugins.sources.json says where the source of each version in the set is: plugin
 // name -> the git tree id of plugins/<name>/ when that version was compiled. A plugin the
 // pre-check held back keeps its previous hash and source, so the source at HEAD can be newer than
-// what the phone runs; export takes each plugin from its tree (docs/export.md §4.1). The tree id
+// what the phone runs; export takes each plugin from its tree. The tree id
 // is known before the checkpoint is committed, unlike the commit's own id.
 import type { PluginSet } from '@shapeshift/protocol';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

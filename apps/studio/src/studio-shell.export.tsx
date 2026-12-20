@@ -1,4 +1,4 @@
-// The shell of an exported app (docs/export.md §4.3): Metro builds this file instead of
+// The shell of an exported app: Metro builds this file instead of
 // ./studio-shell.tsx when SHAPESHIFT_TARGET=export. It runs the app's plugins on the runtime core,
 // imported statically: no chat, pairing, device link or loader, so none of that is in the bundle.
 import React, { useEffect, useState } from 'react';
