@@ -1,4 +1,4 @@
-// The plugin runtime on the phone (working-document §6, items 3, 7, 8, 12). No Node APIs, so the
+// The plugin runtime on the phone. No Node APIs, so the
 // same code runs on Node (tests) and Hermes (the Studio).
 //
 //   ui service      ctx.ui.screen(name, C, { title, header }) / ctx.ui.add(slot, C, { order })

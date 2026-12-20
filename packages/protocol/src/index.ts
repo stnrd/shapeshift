@@ -68,7 +68,7 @@ export interface NativePackage {
 }
 
 /**
- * Every native package in the Studio binary (the capability table, docs/export.md §4.5). The one
+ * Every native package in the Studio binary (the capability table). The one
  * list: NATIVE_MODULES, the fingerprint, the host's nativeManifest, the Studio's module map, the
  * pre-check mocks and the generated native files (Info.plist, Android manifest) all come from it.
  */

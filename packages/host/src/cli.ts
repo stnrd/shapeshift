@@ -34,7 +34,7 @@ const HELP = `Usage: shapeshift [serve] [options]
   --home <dir>        where the projects (apps) and pairings are kept  default ~/.shapeshift
                       /project-list, -new, -open and -rename (in the menu) switch between them
   --project <dir>     serve only this project (git repo of plugins), no switching;
-                      pairings are kept inside it (one host per user, see docs/prototype-to-poc.md)
+                      pairings are kept inside it (one host per user)
   --port <n>          device link port                            default 8787
   --host <addr>       interface to listen on                      default 127.0.0.1
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)

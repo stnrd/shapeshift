@@ -7,7 +7,7 @@ import { nativeFiles, STUDIO_APP, type AppIdentity, type NativeTarget } from '@s
 const HELP = `Usage: shapeshift native-files [options]
 
   Writes the native files that come from the native package table: Info.<target>.plist, the
-  xcconfig, the Android flavor manifest, strings and properties (docs/export.md §4.5).
+  xcconfig, the Android flavor manifest, strings and properties.
 
   --target <t>       studio or export                                default studio
   --out <dir>        the app folder (with ios/ and android/)         default .

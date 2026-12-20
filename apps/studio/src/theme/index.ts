@@ -1,6 +1,5 @@
 // Pebble: the Studio wrapper's house style. Only the wrapper uses it (welcome, onboarding, the
 // Change button, the sheet, the notification); the user's app underneath is styled freely.
-// Mock-up: docs/design/shell-pebble.html (buttons here are a bit smaller, per feedback).
 import { Platform, type TextStyle } from 'react-native';
 
 export const color = {

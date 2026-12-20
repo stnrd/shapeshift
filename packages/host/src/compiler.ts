@@ -1,4 +1,4 @@
-// The plugin compiler (working-document items 4 + 5).
+// The plugin compiler.
 //
 // Turns a plugin entry (TS/TSX/JS) into one CommonJS string that the phone's loader evaluates with
 // `new Function('module', 'exports', 'require', code)`. Every bare import is classified:

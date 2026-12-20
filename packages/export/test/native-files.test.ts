@@ -1,4 +1,4 @@
-// The native files generated from the capability table (docs/export.md §4.5): which packages an app
+// The native files generated from the capability table: which packages an app
 // keeps, its Info.plist, usage strings, xcconfig, Android manifest and properties.
 import { NATIVE_MODULES, NATIVE_PACKAGES, STUDIO_FINGERPRINT, type NativePackage } from '@shapeshift/protocol';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

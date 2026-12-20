@@ -1,6 +1,5 @@
 // The native files that differ per app, generated from the capability table (NATIVE_PACKAGES in
-// @shapeshift/protocol) and the app's identity. See docs/export.md §4.5, "Generating the native
-// files from the table".
+// @shapeshift/protocol) and the app's identity.
 //
 // Autolinking already turns package.json into the Gradle and CocoaPods dependencies, so the table
 // mainly decides which native packages stay in package.json (selectPackages). What's generated is
@@ -11,7 +10,7 @@
 //                    what those require
 //
 // Every output path carries the target, so one project can hold both (the Studio's Export
-// build configuration and flavor, §4.3). Nothing here touches project.pbxproj or build.gradle:
+// build configuration and flavor). Nothing here touches project.pbxproj or build.gradle:
 // those read the generated xcconfig and properties.
 import { NATIVE_PACKAGES, type NativePackage } from '@shapeshift/protocol';
 

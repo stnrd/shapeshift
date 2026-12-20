@@ -39,5 +39,5 @@ Then open Chat and ask for something ("make me a pushup counter"). On the host t
 starts a turn as if typed in the app, `undo` rolls back the last turn, `pair` prints a new code.
 
 The host and simulator are on the same Mac, so `ws://localhost:8787` needs no tunnel and no ATS
-exception (`NSAllowsLocalNetworking`). For a remote host see the options in the working document;
-production needs `wss://` + pinning (`docs/security.md`).
+exception (`NSAllowsLocalNetworking`). A remote host needs a tunnel or an ATS exception; production
+needs `wss://` + certificate pinning.
