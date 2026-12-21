@@ -29,8 +29,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @shapeshift/docs
-      - run: pnpm --filter @shapeshift/docs build
+          cache-dependency-path: apps/docs/pnpm-lock.yaml
+      # The docs have their own lockfile, apart from the repo's.
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/docs
+      - run: pnpm build
+        working-directory: apps/docs
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:

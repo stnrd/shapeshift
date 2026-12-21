@@ -1,6 +1,16 @@
 packages:
   - packages/*
   - apps/*
+  # The docs site has its own lockfile, so installing the host doesn't bring its packages along.
+  - '!apps/docs'
 
 patchedDependencies:
   react-native-webview@17.1.0: patches/react-native-webview@17.1.0.patch
+
+# The Claude Code and Codex SDKs bring their own copy of the agent (about 350 MB each). The host runs
+# the one the user installed instead (packages/host/src/agent/registry.ts).
+ignoredOptionalDependencies:
+  - '@anthropic-ai/claude-agent-sdk-*'
+  - '@openai/codex-darwin-*'
+  - '@openai/codex-linux-*'
+  - '@openai/codex-win32-*'
