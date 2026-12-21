@@ -4,12 +4,17 @@
 #   pnpm store:check:android         same, but Google only validates; nothing changes
 #
 # Never uploads a build and never changes a release: upload the .aab in the Play Console.
+# supply still needs a release to attach the listing edit to: the versionCode in
+# android/app/build.gradle on the internal track. Pick another with track:alpha / version_code:3.
 
 platform :android do
   desc "Push the Google Play store listing from fastlane/metadata/android"
   lane :metadata do |options|
+    gradle = File.read(File.expand_path("../android/app/build.gradle", __dir__))
     upload_to_play_store(
       package_name: "com.getshapeshift.shapeshiftstudio",
+      track: options[:track] || "internal",
+      version_code: (options[:version_code] || gradle[/versionCode\s+(\d+)/, 1]).to_i,
       # Service account key, kept outside the repo. Override with GOOGLE_PLAY_JSON_KEY_PATH.
       json_key: ENV.fetch("GOOGLE_PLAY_JSON_KEY_PATH", File.expand_path("~/.googleplay/service_account.json")),
       metadata_path: "./fastlane/metadata/android",
