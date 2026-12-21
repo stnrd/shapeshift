@@ -42,7 +42,7 @@ export interface AppIdentity {
 export const STUDIO_APP: AppIdentity = {
   name: 'Shapeshift Studio',
   bundleId: 'com.getshapeshift.shapeshiftstudio',
-  version: '0.0.1',
+  version: '0.1.0',
   build: 2,
   languages: ['en', 'nl'],
   usage: {

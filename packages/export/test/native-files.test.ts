@@ -144,7 +144,7 @@ describe('nativeFiles for the Studio', () => {
     expect(generated).toEqual(checkedIn.sort());
   });
 
-  it("has the ids of the Studio's Xcode project and Gradle file, and the Xcode project's version", () => {
+  it("has the ids and version of the Studio's Xcode project and Gradle file", () => {
     const pbxproj = readFileSync(join(STUDIO, 'ios', 'ShapeshiftStudio.xcodeproj', 'project.pbxproj'), 'utf8');
     const gradle = readFileSync(join(STUDIO, 'android', 'app', 'build.gradle'), 'utf8');
     const setting = (key: string) => [...new Set([...pbxproj.matchAll(new RegExp(`${key} = ([^;]+);`, 'g'))].map((m) => m[1]))];
@@ -152,6 +152,9 @@ describe('nativeFiles for the Studio', () => {
     expect(setting('MARKETING_VERSION')).toEqual([STUDIO_APP.version]);
     expect(setting('CURRENT_PROJECT_VERSION')).toEqual([String(STUDIO_APP.build)]);
     expect(gradle).toContain(`applicationId "${STUDIO_APP.androidId ?? STUDIO_APP.bundleId}"`);
+    // export.ts rewrites these lines in an exported app's copy, so they have to stay literal.
+    expect(gradle).toMatch(/versionCode \d+/);
+    expect(gradle).toContain(`versionName "${STUDIO_APP.version}"`);
   });
 
   it('uses the Studio ids, the barcode scanner’s iOS version and no team', () => {

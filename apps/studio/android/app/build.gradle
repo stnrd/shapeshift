@@ -83,10 +83,14 @@ android {
         applicationId "com.getshapeshift.shapeshiftstudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // fastlane passes the build number (the highest on Google Play + 1); local builds get 1.
-        versionCode((project.findProperty('versionCode') ?: '1') as Integer)
-        // The version is the one in package.json.
-        versionName new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+        // Keep these two lines as they are: an export copies this file and rewrites them
+        // (packages/export/src/export.ts). The version is also in package.json and the Xcode project.
+        versionCode 1
+        versionName "0.1.0"
+    }
+    // fastlane passes the build number: the highest Google Play has, plus 1.
+    if (project.hasProperty('versionCode')) {
+        defaultConfig.versionCode = project.property('versionCode') as Integer
     }
     signingConfigs {
         debug {
