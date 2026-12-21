@@ -9,17 +9,19 @@
 // The /project-* commands also run from the phone's chat bar ("/" lists them there).
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { bindCommands, NATIVE_MODULES, STUDIO_FINGERPRINT, type CommandName } from '@shapeshift/protocol';
 import type { AgentBackend } from './agent/backend.ts';
+import { binPaths, detectAgent } from './agent/detect.ts';
 import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
 import { createChat, type Chat } from './chat.ts';
 import { createHost, type Host } from './host.ts';
 import { createMenu, type MenuRun } from './menu.ts';
 import { exportCommand } from './export-cli.ts';
 import { nativeFilesCommand } from './native-files-cli.ts';
+import { findLanIp } from './network.ts';
 import { terminalQr } from './qr.ts';
 import { openProjects, prepareProject, type Project } from './projects.ts';
 
@@ -31,8 +33,10 @@ const HELP = `Usage: shapeshift [serve] [options]
        shapeshift export --help
        shapeshift native-files --help
 
-  Runs the host (serve is the default command).
+  Runs the host (serve is the default command). To use it with your phone: shapeshift --lan
 
+  --lan               let phones on your network connect: listens on 0.0.0.0 and puts this
+                      computer's LAN IP in the pairing code (--host and --url override each)
   --home <dir>        where the projects (apps) and pairings are kept  default ~/.shapeshift
                       /project-list, -new, -open and -rename (in the menu) switch between them
   --project <dir>     serve only this project (git repo of plugins), no switching;
@@ -41,8 +45,9 @@ const HELP = `Usage: shapeshift [serve] [options]
   --host <addr>       interface to listen on                      default 127.0.0.1
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)
   --url <ws-url>      address the phone uses, put in the pairing code
-                      default ws://localhost:<port>
-  --agent <name>      the coding agent: opencode, claude, codex, pi or vibe  default opencode
+                      default ws://localhost:<port>, or the LAN IP with --lan
+  --agent <name>      the coding agent: opencode, claude, codex, pi or vibe
+                      default the first one installed, in that order
   --model <p/id>      its model, provider/id (or just id for the agent's own provider)
                       opencode default: mistral/zai-glm-5-3-flash if MISTRAL_API_KEY is set,
                       otherwise opencode/glm-5.3-flash-free; others: the agent's default
@@ -73,9 +78,10 @@ export async function main(argv: string[]) {
       home: { type: 'string', default: join(homedir(), '.shapeshift') },
       project: { type: 'string' },
       port: { type: 'string', default: '8787' },
-      host: { type: 'string', default: '127.0.0.1' },
+      host: { type: 'string' },
+      lan: { type: 'boolean', default: false },
       url: { type: 'string' },
-      agent: { type: 'string', default: 'opencode' },
+      agent: { type: 'string' },
       model: { type: 'string' },
       'agent-bin': { type: 'string' },
       opencode: { type: 'string' },
@@ -94,6 +100,12 @@ export async function main(argv: string[]) {
     process.exit(1);
   };
 
+  // ---------- address ----------
+  const port = Number(opt.port);
+  const lanIp = opt.lan && !opt.url ? await findLanIp() : undefined;
+  if (opt.lan && !opt.url && !lanIp) fail("no local network address found; connect to your Wi-Fi or network, or pass the phone's address for this computer with --url ws://<ip>:" + port);
+  const publicUrl = opt.url ?? `ws://${lanIp ?? 'localhost'}:${port}`;
+
   // ---------- project ----------
   // --project: just that one. Otherwise the projects in --home, starting with the active one.
   const projects = opt.project ? null : openProjects(resolve(opt.home));
@@ -101,13 +113,14 @@ export async function main(argv: string[]) {
   prepareProject(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
 
   // ---------- agent backend ----------
-  const agent = opt.agent;
+  // --agent-bin and --opencode without --agent are for OpenCode.
+  const agent = opt.agent ?? (opt['agent-bin'] || opt.opencode ? 'opencode' : detectAgent());
+  if (!agent) return fail(`no coding agent found. Install one of these and start again:\n${Object.values(HARNESSES).map((h) => `  ${h.title}: ${h.install}`).join('\n')}`);
   if (!isHarness(agent)) return fail(`unknown --agent "${agent}"; one of: ${Object.keys(HARNESSES).join(', ')}`);
   const harness = HARNESSES[agent];
-  const onPath = (name: string) => (process.env.PATH ?? '').split(delimiter).map((p) => join(p, name));
-  const candidates = [opt['agent-bin'], ...(agent === 'opencode' ? [opt.opencode, process.env.OPENCODE_BIN, join(homedir(), '.opencode/bin/opencode')] : [])];
-  const bin = [...candidates, ...(harness.bin ? onPath(harness.bin) : [])].find((c): c is string => !!c && existsSync(c));
-  if (harness.bin && !bin) fail(`${harness.bin} not found; install ${harness.title} (${harness.install}) or pass --agent-bin <path>`);
+  const candidates = [opt['agent-bin'], ...(agent === 'opencode' ? [opt.opencode] : [])];
+  const bin = [...candidates, ...binPaths(harness.bin)].find((c): c is string => !!c && existsSync(c));
+  if (!bin) return fail(`${harness.bin} not found; install ${harness.title} (${harness.install}) or pass --agent-bin <path>`);
   const modelName = opt.model ?? (agent === 'opencode' && process.env.MISTRAL_API_KEY ? 'mistral/zai-glm-5-3-flash' : undefined);
   if (modelName?.startsWith('mistral/') && agent === 'opencode' && !process.env.MISTRAL_API_KEY) fail('model is mistral/* but MISTRAL_API_KEY is not set');
 
@@ -123,15 +136,13 @@ export async function main(argv: string[]) {
   }
 
   // ---------- host + chat ----------
-  const port = Number(opt.port);
-  const publicUrl = opt.url ?? `ws://localhost:${port}`;
   let host: Host;
   try {
     host = await createHost({
       dir,
       ...(projects && { project: projects.active().id, devicesFile: projects.devicesFile }),
       port,
-      bind: opt.host,
+      bind: opt.host ?? (opt.lan ? '0.0.0.0' : '127.0.0.1'),
       publicUrl,
       checkFingerprint: !opt['ignore-fingerprint'],
       log,
@@ -140,7 +151,7 @@ export async function main(argv: string[]) {
     return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
   }
   if ('experimental' in harness) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
-  log(`starting ${harness.title}${bin ? ` (${bin})` : ''}…`);
+  log(`starting ${harness.title} (${bin})…`);
   // The agent and the chat bridge work in one project: a switch replaces both (startAgent).
   let backend: AgentBackend;
   let chat: Chat;
@@ -231,12 +242,13 @@ export async function main(argv: string[]) {
     link:   ${link}
     simulator:  xcrun simctl openurl booted "${link}"
 `);
+    if (new URL(p.url).hostname === 'localhost') console.log('  A phone can\'t reach this address. To use one on your network, start with: shapeshift --lan\n');
   }
 
   const banner = () => `
   shapeshift serve
     project:    ${projects ? `${projects.active().name} (${host.dir})` : host.dir}
-    agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}
+    agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}${opt.agent ? '' : ' (choose another with --agent)'}
     pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
 
   /** Clear the terminal and show the banner, a fresh pairing code and the menu. */

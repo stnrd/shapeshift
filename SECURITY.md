@@ -23,7 +23,7 @@ starts. Shapeshift is a tool for building apps from your own computer, for yours
   that, the phone signs a fresh challenge from the host each time it connects.
 - **Code:** every plugin the host sends is addressed by its hash and signed with the phone's
   secret. The phone refuses code whose hash or signature doesn't match.
-- **Network:** the host listens on `127.0.0.1` by default. The device link is plain WebSocket, without
+- **Network:** the host listens on `127.0.0.1` by default, and on every network interface with `--lan`. The device link is plain WebSocket, without
   TLS: keep it on your own network, or reach it through [Tailscale](https://tailscale.com) or a
   tunnel. Don't expose the host's port to the internet.
 

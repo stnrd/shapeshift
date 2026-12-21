@@ -11,8 +11,8 @@ export interface Harness {
   title: string;
   /** How it's installed, for the error when it isn't. */
   install: string;
-  /** The binary to look for on PATH; null when the SDK brings its own. */
-  bin: string | null;
+  /** The binary to look for on PATH. The user installs it; Shapeshift never brings its own. */
+  bin: string;
   /** The provider of a model given without one. */
   provider: string;
   /** Default model; undefined: the harness's own default. */
@@ -22,6 +22,7 @@ export interface Harness {
   create(o: BackendOptions): Promise<AgentBackend>;
 }
 
+/** In the order they are tried when there is no --agent (./detect.ts). */
 export const HARNESSES = {
   opencode: {
     title: 'OpenCode',
@@ -33,16 +34,16 @@ export const HARNESSES = {
   },
   claude: {
     title: 'Claude Code',
-    install: 'pnpm add @anthropic-ai/claude-agent-sdk, and log in with `claude`',
-    bin: null,
+    install: 'curl -fsSL https://claude.ai/install.sh | bash, and log in with `claude`',
+    bin: 'claude',
     provider: 'anthropic',
     create: async (o) => (await import('./claude.ts')).createClaudeBackend(o),
   },
   codex: {
     title: 'Codex',
     experimental: true,
-    install: 'pnpm add @openai/codex-sdk, and log in with `codex login`',
-    bin: null,
+    install: 'npm install -g @openai/codex, and log in with `codex login`',
+    bin: 'codex',
     provider: 'openai',
     create: async (o) => (await import('./codex.ts')).createCodexBackend(o),
   },
