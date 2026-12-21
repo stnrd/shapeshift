@@ -29,17 +29,20 @@ pnpm serve --host 0.0.0.0 --url ws://<your-computer's-LAN-IP>:8787
 
 Add `--agent <name>` to pick an agent. [Host options](/reference/host-options/) lists the rest.
 
-## 2. Run the Studio
+## 2. Get the Studio
 
-Until the Studio is in the App Store and Google Play, build it from source:
+**iPhone:** install [Shapeshift Studio from the App Store](https://apps.apple.com/app/id6847282562).
+
+**Android:** until the Studio is in Google Play, build it from source:
 
 ```sh
 cd apps/studio
-pnpm start      # Metro
-pnpm ios        # or: pnpm android
+pnpm start      # Metro, keep it running
+pnpm android    # in a second terminal
 ```
 
-For iOS, run `bundle install` and then `bundle exec pod install` in `apps/studio/ios` first.
+To build the iPhone app from source instead, run `bundle install` and `bundle exec pod install` in
+`apps/studio/ios`, then `pnpm ios` in place of `pnpm android`.
 
 ## 3. Pair
 

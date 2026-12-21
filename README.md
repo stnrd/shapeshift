@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.apple.com/app/id6847282562">App Store</a> ·
   <a href="https://getshapeshift.app">Docs</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a>
@@ -63,16 +64,19 @@ pnpm serve --host 0.0.0.0 --url ws://<your-computer's-LAN-IP>:8787
 Pick an agent with `--agent claude`, `codex`, `pi`, `vibe` or `opencode`; `pnpm serve --help` lists the
 other options.
 
-**2. Run the Studio** on your phone. Until it is in the App Store and Google Play, build it from
-source:
+**2. Get the Studio** on your phone.
 
-```sh
-cd apps/studio
-pnpm start                              # Metro
-pnpm ios                                # or: pnpm android
-```
+- **iPhone:** install [Shapeshift Studio from the App Store](https://apps.apple.com/app/id6847282562).
+- **Android:** until it is in Google Play, build it from source:
 
-For iOS, run `bundle install` and then `bundle exec pod install` in `apps/studio/ios` first.
+  ```sh
+  cd apps/studio
+  pnpm start      # Metro, keep it running
+  pnpm android    # in a second terminal
+  ```
+
+To build the iPhone app from source instead, run `bundle install` and `bundle exec pod install` in
+`apps/studio/ios`, then `pnpm ios` in place of `pnpm android`.
 
 **3. Pair.** Scan the QR code the host prints, then tell the agent what to build.
 
