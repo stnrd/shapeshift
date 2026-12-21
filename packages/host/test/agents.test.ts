@@ -1,7 +1,7 @@
-// The agent harness adapters (src/agent/): the registry, each adapter's event mapping, and the pi
-// and Codex adapters end to end against stand-in binaries (test/fixtures/fake-pi.mjs, fake-codex.mjs).
+// The agent harness adapters (src/agent/): the registry, each adapter's event mapping, and the pi,
+// Codex and Vibe adapters end to end against stand-in binaries (test/fixtures/fake-*.mjs).
 // Claude Code is only covered by its mapping here: it needs a logged-in Claude Code to run.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import type { AgentBackend, AgentEvent } from '../src/agent/backend.ts';
 import { answersOf, askToQuestion, mapClaudeMessage } from '../src/agent/claude.ts';
 import { mapCodexEvent } from '../src/agent/codex.ts';
 import { mapPiEvent, piOutcome } from '../src/agent/pi.ts';
-import { mapVibeEntry, vibeOutcome } from '../src/agent/vibe.ts';
+import { elicitationContent, elicitationToQuestion, mapVibeUpdate, vibeOutcome } from '../src/agent/vibe.ts';
 import { createBackend, isHarness, parseModel } from '../src/agent/registry.ts';
 import { replayStore } from '../src/agent/replay.ts';
 import { fixture, waitFor } from './helpers.ts';
@@ -270,59 +270,175 @@ describe('Codex (fake codex)', () => {
 });
 
 describe('Vibe mapping', () => {
-  it('maps messages, reasoning and tool effects (a call and its result, from one entry)', () => {
-    expect(mapVibeEntry({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'Hi' }] })).toEqual([{ type: 'text', delta: 'Hi' }]);
-    expect(mapVibeEntry({ type: 'message', role: 'user', content: [{ type: 'text', text: 'Hi' }] })).toEqual([]);
-    expect(mapVibeEntry({ type: 'reasoning', text: 'hm' })).toEqual([{ type: 'reasoning', delta: 'hm' }]);
-    expect(mapVibeEntry({ type: 'effect', detail: { toolName: 'edit_file', input: { path: 'p.tsx' } }, state: { status: 'completed' } })).toEqual([
-      { type: 'tool', status: 'called', name: 'edit_file', edits: true, path: 'p.tsx' },
-      { type: 'tool', status: 'success', name: 'edit_file', path: 'p.tsx' },
-    ]);
-    expect(mapVibeEntry({ type: 'effect', detail: { toolName: 'bash' }, state: { status: 'failed' } })).toEqual([
-      { type: 'tool', status: 'called', name: 'bash', edits: false },
-      { type: 'tool', status: 'error', name: 'bash' },
-    ]);
-    expect(mapVibeEntry({ type: 'notice', level: 'info', message: 'x' })).toEqual([]);
+  const chunk = (sessionUpdate: string, text: string) => ({ sessionUpdate, messageId: 'm', content: { type: 'text', text } });
+
+  it('maps text, reasoning and tool calls with their file', () => {
+    expect(mapVibeUpdate(chunk('agent_message_chunk', 'Hi'))).toEqual([{ type: 'text', delta: 'Hi' }]);
+    expect(mapVibeUpdate(chunk('user_message_chunk', 'Hi'))).toEqual([]);
+    expect(mapVibeUpdate(chunk('agent_thought_chunk', 'hm'))).toEqual([{ type: 'reasoning', delta: 'hm' }]);
+    const edit = { kind: 'edit', locations: [{ path: '/p.tsx' }], _meta: { tool_name: 'edit_file' } };
+    expect(mapVibeUpdate({ sessionUpdate: 'tool_call', status: 'in_progress', ...edit })).toEqual([{ type: 'tool', status: 'called', name: 'edit_file', edits: true, path: '/p.tsx' }]);
+    expect(mapVibeUpdate({ sessionUpdate: 'tool_call_update', status: 'in_progress', ...edit })).toEqual([]);
+    expect(mapVibeUpdate({ sessionUpdate: 'tool_call_update', status: 'completed', ...edit })).toEqual([{ type: 'tool', status: 'success', name: 'edit_file', path: '/p.tsx' }]);
+    expect(mapVibeUpdate({ sessionUpdate: 'tool_call_update', status: 'failed', kind: 'execute', _meta: { tool_name: 'bash' } })).toEqual([{ type: 'tool', status: 'error', name: 'bash' }]);
+    expect(mapVibeUpdate({ sessionUpdate: 'session_info_update', title: 'x' })).toEqual([]);
   });
 
-  it('reads the outcome from the exit code, with 3 (a stop) as interrupted', () => {
-    expect(vibeOutcome(0, {}, false)).toEqual({ outcome: 'succeeded' });
-    expect(vibeOutcome(3, {}, false)).toEqual({ outcome: 'interrupted' });
-    expect(vibeOutcome(null, {}, true)).toEqual({ outcome: 'interrupted' });
-    expect(vibeOutcome(2, { error: { message: 'model down' } }, false)).toEqual({ outcome: 'failed', error: 'model down' });
-    expect(vibeOutcome(1, {}, false)).toEqual({ outcome: 'failed', error: 'vibe exited (1)' });
+  it('leaves out the path of what is not a file, and the question tool', () => {
+    expect(mapVibeUpdate({ sessionUpdate: 'tool_call', kind: 'fetch', locations: [{ path: 'https://x.nl' }], _meta: { tool_name: 'web_fetch' } })).toEqual([{ type: 'tool', status: 'called', name: 'web_fetch', edits: false }]);
+    expect(mapVibeUpdate({ sessionUpdate: 'tool_call', kind: 'other', _meta: { effect_kind: 'user_question' } })).toEqual([]);
+  });
+
+  it('reads the outcome from the stop reason', () => {
+    expect(vibeOutcome('end_turn')).toEqual({ outcome: 'succeeded' });
+    expect(vibeOutcome('cancelled')).toEqual({ outcome: 'interrupted' });
+    expect(vibeOutcome('max_tokens')).toEqual({ outcome: 'failed', error: 'Vibe stopped early (max_tokens)' });
+  });
+
+  it('turns a form into a question, and an answer into every field of the form', () => {
+    const q = elicitationToQuestion('q', {
+      properties: {
+        q0: { type: 'string', title: 'Color', description: 'Red or blue?', oneOf: [{ const: 'red', title: 'red (Recommended)' }] },
+        q1: { type: 'array', description: 'Days?', items: { anyOf: [{ const: 'mon', title: 'mon' }] } },
+      },
+    });
+    expect(q).toEqual({
+      id: 'q',
+      title: 'Questions',
+      fields: [
+        { key: 'q0', type: 'string', title: 'Color', description: 'Red or blue?', options: [{ value: 'red', label: 'red (Recommended)' }], custom: true, required: true },
+        { key: 'q1', type: 'multiselect', description: 'Days?', options: [{ value: 'mon', label: 'mon' }], custom: true, required: true },
+      ],
+    });
+    expect(elicitationContent(q, { q0: 'red', q1: ['mon', 'tue'] })).toEqual({ q0: 'red', q1: ['mon', 'tue'] });
+    expect(elicitationContent(q, { q1: 'mon' })).toEqual({ q0: 'No answer', q1: ['mon'] });
   });
 });
 
-describe('Vibe (fake vibe)', () => {
-  it('streams a turn, resumes the session, and replays the conversation into a fork', async () => {
-    const ws = tmp();
+describe('Vibe (fake vibe-acp)', () => {
+  const backends: AgentBackend[] = [];
+  afterAll(() => Promise.all(backends.map((b) => b.close?.())));
+
+  async function start(ws = tmp(), model?: string) {
     const log = join(ws, 'vibe.log');
-    const backend = await createBackend('vibe', { bin: fixture('fake-vibe.mjs'), project: ws, env: { FAKE_VIBE_LOG: log }, model: 'mistral_large_2412' });
+    const env = { FAKE_VIBE_LOG: log, FAKE_VIBE_STATE: join(ws, 'vibe-state.json') };
+    const backend = await createBackend('vibe', { bin: fixture('fake-vibe.mjs'), project: ws, env, model });
+    backends.push(backend);
+    const sent = (method: string) =>
+      readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.method === method).map((m) => m.params);
+    const prompts = () => sent('session/prompt').map((p) => p.prompt[0].text as string);
+    return { ws, backend, sent, prompts };
+  }
+
+  it('streams turns of one session, in a trusted project that needs no approval', async () => {
+    const { ws, backend, sent } = await start(tmp(), 'mistral_large_2412');
     const { id } = await backend.createSession({ directory: ws });
     const t1 = await turn(backend, id, 'make a list');
     expect(t1.reply).toBe('Added a list\n\n- with one item');
-    expect(t1.tools[0]).toEqual({ type: 'tool', status: 'called', name: 'edit_file', edits: true, path: 'plugins/home/index.tsx' });
+    expect(t1.tools).toEqual([
+      { type: 'tool', status: 'called', name: 'edit_file', edits: true, path: '/app/plugins/home/index.tsx' },
+      { type: 'tool', status: 'success', name: 'edit_file', path: '/app/plugins/home/index.tsx' },
+    ]);
     expect(t1.end).toMatchObject({ outcome: 'succeeded', lastMessageId: 'turn:1' });
-    expect(t1.tools.at(-1)).toEqual({ type: 'tool', status: 'success', name: 'edit_file', path: 'plugins/home/index.tsx' });
     await turn(backend, id, 'make it blue');
+    expect(sent('initialize')).toHaveLength(1);
+    expect(sent('session/new')).toHaveLength(1);
+    expect(sent('_trust/decision')).toEqual([{ sessionId: expect.any(String), cwd: ws, decision: 'trust_cwd' }]);
+    expect(sent('session/set_mode')).toMatchObject([{ modeId: 'auto-approve' }]);
+    expect(sent('session/set_config_option')).toMatchObject([{ configId: 'model', value: 'mistral_large_2412' }]);
+  });
+
+  it('forks where the turn ended, also from a fork and after a restart', async () => {
+    const first = await start();
+    const { id } = await first.backend.createSession({ directory: first.ws });
+    for (const text of ['one', 'two', 'three']) await turn(first.backend, id, text);
+    await first.backend.close!();
+
+    const { ws, backend, prompts } = await start(first.ws);
+    const history = (native: string) => JSON.parse(readFileSync(join(ws, 'vibe-state.json'), 'utf8'))[native].map((m: { text: string }) => m.text);
+    const nativeOf = (sid: string) => JSON.parse(readFileSync(join(ws, '.shapeshift/agents/vibe/sessions', `${sid}.json`), 'utf8')).native;
+    const fork = await backend.fork(id, { upTo: 'turn:2' });
+    await turn(backend, fork.id, 'four');
+    expect(history(nativeOf(fork.id))).toEqual(['one', 'two', 'four']);
+    const again = await backend.fork(fork.id, { upTo: 'turn:1' });
+    await turn(backend, again.id, 'five');
+    expect(history(nativeOf(again.id))).toEqual(['one', 'five']);
+    expect(prompts().at(-1)).toBe('five'); // nothing replayed
+    expect(await backend.fork(id, { upTo: 'turn:3' })).toEqual({ id });
+  });
+
+  it('replays the conversation when Vibe can’t fork it', async () => {
+    const { ws, backend, prompts } = await start();
+    const { id } = await backend.createSession({ directory: ws });
+    await turn(backend, id, 'make a list');
+    await turn(backend, id, 'make it blue');
+    const state = join(ws, 'vibe-state.json');
+    await backend.close!();
+    writeFileSync(state, '{}'); // Vibe lost the session
     const fork = await backend.fork(id, { upTo: 'turn:1' });
     await turn(backend, fork.id, 'make it red');
+    expect(prompts().at(-1)).toContain('User: make a list\n\nYou: Added a list\n\n- with one item');
+    expect(prompts().at(-1)).not.toContain('make it blue');
+    // The replayed turn is part of one message in the new session: a later fork counts past it.
+    await turn(backend, fork.id, 'make it green');
+    const later = await backend.fork(fork.id, { upTo: 'turn:2' });
+    await turn(backend, later.id, 'last');
+    expect(prompts().at(-1)).toBe('last');
+  });
 
-    const runs = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    expect(runs[0].args).toEqual(expect.arrayContaining(['-p', '--output', 'streaming', '--auto-approve', '--trust', '--model', 'mistral_large_2412']));
-    expect(runs[0].args).not.toContain('--resume');
-    expect(runs[1].args).toContain('--resume'); // the export named the session
-    expect(runs[2].args).not.toContain('--resume'); // the fork is a new session...
-    expect(runs[2].input).toContain('User: make a list\n\nYou: Added a list\n\n- with one item'); // ...that is told the conversation so far
-    expect(runs[2].input).not.toContain('make it blue');
-    expect(runs[2].input.endsWith('make it red')).toBe(true);
+  it('asks the user, and passes on an answer or what they said instead', async () => {
+    const { ws, backend } = await start();
+    const { id } = await backend.createSession({ directory: ws });
+    const ask = async (reply: (questionId: string) => Promise<void>) => {
+      let text = '';
+      for await (const ev of backend.prompt(id, 'ask')) {
+        if (ev.type === 'question') await reply(ev.question.id);
+        if (ev.type === 'text') text += ev.delta;
+      }
+      return JSON.parse(text);
+    };
+    expect(await ask((q) => backend.answer!(id, q, { q0: 'blue', q1: ['mon'] }))).toEqual({ action: 'accept', content: { q0: 'blue', q1: ['mon'] } });
+    expect(await ask((q) => backend.dismiss!(id, q, 'green please'))).toEqual({ action: 'accept', content: { q0: 'green please', q1: ['green please'] } });
+    expect(await ask((q) => backend.dismiss!(id, q))).toEqual({ action: 'decline' });
+    await expect(backend.answer!(id, 'gone', {})).rejects.toThrow('no longer open');
+  });
+
+  it('sends images with the prompt', async () => {
+    const { ws, backend, sent } = await start();
+    const { id } = await backend.createSession({ directory: ws });
+    const path = join(ws, 'a.png');
+    writeFileSync(path, 'png');
+    for await (const _ of backend.prompt(id, 'look', [{ path, mime: 'image/png' }]));
+    expect(sent('session/prompt')[0].prompt[1]).toEqual({ type: 'image', mimeType: 'image/png', data: Buffer.from('png').toString('base64') });
+  });
+
+  it('stops a turn, reports a failed one, and starts Vibe again after it exits', async () => {
+    const { ws, backend, sent, prompts } = await start();
+    const { id } = await backend.createSession({ directory: ws });
+    // Stopped while Vibe is still starting: the prompt is never sent.
+    const early = turn(backend, id, 'too soon');
+    await backend.interrupt(id);
+    expect((await early).end).toMatchObject({ outcome: 'interrupted', lastMessageId: 'turn:0' });
+    expect(sent('session/prompt')).toEqual([]);
 
     expect((await turn(backend, id, 'now fail')).end).toMatchObject({ outcome: 'failed', error: 'model down' });
-
     const hung = turn(backend, id, 'hang');
-    expect(await waitFor(() => readFileSync(log, 'utf8').includes('hang'))).toBe(true);
+    expect(await waitFor(() => prompts().includes('hang'))).toBe(true);
     await backend.interrupt(id);
     expect((await hung).end).toMatchObject({ outcome: 'interrupted' });
+
+    expect((await turn(backend, id, 'exit')).end).toMatchObject({ outcome: 'failed', error: expect.stringContaining('exited (7)') });
+    expect((await turn(backend, id, 'go on')).end).toMatchObject({ outcome: 'succeeded' });
+    expect(sent('session/resume')).toHaveLength(1);
+  });
+
+  it('says so when Vibe or the model isn’t there', async () => {
+    const ws = tmp();
+    const missing = await createBackend('vibe', { bin: join(ws, 'vibe'), project: ws });
+    const a = await missing.createSession({ directory: ws });
+    expect((await turn(missing, a.id, 'hi')).end).toMatchObject({ outcome: 'failed', error: expect.stringContaining('vibe-acp could not be started') });
+    const { backend } = await start(ws, 'no-such-model');
+    const b = await backend.createSession({ directory: ws });
+    expect((await turn(backend, b.id, 'hi')).end).toMatchObject({ outcome: 'failed', error: 'Unknown model: no-such-model' });
   });
 });
