@@ -11,7 +11,6 @@
 # uploads a build. Nothing here sends to production or to review: do that in the store consoles.
 
 require "json"
-require "tmpdir"
 
 def studio_version
   JSON.parse(File.read(File.expand_path("../package.json", __dir__)))["version"]
@@ -107,30 +106,27 @@ platform :ios do
     ).to_i + 1
     UI.important("Building #{studio_version} (#{build_number})")
 
-    cocoapods(podfile: "ios/Podfile", use_bundle_exec: true)
+    # Your own CocoaPods (1.16), which made Podfile.lock. The Gemfile pins it to 1.15 through
+    # xcodeproj < 1.26, and that one would rewrite the lock file and the Xcode project. Inside
+    # fastlane even a plain `pod` is the bundle's, and GEM_HOME still points at vendor/bundle
+    # after leaving the bundle, so clear it too. sh runs in fastlane/.
+    Bundler.with_unbundled_env { sh("cd ../ios && env -u GEM_HOME -u GEM_PATH -u BUNDLER_VERSION pod install") }
 
-    # Xcode signs automatically. The API key lets it fetch or create the distribution certificate
-    # and profile without an Apple ID signed in to Xcode; xcodebuild wants the key as a .p8 file.
-    key = JSON.parse(File.read(asc_api_key_path))
-    Dir.mktmpdir do |dir|
-      p8 = File.join(dir, "AuthKey_#{key['key_id']}.p8")
-      File.write(p8, key["key"])
-      auth = "-allowProvisioningUpdates -authenticationKeyPath #{p8} " \
-             "-authenticationKeyID #{key['key_id']} -authenticationKeyIssuerID #{key['issuer_id']}"
-      build_app(
-        workspace: "ios/ShapeshiftStudio.xcworkspace",
-        scheme: "ShapeshiftStudio",
-        configuration: "Release",
-        export_method: "app-store",
-        clean: true,
-        # Everything in build/ios (ignored by git), deleted after the upload.
-        output_directory: "build/ios",
-        archive_path: "build/ios/ShapeshiftStudio.xcarchive",
-        derived_data_path: "build/ios/DerivedData",
-        xcargs: "CURRENT_PROJECT_VERSION=#{build_number} #{auth}",
-        export_xcargs: auth
-      )
-    end
+    # Xcode signs automatically, with the Apple ID signed in to Xcode (Settings > Accounts): the
+    # App Store Connect API key may not use Apple's cloud-managed distribution certificate.
+    build_app(
+      workspace: "ios/ShapeshiftStudio.xcworkspace",
+      scheme: "ShapeshiftStudio",
+      configuration: "Release",
+      export_method: "app-store",
+      clean: true,
+      # Everything in build/ios (ignored by git), deleted after the upload.
+      output_directory: "build/ios",
+      archive_path: "build/ios/ShapeshiftStudio.xcarchive",
+      derived_data_path: "build/ios/DerivedData",
+      # gym passes xcargs to the export step as well.
+      xcargs: "CURRENT_PROJECT_VERSION=#{build_number} -allowProvisioningUpdates"
+    )
 
     upload_to_testflight(
       api_key_path: asc_api_key_path,
