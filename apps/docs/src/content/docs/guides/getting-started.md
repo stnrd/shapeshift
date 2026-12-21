@@ -12,7 +12,7 @@ these coding agents:
 | [Claude Code](https://claude.com/claude-code) | `claude` | |
 | [Codex](https://github.com/openai/codex) | `codex` | Experimental |
 | [pi](https://github.com/badlogic/pi-mono) | `pi` | Experimental |
-| [Mistral Vibe](https://github.com/mistralai/mistral-vibe) | `vibe` | Experimental |
+| [Mistral Vibe](https://github.com/mistralai/mistral-vibe) | `vibe` | |
 
 You install the agent yourself, and log in to it if it asks. Shapeshift uses the one on your `PATH`.
 

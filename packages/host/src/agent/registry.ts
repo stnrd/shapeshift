@@ -57,7 +57,6 @@ export const HARNESSES = {
   },
   vibe: {
     title: 'Vibe',
-    experimental: true,
     install: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash, and sign in with `vibe`',
     bin: 'vibe',
     provider: 'mistral',
