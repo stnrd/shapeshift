@@ -12,7 +12,7 @@ import { transformAsync } from '@babel/core';
 import blockScoping from '@babel/plugin-transform-block-scoping';
 import { build, type BuildResult, type Plugin as EsbuildPlugin } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { contentHash } from './crypto.ts';
@@ -35,6 +35,8 @@ export function packageName(spec: string) {
   const parts = spec.split('/');
   return spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
 }
+
+const inNodeModules = (file: string) => /(^|[\\/])node_modules[\\/]/.test(file);
 
 /** Find a package directory by walking up node_modules folders from `fromDir`. */
 function findPackageDir(name: string, fromDir: string) {
@@ -215,7 +217,10 @@ export interface CompiledPlugin {
   /** null when inlined; otherwise kept host-side to symbolicate device stack traces. */
   map: string | null;
   pipeline: Pipeline;
+  /** bundled: the npm packages the plugin's own files import, without what those depend on. */
   imports: { shared: string[]; native: string[]; bundled: string[] };
+  /** The project's own files in the bundle (absolute, real paths): no npm packages. */
+  files: string[];
 }
 
 export async function compilePlugin(entry: string, opts: CompileOptions = {}): Promise<CompiledPlugin> {
@@ -279,7 +284,7 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
           });
           return { path: args.path, external: true };
         }
-        imports.bundled.add(name);
+        if (!inNodeModules(args.importer)) imports.bundled.add(name);
         return undefined; // let esbuild resolve + inline it
       });
     },
@@ -334,5 +339,9 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
       native: [...imports.native].sort(),
       bundled: [...imports.bundled].sort(),
     },
+    files: Object.keys(result.metafile.inputs)
+      .filter((f) => !inNodeModules(f) && existsSync(f))
+      .map((f) => realpathSync(f))
+      .sort(),
   };
 }

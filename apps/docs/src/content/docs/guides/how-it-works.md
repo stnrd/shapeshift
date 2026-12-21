@@ -31,8 +31,14 @@ serves one project at a time and the phone follows it.
 
 ## Native features
 
-Apps can use the camera, barcode scanning, web views and haptics. They share the Studio's
-permissions: once you allow the camera, the apps you build can use it too.
+Apps can use the camera, barcode scanning, web views, haptics, SVG graphics, smooth animations and
+gestures like swiping and pinching. They share the Studio's permissions: once you allow the camera,
+the apps you build can use it too.
+
+## Your own app
+
+When an app is ready to stand on its own, [export it](/guides/export/) as a normal React Native
+project.
 
 ## Reaching the host
 
