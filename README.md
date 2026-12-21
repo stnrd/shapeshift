@@ -34,8 +34,8 @@ it.
   build, no install, no cable.
 - **Bring your own agent.** Works with [Claude Code](https://claude.com/claude-code),
   [Codex](https://github.com/openai/codex), [pi](https://github.com/badlogic/pi-mono),
-  [Mistral Vibe](https://github.com/mistralai/mistral-vibe) and [OpenCode](https://opencode.ai) (the
-  default, with a free model).
+  [Mistral Vibe](https://github.com/mistralai/mistral-vibe) and [OpenCode](https://opencode.ai)
+  (works with a free model).
 - **Checked before it lands.** A type check and a test render run before each change reaches the
   phone; when one fails, the agent fixes it first.
 - **Undo anything.** Every change is a checkpoint (a git commit underneath). Go back to any of them
@@ -49,27 +49,28 @@ it.
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 22.18 or newer, [pnpm](https://pnpm.io) and one of the agents
-above on your `PATH`.
+You need a Mac or Linux computer with Git, [Node.js](https://nodejs.org) 22.18 or newer and one of the
+agents above.
 
-**1. Start the host** on your computer:
+**1. Install and start the host** on your computer:
 
 ```sh
-git clone https://github.com/stnrd/shapeshift.git
-cd shapeshift
-pnpm install
-pnpm serve --host 0.0.0.0 --url ws://<your-computer's-LAN-IP>:8787
+curl -fsSL https://getshapeshift.app/install.sh | bash
+shapeshift --lan
 ```
 
-Pick an agent with `--agent claude`, `codex`, `pi`, `vibe` or `opencode`; `pnpm serve --help` lists the
-other options.
+It uses the first agent it finds; pick another with `--agent claude`, `codex`, `pi`, `vibe` or
+`opencode`. `shapeshift --help` lists the other options. To update, run the install command again.
 
 **2. Get the Studio** on your phone.
 
 - **iPhone:** install [Shapeshift Studio from the App Store](https://apps.apple.com/app/id6847282562).
-- **Android:** until it is in Google Play, build it from source:
+- **Android:** until it is in Google Play, build it from source (this needs [pnpm](https://pnpm.io)):
 
   ```sh
+  git clone https://github.com/stnrd/shapeshift.git
+  cd shapeshift
+  pnpm install
   cd apps/studio
   pnpm start      # Metro, keep it running
   pnpm android    # in a second terminal
@@ -78,7 +79,8 @@ other options.
 To build the iPhone app from source instead, run `bundle install` and `bundle exec pod install` in
 `apps/studio/ios`, then `pnpm ios` in place of `pnpm android`.
 
-**3. Pair.** Scan the QR code the host prints, then tell the agent what to build.
+**3. Pair.** With your phone on the same network, scan the QR code the host prints, then tell the
+agent what to build.
 
 > [!TIP]
 > No computer at hand? Tap the info icon on the Studio's Welcome screen, then **Try the demo**.

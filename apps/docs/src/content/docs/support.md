@@ -14,8 +14,9 @@ description: How to get help with Shapeshift.
 
 ## Common problems
 
-**The Studio can't reach the host.** Start the host with `--host 0.0.0.0` and a `--url` that uses
-your computer's LAN IP, and make sure the phone is on the same network. On iOS, allow Local
+**The Studio can't reach the host.** Start the host with `shapeshift --lan` and make sure the phone
+is on the same network. If your computer's IP address changed, restart the host and pair again. If
+the host picked the wrong address, pass the right one with `--url ws://<ip>:8787`. On iOS, allow Local
 Network access for Shapeshift Studio in Settings.
 
 **The Studio says the host or the app is out of date.** The phone and the host speak different

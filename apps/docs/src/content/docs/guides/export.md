@@ -9,10 +9,10 @@ updates. Your project in Shapeshift stays as it is, so you can keep building the
 
 ## Export
 
-Run this in the `shapeshift` folder:
+On the computer that runs the host:
 
 ```sh
-node packages/host/bin/shapeshift.js export --bundle-id com.example.recipes --out ~/recipes
+shapeshift export --bundle-id com.example.recipes --out ~/recipes
 ```
 
 It exports the project you have open, in the version your phone runs. Choose a folder outside the
