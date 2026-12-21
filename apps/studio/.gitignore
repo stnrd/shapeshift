@@ -45,6 +45,7 @@ yarn-error.log
 # fastlane/screenshots is committed: store/build.mjs makes it from store/raw, and only on a Mac.
 
 **/fastlane/report.xml
+**/fastlane/README.md
 **/fastlane/Preview.html
 **/fastlane/test_output
 

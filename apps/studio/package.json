@@ -1,6 +1,6 @@
 {
   "name": "@shapeshift/studio",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
   "scripts": {
@@ -11,6 +11,8 @@
     "start": "react-native start",
     "test": "jest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.export.json",
+    "release:android": "bundle exec fastlane android release",
+    "release:ios": "bundle exec fastlane ios release",
     "store:push": "bundle exec fastlane deliver",
     "store:push:android": "bundle exec fastlane android metadata",
     "store:check:android": "bundle exec fastlane android metadata validate:true"
