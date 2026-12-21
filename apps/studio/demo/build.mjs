@@ -10,7 +10,7 @@
 // before there was a library, and Snake before it turned rainbow) are what the agent had written
 // at that point, made here from the one source.
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,10 +82,12 @@ const variants = {
 
 // esbuild names each file in the bundle by its path from where the script was started. Each
 // version is compiled in its own directory, so that line is rewritten to plugins/<name>/index.tsx:
-// the same bytes, and so the same hash, on every machine.
+// the same bytes, and so the same hash, on every machine. The directory is resolved first: on
+// macOS the temp folder is behind a symlink, and through it esbuild names the module after its
+// folder (library_exports) where it names it index_exports everywhere else.
 const bundles = {};
 for (const [key, [name, code]] of Object.entries(variants)) {
-  const dir = mkdtempSync(join(tmpdir(), 'shapeshift-demo-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'shapeshift-demo-')));
   try {
     const entry = join(dir, 'plugins', name, 'index.tsx');
     mkdirSync(dirname(entry), { recursive: true });
