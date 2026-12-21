@@ -3,7 +3,7 @@
   The device link is plain ws:// to the host on the local network, usually by IP address
   (ws://192.168.1.5:8787). A domain-config can't match an IP range, so cleartext is allowed for the
   whole app, in release builds too (React Native turns it off there by default). iOS is the same:
-  App Transport Security doesn't apply to IP addresses. TLS for the link: docs/go-public.md.
+  App Transport Security doesn't apply to IP addresses. TLS for the link is still to do.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />

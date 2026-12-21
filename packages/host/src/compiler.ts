@@ -1,4 +1,4 @@
-// The plugin compiler (working-document items 4 + 5).
+// The plugin compiler.
 //
 // Turns a plugin entry (TS/TSX/JS) into one CommonJS string that the phone's loader evaluates with
 // `new Function('module', 'exports', 'require', code)`. Every bare import is classified:
@@ -6,6 +6,7 @@
 //   native         a native module that IS in the Studio binary (capability manifest); left as require()
 //   bundled        pure-JS npm package; inlined into the plugin
 //   missing native a native module NOT in the binary -> compile error (tier 3, needs a rebuild)
+//   native subpath 'pkg/sub' of a native module -> compile error (the Studio only provides 'pkg')
 
 import { transformAsync } from '@babel/core';
 import blockScoping from '@babel/plugin-transform-block-scoping';
@@ -112,6 +113,16 @@ const rnPreset: unknown = createRequire(import.meta.url)('@react-native/babel-pr
 const RN_PRESET_OPTS = { dev: false, unstable_transformProfile: 'hermes-stable', enableBabelRuntime: false };
 const PRESET_KEY = 'rn-preset@0.88.1:' + JSON.stringify(RN_PRESET_OPTS);
 
+// Reanimated / gesture-handler callbacks run on the UI thread as worklets: the Worklets Babel
+// plugin turns them into code strings the UI runtime can evaluate, as it does for the Studio's own
+// bundle (apps/studio/babel.config.js). Only when the Studio has react-native-worklets, and it must
+// be the same version as in the binary (dev builds of the Studio throw on a mismatch). The
+// 'production' env leaves out source locations (host paths), stack details and the version stamp.
+const WORKLETS = 'react-native-worklets';
+const workletsPlugin: unknown = createRequire(import.meta.url)('react-native-worklets/plugin');
+const WORKLETS_VERSION = (createRequire(import.meta.url)('react-native-worklets/package.json') as { version: string }).version;
+const WORKLETS_KEY = `worklets@${WORKLETS_VERSION}:production`;
+
 /** Whole-bundle variant (kept for comparison): esbuild output is already CJS. */
 export async function lowerWithRnPreset(code: string) {
   const out = await transformAsync(code, {
@@ -149,13 +160,13 @@ export class ImportError extends Error {
   }
 }
 
-function rnPresetPlugin(): EsbuildPlugin {
+function rnPresetPlugin(worklets: boolean): EsbuildPlugin {
   return {
     name: 'rn-preset-per-file',
     setup(b) {
       b.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, async (args) => {
         const src = readFileSync(args.path, 'utf8');
-        const key = createHash('sha256').update(PRESET_KEY).update(args.path).update(src).digest('hex');
+        const key = createHash('sha256').update(PRESET_KEY).update(worklets ? WORKLETS_KEY : '').update(args.path).update(src).digest('hex');
         let code = fileCache.get(key);
         if (code === undefined) {
           cacheStats.misses++;
@@ -169,6 +180,7 @@ function rnPresetPlugin(): EsbuildPlugin {
               compact: false,
               // keep ESM so esbuild can bundle and tree-shake; everything else as Metro does
               presets: [[rnPreset as never, { ...RN_PRESET_OPTS, disableImportExportTransform: true }]],
+              ...(worklets ? { envName: 'production', plugins: [workletsPlugin as never] } : {}),
             }))!.code!;
           } catch (e) {
             return { errors: [{ text: String((e as Error).message).split('\n')[0]!.replace(/^[^:]*: /, ''), detail: e }] };
@@ -232,6 +244,15 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
           return { path: args.path, external: true };
         }
         if (name in manifest) {
+          // The Studio provides each native module by its package name only (the runtime's module map).
+          if (args.path !== name) {
+            problems.push({
+              kind: 'native-subpath',
+              module: args.path,
+              importer: args.importer,
+              message: `"${args.path}": import from "${name}" itself; the Studio has no other entry points of its native modules (imported by ${args.importer}).`,
+            });
+          }
           imports.native.add(name);
           return { path: args.path, external: true };
         }
@@ -283,7 +304,7 @@ export async function compilePlugin(entry: string, opts: CompileOptions = {}): P
       sourcemap: perFile ? 'external' : 'inline',
       metafile: true,
       logLevel: 'silent',
-      plugins: perFile ? [guard, rnPresetPlugin()] : [guard],
+      plugins: perFile ? [guard, rnPresetPlugin(WORKLETS in manifest)] : [guard],
     });
   } catch (e) {
     if (problems.length) throw new ImportError(problems);

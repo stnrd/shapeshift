@@ -40,19 +40,90 @@ export function olderSide(device: unknown, supported: readonly number[]): "app" 
 /** What this Studio binary is, so the host can refuse plugins built for another one. */
 export type Fingerprint = Record<string, string>;
 
-/**
- * Native modules in the Studio binary that plugins may import: name -> version
- * (apps/studio/package.json). The one list: the fingerprint, the host's nativeManifest, the
- * Studio's module map and the pre-check mocks are all derived from or checked against it.
- */
-export const NATIVE_MODULES = {
-  "react-native-vision-camera": "5.2.4",
-  "react-native-vision-camera-barcode-scanner": "5.2.4",
-  "react-native-webview": "17.1.0",
-  "react-native-haptic-feedback": "3.0.0",
-} as const satisfies Record<string, string>;
+/** Who a native package in the Studio binary is for. */
+export type NativeScope =
+  | "plugin" // plugins may import it
+  | "always" // the app shell needs it, in the Studio and in every export
+  | "studio"; // not for plugins; in an export only when a package the app uses requires it
 
-export type NativeModuleId = keyof typeof NATIVE_MODULES;
+/** A native package in the Studio binary, with what it needs around it in the native projects. */
+export interface NativePackage {
+  /** The installed version (apps/studio/package.json). */
+  version: string;
+  scope: NativeScope;
+  /** Other native packages it needs in the binary (its native peer dependencies). */
+  requires?: readonly string[];
+  ios?: {
+    /** Lowest iOS version it supports, when that is higher than React Native's. */
+    minVersion?: string;
+    /** Info.plist usage strings it needs: key -> default text. `{name}` is the app's display name. */
+    usage?: Readonly<Record<string, string>>;
+  };
+  android?: {
+    /** Permissions the app has to declare for it. */
+    permissions?: readonly string[];
+    /** Permissions the library's own manifest declares that the app doesn't need. */
+    removePermissions?: readonly string[];
+  };
+}
+
+/**
+ * Every native package in the Studio binary (the capability table). The one
+ * list: NATIVE_MODULES, the fingerprint, the host's nativeManifest, the Studio's module map, the
+ * pre-check mocks and the generated native files (Info.plist, Android manifest) all come from it.
+ */
+export const NATIVE_PACKAGES = {
+  "react-native-vision-camera": {
+    version: "5.2.4",
+    scope: "plugin",
+    requires: ["react-native-nitro-modules", "react-native-nitro-image"],
+    ios: { usage: { NSCameraUsageDescription: "{name} uses the camera to take photos." } },
+    android: { permissions: ["android.permission.CAMERA"] },
+  },
+  "react-native-vision-camera-barcode-scanner": {
+    version: "5.2.4",
+    scope: "plugin",
+    requires: ["react-native-vision-camera"],
+    ios: { minVersion: "15.5" }, // ML Kit
+  },
+  "react-native-webview": { version: "17.1.0", scope: "plugin" },
+  "react-native-haptic-feedback": { version: "3.0.0", scope: "plugin" },
+  "react-native-svg": { version: "15.16.0", scope: "plugin" },
+  "react-native-reanimated": { version: "4.7.1", scope: "plugin", requires: ["react-native-worklets"] },
+  "react-native-worklets": { version: "0.13.1", scope: "plugin" },
+  "react-native-gesture-handler": { version: "3.4.0", scope: "plugin" },
+
+  "@react-native-async-storage/async-storage": { version: "3.1.1", scope: "always" },
+  "react-native-safe-area-context": { version: "5.11.0", scope: "always" },
+  "react-native-screens": { version: "4.30.1", scope: "always" },
+
+  "react-native-nitro-modules": { version: "0.37.1", scope: "studio" },
+  "react-native-nitro-image": { version: "0.15.2", scope: "studio", requires: ["react-native-nitro-modules"] },
+  "react-native-image-picker": {
+    version: "8.3.0",
+    scope: "studio",
+    ios: {
+      usage: {
+        NSCameraUsageDescription: "{name} uses the camera to take photos.",
+        NSPhotoLibraryUsageDescription: "{name} lets you pick photos from your library.",
+      },
+    },
+  },
+} as const satisfies Record<string, NativePackage>;
+
+export type NativePackageId = keyof typeof NATIVE_PACKAGES;
+
+/** The native packages plugins may import. */
+export type NativeModuleId = {
+  [K in NativePackageId]: (typeof NATIVE_PACKAGES)[K]["scope"] extends "plugin" ? K : never;
+}[NativePackageId];
+
+/** Native modules in the Studio binary that plugins may import: name -> version. */
+export const NATIVE_MODULES = Object.fromEntries(
+  Object.entries(NATIVE_PACKAGES)
+    .filter(([, p]) => p.scope === "plugin")
+    .map(([name, p]) => [name, p.version]),
+) as { readonly [K in NativeModuleId]: (typeof NATIVE_PACKAGES)[K]["version"] };
 
 /** What the current Studio build reports in `hello`. */
 export const STUDIO_FINGERPRINT: Fingerprint = {

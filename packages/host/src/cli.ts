@@ -18,6 +18,7 @@ import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
 import { createChat, type Chat } from './chat.ts';
 import { createHost, type Host } from './host.ts';
 import { createMenu, type MenuRun } from './menu.ts';
+import { nativeFilesCommand } from './native-files-cli.ts';
 import { terminalQr } from './qr.ts';
 import { openProjects, prepareProject, type Project } from './projects.ts';
 
@@ -26,13 +27,14 @@ export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
 export { STUDIO_FINGERPRINT };
 
 const HELP = `Usage: shapeshift [serve] [options]
+       shapeshift native-files --help
 
   Runs the host (serve is the default command).
 
   --home <dir>        where the projects (apps) and pairings are kept  default ~/.shapeshift
                       /project-list, -new, -open and -rename (in the menu) switch between them
   --project <dir>     serve only this project (git repo of plugins), no switching;
-                      pairings are kept inside it (one host per user, see docs/prototype-to-poc.md)
+                      pairings are kept inside it (one host per user)
   --port <n>          device link port                            default 8787
   --host <addr>       interface to listen on                      default 127.0.0.1
                       (use your Tailscale IP, or 0.0.0.0, to accept remote devices)
@@ -53,6 +55,7 @@ const HELP = `Usage: shapeshift [serve] [options]
 `;
 
 export async function main(argv: string[]) {
+  if (argv[0] === 'native-files') return nativeFilesCommand(argv.slice(1));
   // `serve` is the default: `shapeshift`, `shapeshift --port 9000` and `shapeshift serve ...` all serve.
   const args = argv[0] === 'serve' ? argv.slice(1) : argv;
   const unknown = args[0] !== undefined && !args[0].startsWith('-');

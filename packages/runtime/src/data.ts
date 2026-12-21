@@ -1,4 +1,4 @@
-// Versioned app data (working-document §5, "data rollback policy"). No Node APIs: runs on Hermes.
+// Versioned app data, with a data rollback policy. No Node APIs: runs on Hermes.
 //
 // Plugins store user data with  useData(key, { version, initial, migrate })  from @shapeshift/runtime.
 // Every record carries the schema version that wrote it:

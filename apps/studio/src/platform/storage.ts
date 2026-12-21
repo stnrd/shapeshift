@@ -2,7 +2,7 @@
 //   shapeshift-device  the device link: pairing secret, host URL, device id, plugin code cache
 //                      (code:<hash>), the committed (last-known-good) plugin set
 //   shapeshift-data    the user's app data written by plugins through useData (packages/runtime data records)
-// Later: MMKV for speed, and the secret in the Keychain (docs/security.md).
+// Later: MMKV for speed, and the secret in the Keychain.
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import type { DataBackend, DeviceStore } from '@shapeshift/runtime';
 

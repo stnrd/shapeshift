@@ -3,7 +3,7 @@
 // usually granted already, by the pairing scanner. The skill tells the agent to set these props;
 // here they are forced, whatever the plugin passes.
 //
-// A stopgap until the per-plugin permission gate (docs/native-modules.md §4.5, §5.5). On Android
+// A stopgap until there is a per-plugin permission gate. On Android
 // no prop denies the camera or microphone to a page, so the library is patched to deny them
 // (patches/react-native-webview.patch).
 import RawWebView from 'react-native-webview';
