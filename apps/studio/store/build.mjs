@@ -2,6 +2,7 @@
 // - ios: App Store (iPhone 6.9", 1320x2868), into fastlane/screenshots/en-US for deliver.
 // - android: Google Play (9:16, 1620x2880; Play refuses anything taller than 2:1), from ./raw/android
 //   into fastlane/metadata/android/en-US/images/phoneScreenshots, where fastlane supply looks.
+//   Also the Play feature graphic (1024x500), into .../images/featureGraphic.png.
 // Run: node apps/studio/store/build.mjs [ios|android]   (both when left out)
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
@@ -216,6 +217,39 @@ img.src = 'data:${mime};base64,${img}';
 </script></body></html>`;
 }
 
+// Google Play's feature graphic: 1024x500, shown at the top of the listing. Keep the copy away from
+// the edges and bottom, where Play may crop it or lay a play button over it.
+function featureGraphic() {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: 'SFRounded'; src: url('file:///System/Library/Fonts/SFNSRounded.ttf'); font-weight: 100 900; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1024px; height: 500px; overflow: hidden; }
+body { position: relative; font-family: 'SFRounded', system-ui; color: #fff; -webkit-font-smoothing: antialiased;
+  background: radial-gradient(120% 120% at 15% 0%, #5A5FF5 0%, #3A3FE4 45%, #2A2EB8 100%); }
+.blob { position: absolute; width: 620px; height: 620px; right: -110px; top: -40px; transform: rotate(-12deg); }
+.blob path { fill: rgba(255,255,255,0.08); }
+.copy { position: absolute; left: 80px; top: 110px; right: 80px; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 700; margin-bottom: 26px; opacity: 0.92; }
+.brand svg path { fill: #fff; }
+h1 { font-size: 78px; line-height: 1.02; font-weight: 800; letter-spacing: -0.025em; }
+</style></head><body>
+<svg class="blob" viewBox="0 0 22 22"><path d="${MARK}"/></svg>
+<div class="copy">
+  <div class="brand"><svg width="34" height="34" viewBox="0 0 22 22"><path d="${MARK}"/></svg>Shapeshift Studio</div>
+  <h1>Describe an app.<br>Watch it appear.</h1>
+</div>
+</body></html>`;
+}
+
+function render(chrome, html, png, W, H) {
+  execFileSync(chrome, [
+    '--headless', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
+    '--allow-file-access-from-files', '--virtual-time-budget=4000',
+    `--window-size=${W},${H}`, `--screenshot=${png}`, `file://${html}`,
+  ], { stdio: 'ignore' });
+  console.log(png);
+}
+
 const only = process.argv[2];
 if (only && !platforms[only]) {
   console.error(`Unknown platform "${only}". Use ios or android.`);
@@ -230,11 +264,11 @@ for (const [name, platform] of Object.entries(platforms)) {
     const html = join(tmp, `${name}-${i + 1}.html`);
     writeFileSync(html, page(platform, shot));
     const png = join(platform.out, `${i + 1}-${parse(shot.file).name}.png`);
-    execFileSync(chrome, [
-      '--headless', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
-      '--allow-file-access-from-files', '--virtual-time-budget=4000',
-      `--window-size=${platform.W},${platform.H}`, `--screenshot=${png}`, `file://${html}`,
-    ], { stdio: 'ignore' });
-    console.log(png);
+    render(chrome, html, png, platform.W, platform.H);
   });
+  if (name === 'android') {
+    const html = join(tmp, 'android-feature.html');
+    writeFileSync(html, featureGraphic());
+    render(chrome, html, join(platform.out, '../featureGraphic.png'), 1024, 500);
+  }
 }

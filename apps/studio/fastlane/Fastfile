@@ -1,0 +1,24 @@
+# Google Play listing for the Studio (fastlane supply). iOS uses the Deliverfile instead.
+#
+#   pnpm store:push:android          push text, icon, feature graphic and screenshots
+#   pnpm store:check:android         same, but Google only validates; nothing changes
+#
+# Never uploads a build and never changes a release: upload the .aab in the Play Console.
+
+platform :android do
+  desc "Push the Google Play store listing from fastlane/metadata/android"
+  lane :metadata do |options|
+    upload_to_play_store(
+      package_name: "com.getshapeshift.shapeshiftstudio",
+      # Service account key, kept outside the repo. Override with GOOGLE_PLAY_JSON_KEY_PATH.
+      json_key: ENV.fetch("GOOGLE_PLAY_JSON_KEY_PATH", File.expand_path("~/.googleplay/service_account.json")),
+      metadata_path: "./fastlane/metadata/android",
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true,
+      # Only upload images that differ from what Play already has.
+      sync_image_upload: true,
+      validate_only: options[:validate] == true
+    )
+  end
+end

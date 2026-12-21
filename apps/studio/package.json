@@ -11,7 +11,9 @@
     "start": "react-native start",
     "test": "jest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.export.json",
-    "store:push": "bundle exec fastlane deliver"
+    "store:push": "bundle exec fastlane deliver",
+    "store:push:android": "bundle exec fastlane android metadata",
+    "store:check:android": "bundle exec fastlane android metadata validate:true"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
