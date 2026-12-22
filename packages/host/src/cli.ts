@@ -21,7 +21,7 @@ import { createHost, type Host } from './host.ts';
 import { createMenu, type MenuRun } from './menu.ts';
 import { exportCommand } from './export-cli.ts';
 import { nativeFilesCommand } from './native-files-cli.ts';
-import { findLanIp } from './network.ts';
+import { findLanIp, phoneAddress } from './network.ts';
 import { terminalQr } from './qr.ts';
 import { openProjects, prepareProject, type Project } from './projects.ts';
 
@@ -237,9 +237,9 @@ export async function main(argv: string[]) {
     }
     console.log(`
   Pairing (one-time code)
-    url:    ${p.url}
-    token:  ${p.token}
-    link:   ${link}
+    address:  ${phoneAddress(p.url)}
+    code:     ${p.token}
+    link:     ${link}
     simulator:  xcrun simctl openurl booted "${link}"
 `);
     if (new URL(p.url).hostname === 'localhost') console.log('  A phone can\'t reach this address. To use one on your network, start with: shapeshift --lan\n');

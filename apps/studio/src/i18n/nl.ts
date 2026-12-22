@@ -15,6 +15,8 @@ export const nl: Record<string, string> = {
   'Tap Scan and point your phone at the code it shows': 'Tik op Scannen en richt je telefoon op de code die hij toont',
   'Say what you want to make': 'Zeg wat je wilt maken',
   'Computer address': 'Adres van de computer',
+  'That address doesn’t look right': 'Dat adres klopt niet',
+  'Enter it the way your computer shows it, like 192.168.1.5:8787.': 'Typ het zoals je computer het toont, bijvoorbeeld 192.168.1.5:8787.',
   'Code': 'Code',
   'The code your computer shows': 'De code die je computer toont',
   'Connecting to {{url}}…': 'Verbinden met {{url}}…',

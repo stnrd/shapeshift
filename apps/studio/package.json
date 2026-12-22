@@ -83,6 +83,7 @@
         "src/i18n",
         "src/state",
         "src/studio-shell.tsx",
+        "src/platform/address.ts",
         "src/platform/deeplink.ts",
         "src/platform/images.ts",
         "src/platform/native.ts",

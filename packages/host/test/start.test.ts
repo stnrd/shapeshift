@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { binPaths, detectAgent } from '../src/agent/detect.ts';
-import { pickLanIp } from '../src/network.ts';
+import { phoneAddress, pickLanIp } from '../src/network.ts';
 
 const ip = (address: string, internal = false) => [{ address, family: 'IPv4' as const, internal }];
 
@@ -23,6 +23,13 @@ describe('pickLanIp', () => {
   it('knows the whole 172.16/12 range, and only that', () => {
     expect(pickLanIp({ en0: ip('172.31.0.4') })).toBe('172.31.0.4');
     expect(pickLanIp({ en0: ip('172.32.0.4') })).toBeUndefined();
+  });
+});
+
+describe('phoneAddress', () => {
+  it('leaves out ws://, unless the phone needs it', () => {
+    expect(phoneAddress('ws://192.168.1.5:8787')).toBe('192.168.1.5:8787');
+    for (const url of ['ws://my.host', 'wss://my.host', 'wss://my.host:8443']) expect(phoneAddress(url)).toBe(url);
   });
 });
 

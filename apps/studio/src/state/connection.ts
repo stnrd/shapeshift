@@ -8,6 +8,7 @@ import { createDeviceClient, createRuntime, STUDIO_FINGERPRINT, type DeviceClien
 import { connectDemo, isDemoUrl } from '../demo';
 import { deviceLocale, t } from '../i18n';
 import { nativeModules } from '../platform/native';
+import { shownAddress } from '../platform/address';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from './events';
 import { dismissToast, getState, nextId, pushItem, resetState, showToast, update } from './store';
@@ -138,8 +139,8 @@ function pairingFailed() {
     tone: 'error',
     title: t('Can’t reach your computer'),
     detail: local
-      ? t('{{url}} points at this phone. Start the host with --url ws://<your computer’s IP>:8787.', { url })
-      : t('{{url}}. Check the address, the Wi-Fi network and that Shapeshift is running.', { url }),
+      ? t('{{url}} points at this phone. Start the host with --url ws://<your computer’s IP>:8787.', { url: shownAddress(url) })
+      : t('{{url}}. Check the address, the Wi-Fi network and that Shapeshift is running.', { url: shownAddress(url) }),
     undo: false,
   });
 }

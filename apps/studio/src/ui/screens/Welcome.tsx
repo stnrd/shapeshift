@@ -4,8 +4,9 @@ import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { DEMO_TOKEN, DEMO_URL, demoOpening } from '../../demo';
-import { DEFAULT_URL, openSheet, pair, queueMessage, showPairing, useStudio } from '../../state';
+import { DEMO_TOKEN, DEMO_URL, demoOpening, isDemoUrl } from '../../demo';
+import { shownAddress, toSocketUrl } from '../../platform/address';
+import { DEFAULT_URL, openSheet, pair, queueMessage, showPairing, showToast, useStudio } from '../../state';
 import { color, radius, space, type } from '../../theme';
 import { Brand, Button, Info } from '../components';
 import { rejectedText } from '../rejected';
@@ -19,7 +20,7 @@ export function Welcome() {
   const insets = useSafeAreaInsets();
   const [manual, setManual] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [url, setUrl] = useState(s.url ?? DEFAULT_URL);
+  const [address, setAddress] = useState(shownAddress(s.url && !isDemoUrl(s.url) ? s.url : DEFAULT_URL));
   const [token, setToken] = useState('');
   const [info, setInfo] = useState(false);
   const rejected = s.rejected;
@@ -30,6 +31,12 @@ export function Welcome() {
     openSheet('chat');
     queueMessage(demoOpening());
     pair(DEMO_URL, DEMO_TOKEN);
+  };
+
+  const connect = () => {
+    const url = toSocketUrl(address);
+    if (url) pair(url, token);
+    else showToast({ tone: 'error', title: t('That address doesn’t look right'), detail: t('Enter it the way your computer shows it, like 192.168.1.5:8787.'), undo: false });
   };
 
   return (
@@ -70,12 +77,12 @@ export function Welcome() {
             <Text style={type.caption}>{t('Computer address')}</Text>
             <TextInput
               style={[type.body, styles.field]}
-              value={url}
-              onChangeText={setUrl}
+              value={address}
+              onChangeText={setAddress}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
-              placeholder={DEFAULT_URL}
+              placeholder={shownAddress(DEFAULT_URL)}
               placeholderTextColor={color.muted}
               testID="pair-url"
             />
@@ -97,7 +104,7 @@ export function Welcome() {
           <View style={styles.status} testID="pair-status">
             <ActivityIndicator size="small" color={color.accent} />
             <Text style={[type.small, styles.flex]} numberOfLines={2}>
-              {t('Connecting to {{url}}…', { url: s.pairingTo })}
+              {t('Connecting to {{url}}…', { url: shownAddress(s.pairingTo) })}
             </Text>
           </View>
         ) : null}
@@ -112,8 +119,8 @@ export function Welcome() {
               label={connecting ? t('Connecting…') : t('Connect')}
               variant="primary"
               wide
-              disabled={!(url && token) || connecting}
-              onPress={() => pair(url.trim(), token)}
+              disabled={!(address.trim() && token) || connecting}
+              onPress={connect}
               testID="pair-submit"
             />
             <Pressable onPress={() => setManual(false)} style={styles.link}>
@@ -150,7 +157,7 @@ export function Welcome() {
         }}
         onScanned={(link) => {
           setScanning(false);
-          setUrl(link.url);
+          setAddress(shownAddress(link.url));
           pair(link.url, link.token);
         }}
       />

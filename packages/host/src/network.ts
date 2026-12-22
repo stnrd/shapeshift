@@ -32,3 +32,12 @@ function routeAddress(): Promise<string | undefined> {
 }
 
 export const findLanIp = async () => pickLanIp(networkInterfaces(), await routeAddress());
+
+/**
+ * The address to type on the phone: the device link's URL without ws://, which phones mangle when
+ * copying. The Studio adds it back, with port 8787 if there is none (platform/address.ts), so a
+ * URL on another default port, or a wss:// one, is shown in full.
+ */
+export function phoneAddress(url: string): string {
+  return /^ws:\/\/[^/]*:\d+(\/|$)/i.test(url) ? url.slice('ws://'.length) : url;
+}
