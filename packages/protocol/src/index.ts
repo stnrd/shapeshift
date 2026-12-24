@@ -366,6 +366,9 @@ export interface ChatEventBody {
 /** A message's attached images, by ChatImage.id (the image data isn't sent back). */
 export type ChatImageRef = { id: string };
 
+/** - balance: the model provider says there is no credit left. Trying again doesn't help. */
+export type TurnErrorCode = "balance";
+
 /** How a turn ended: its result, as the chat shows it. */
 export interface TurnEndEntry {
   type: "turn-end";
@@ -374,6 +377,8 @@ export interface TurnEndEntry {
   /** Whether the plugins changed. A turn that only answered or asked something changes nothing. */
   changed: boolean;
   error?: string | undefined;
+  /** Why the turn failed, when the phone has something better to say about it than `error`. */
+  errorCode?: TurnErrorCode | undefined;
   /** The turn's last checkpoint. */
   commit: string;
   summary: Summary;

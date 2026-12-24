@@ -122,6 +122,7 @@ export const nl: Record<string, string> = {
   'Allow': 'Toestaan',
   'Not connected to your computer, so the message wasn’t sent.': 'Niet verbonden met je computer, dus het bericht is niet verstuurd.',
   'I couldn’t finish that, so your app is unchanged.': 'Dat is me niet gelukt, dus je app is niet veranderd.',
+  'Your AI balance is empty, so I couldn’t finish that. Your apps keep working.': 'Je AI-tegoed is op, dus dit is niet gelukt. Je apps blijven werken.',
   'That change didn’t work, so I kept your app as it was. Want me to try a simpler version?': 'Die verandering werkte niet, dus ik heb je app gelaten zoals hij was. Zal ik een eenvoudigere versie proberen?',
   'Went back to {{title}}. Your data is kept.': 'Teruggegaan naar {{title}}. Je gegevens zijn bewaard.',
   'Went back to {{title}}': 'Teruggegaan naar {{title}}',

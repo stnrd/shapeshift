@@ -263,7 +263,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     } finally {
       updateTurn({ question: null, prompting: false });
     }
-    if (end?.outcome === 'failed' && lostSession(heard)) {
+    if (end?.outcome === 'failed' && !end.errorCode && lostSession(heard)) {
       log(`agent session ${id} could not be continued (${end.error ?? 'failed'}); starting a new one`);
       useSession(null);
       return runAgent(asked, images, locale);
@@ -427,6 +427,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
           ...(stopped ? { stopped: true } : {}),
           changed: !samePluginSet(lockBefore, cp.lock),
           error: end.error,
+          ...(end.errorCode && { errorCode: end.errorCode }),
           commit: cp.commit,
           lock: cp.lock,
           summary,

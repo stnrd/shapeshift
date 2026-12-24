@@ -116,6 +116,22 @@ describe('across host restarts', () => {
     expect(entries[5]!.entry).not.toHaveProperty('lock');
   });
 
+  it('an empty balance after a restart says so and keeps the session, instead of starting a new one', async () => {
+    const ws = makeProject();
+    const a = agent(ws);
+    await (await start(ws, a.backend)).send('make v1');
+    const prompt = a.backend.prompt;
+    a.backend.prompt = async function* () {
+      yield { type: 'turn-end', outcome: 'failed', error: 'no credit', errorCode: 'balance' };
+    };
+    const chat = await start(ws, a.backend);
+    expect(await chat.send('make v2')).toMatchObject({ outcome: 'failed', errorCode: 'balance', changed: false });
+    expect(chat.entries.at(-1)!.entry).toMatchObject({ type: 'turn-end', errorCode: 'balance' });
+    a.backend.prompt = prompt; // topped up
+    expect(await chat.send('make v2')).not.toHaveProperty('errorCode');
+    expect(a.created).toEqual(['ses_1']);
+  });
+
   it('after a reset the next message starts a new session, also after a restart', async () => {
     const ws = makeProject();
     const a = agent(ws);

@@ -421,7 +421,10 @@ describe('Vibe (fake vibe-acp)', () => {
     expect((await early).end).toMatchObject({ outcome: 'interrupted', lastMessageId: 'turn:0' });
     expect(sent('session/prompt')).toEqual([]);
 
-    expect((await turn(backend, id, 'now fail')).end).toMatchObject({ outcome: 'failed', error: 'model down' });
+    const failed = (await turn(backend, id, 'now fail')).end;
+    expect(failed).toMatchObject({ outcome: 'failed', error: 'model down' });
+    expect(failed).not.toHaveProperty('errorCode');
+    expect((await turn(backend, id, 'broke')).end).toMatchObject({ outcome: 'failed', error: "You're out of Vibe allowance.", errorCode: 'balance' });
     const hung = turn(backend, id, 'hang');
     expect(await waitFor(() => prompts().includes('hang'))).toBe(true);
     await backend.interrupt(id);
