@@ -103,6 +103,7 @@ export function startStudio() {
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
       // Each project on the computer is its own app, with its own data on the phone.
       onProject: (w) => runtime.switchApp(w),
+      onProjectDeleted: (w) => runtime.deleteApp(w),
     }));
     // Offline first: run the last good plugin set from the cache before the host answers.
     try {

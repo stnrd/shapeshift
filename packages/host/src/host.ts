@@ -256,6 +256,8 @@ export async function createHost({
     onReset: null as ((deviceId: string) => void) | null,
     /** Set by the CLI: the names of the commands it runs for a phone (sent in welcome), and what runs them. */
     commands: [] as string[],
+    /** Set by startHost(): ids of deleted projects, sent to a phone when it connects so it deletes their data. */
+    deletedProjects: [] as readonly string[],
     /** `reply` sends what the command prints to the phone that ran it; it may be called later, or more than once. */
     onCommand: null as ((deviceId: string, name: string, args: string, reply: (text: string) => void) => void) | null,
     /** Set by the chat bridge: the user answered the agent's question. */
@@ -491,6 +493,7 @@ export async function createHost({
         send(ws, { t: 'welcome', busy: host.busy, commands: host.commands, features: [...HOST_FEATURES], ...(newSecret && { secret: newSecret }) });
         send(ws, stateMessage());
         send(ws, historyMessage());
+        if (host.deletedProjects.length) send(ws, { t: 'projects-deleted', ids: [...host.deletedProjects] });
         const snapshot = host.chatSnapshot?.();
         if (snapshot) send(ws, snapshot);
         log(`device ${deviceId} ${newSecret ? 'paired' : 'connected'} from ${req.socket.remoteAddress}`);

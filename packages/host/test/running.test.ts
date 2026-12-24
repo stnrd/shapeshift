@@ -1,13 +1,13 @@
 // startHost() (serve.ts), the host as a program drives it: with fake-pi as the coding agent and a
 // phone connected. cli.test.ts covers the same through the terminal.
 import { ROOT, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readHistory } from '../src/checkpoints.ts';
 import { startHost, type RunningEvent, type RunningHost, type StartOptions } from '../src/serve.ts';
-import { fixture, startPhone, waitFor } from './helpers.ts';
+import { fixture, memoryStore, startPhone, waitFor, type PhoneOptions } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text testID="title">${title}</Text> }
@@ -34,8 +34,8 @@ async function start(options: StartOptions = {}) {
   h.on((e) => events.push(e));
   return h;
 }
-async function connect(h: RunningHost) {
-  const phone = startPhone({ fingerprint: STUDIO_FINGERPRINT, healthMs: 20, rn: { Text: 'Text' } });
+async function connect(h: RunningHost, options: PhoneOptions = {}) {
+  const phone = startPhone({ ...options, fingerprint: STUDIO_FINGERPRINT, healthMs: 20, rn: { Text: 'Text' } });
   phones.push(phone);
   phone.client.connect(`ws://127.0.0.1:${h.port}`, h.pairing().token);
   expect(await waitFor(() => phone.client.status.state === 'connected')).toBe(true);
@@ -50,6 +50,15 @@ async function make(h: RunningHost, phone: ReturnType<typeof startPhone>, title:
   const n = ends();
   phone.client.chat('make ' + title);
   expect(await waitFor(() => ends() > n && phone.title() === title && !h.status().busy, 20_000)).toBe(true);
+}
+/** Whether the phone has a saved count in a project that isn't the one it shows. */
+function keepsData(phone: ReturnType<typeof startPhone>, project: string) {
+  const { data } = phone.rt;
+  const shown = data.scope!;
+  data.setScope(project);
+  const kept = data.record('count') !== null;
+  data.setScope(shown);
+  return kept;
 }
 const types = () => events.map((e) => e.type).filter((t) => t !== 'chat' && t !== 'device');
 
@@ -127,6 +136,82 @@ const s = createServer((_, res) => res.writeHead(200).flushHeaders()).listen(0, 
   await h.openProject(second);
   expect(h.reset().commit).toMatch(/^[0-9a-f]{40}$/);
 }, 20_000);
+
+it('deletes a project: its folder, its place in the list and its data on the phone', async () => {
+  const h = await start();
+  const phone = await connect(h);
+  const first = h.status().active;
+  await make(h, phone, 'first');
+  phone.rt.data.open('count', { initial: 0 }).set(1);
+  const second = await h.createProject('Second');
+  const third = await h.createProject('Third');
+  expect(await waitFor(() => phone.rt.data.scope === third.id)).toBe(true);
+  phone.rt.data.open('count', { initial: 0 }).set(3);
+
+  await h.deleteProject(second.id); // not the open one: nothing else changes
+  expect(h.status().active).toBe(third.id);
+  expect(existsSync(second.dir)).toBe(false);
+  let to = '';
+  await h.deleteProject(third.id, (p) => (to = p.id));
+  expect(to).toBe(first); // the one opened last that is still there
+  expect(h.projects().map((p) => p.id)).toEqual([first]);
+  expect(existsSync(third.dir)).toBe(false);
+  expect(await waitFor(() => phone.title() === 'first' && phone.rt.data.scope === first)).toBe(true);
+  expect(phone.rt.data.record('count')?.data).toBe(1);
+  expect(await waitFor(() => !keepsData(phone, third.id))).toBe(true);
+  await expect(h.deleteProject(third.id)).rejects.toMatchObject({ code: 'not-found' });
+});
+
+it('a phone that was away deletes the data when it connects, once it has left the project', async () => {
+  const h = await start();
+  const store = memoryStore();
+  const gone = await h.createProject('Gone');
+  const phone = await connect(h, { store });
+  expect(await waitFor(() => phone.rt.data.scope === gone.id)).toBe(true);
+  phone.rt.data.open('count', { initial: 0 }).set(1);
+  phone.client.close();
+  expect(await waitFor(() => h.status().phones === 0)).toBe(true);
+  await h.deleteProject(gone.id);
+  phone.client.connect();
+  expect(await waitFor(() => phone.rt.data.scope === h.status().active)).toBe(true);
+  expect(await waitFor(() => !keepsData(phone, gone.id))).toBe(true);
+});
+
+it('deleting the last project leaves a new, empty one', async () => {
+  const h = await start();
+  const only = h.projects()[0]!;
+  await h.deleteProject(only.id);
+  expect(h.projects()).toMatchObject([{ name: 'My app' }]);
+  expect(h.status().active).not.toBe(only.id);
+  expect(existsSync(only.dir)).toBe(false);
+});
+
+it('never deletes a folder outside its own, nor during a switch', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'shapeshift-outside-'));
+  try {
+    const h1 = await start();
+    const p = await h1.createProject('Mine');
+    await h1.openProject(h1.projects()[0]!.id);
+    const switching = h1.createProject('Next');
+    await expect(h1.deleteProject(p.id)).rejects.toMatchObject({ code: 'busy' });
+    await switching;
+    await h1.close();
+    hosts.length = 0;
+    // As if someone pointed the list at a folder of their own.
+    const file = join(home, 'projects.json');
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    const moved = join(outside, 'app');
+    renameSync(p.dir, moved);
+    data.list.find((x: { id: string }) => x.id === p.id).dir = moved;
+    writeFileSync(file, JSON.stringify(data));
+    const h2 = await start();
+    await expect(h2.deleteProject(p.id)).rejects.toMatchObject({ code: 'invalid' });
+    expect(existsSync(moved)).toBe(true);
+    expect(h2.projects()).toHaveLength(3);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
 
 it('with one folder there is one project and no others', async () => {
   const h = await start({ project: join(home, 'one') });

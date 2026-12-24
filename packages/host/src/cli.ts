@@ -258,6 +258,14 @@ function projectCommands(running: RunningHost): Partial<Record<CommandName, Menu
         reply(`renamed "${old}" to "${running.renameProject(p.id, name.join(' ')).name}"`);
       });
     },
+    'project-delete': (args, reply) => {
+      if (!args) return reply('which project? Give its number from /project-list');
+      attempt(reply, async () => {
+        const p = running.findProject(args);
+        await running.deleteProject(p.id, (next) => reply(`switched to "${next.name}" (${next.dir})`));
+        reply(`deleted "${p.name}"`);
+      });
+    },
   };
 }
 

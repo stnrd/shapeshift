@@ -50,7 +50,7 @@ export interface StartOptions {
 export type RunningEvent =
   /** Another project is being served. */
   | { type: 'project'; id: string }
-  /** The list of projects changed: a new one, or another name. */
+  /** The list of projects changed: a new one, one gone, or another name. */
   | { type: 'projects' }
   /** The checkpoint list of the project being served changed: after a turn, an undo or a reset. */
   | { type: 'history'; project: string }
@@ -132,6 +132,7 @@ export async function startHost({
     throw e;
   });
   host.on((event) => emit({ type: 'device', event }));
+  host.deletedProjects = projects?.deleted() ?? [];
 
   if (harness.experimental) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
   log(`starting ${harness.title} (${agent.bin})…`);
@@ -267,6 +268,32 @@ export async function startHost({
       const renamed = theProjects().rename(p.id, name);
       emit({ type: 'projects' });
       return renamed;
+    },
+
+    /**
+     * Delete a project: its folder here, and its app data on the phones (those not connected now
+     * delete it when they connect). When it's the one being served, the host first switches to the
+     * one opened last before it, or to a new one if there is no other; `switched` says which.
+     */
+    async deleteProject(id: string, switched?: (p: Project) => void) {
+      const all = theProjects();
+      const p = byId(id);
+      if (!all.canDelete(p)) throw new HostError('invalid', `"${p.name}" is in a folder of its own (${p.dir}); delete it yourself`);
+      if (switching) refuseWhileBusy(); // the agent of the previous project may still be stopping in it
+      let noAgent: unknown;
+      if (id === host.project) {
+        refuseWhileBusy();
+        const next = all.list().filter((x) => x !== p).sort((a, b) => b.openedAt - a.openedAt)[0] ?? all.create('My app');
+        await running.openProject(next.id, () => switched?.(next)).catch((e) => {
+          if (host.project === id) throw e;
+          noAgent = e; // the switch itself went well, so the project can go
+        });
+      }
+      await all.delete(id);
+      host.deletedProjects = all.deleted();
+      host.broadcast({ t: 'projects-deleted', ids: [id] });
+      emit({ type: 'projects' });
+      if (noAgent) throw noAgent;
     },
 
     /** The checkpoints of any project, oldest first; `current` is the one its app is on. */

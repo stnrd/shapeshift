@@ -265,6 +265,18 @@ export function createData({
       handles.clear();
     },
     /**
+     * Delete the records of another app: its project is gone. Not the app in use, whose plugins
+     * would write them again.
+     */
+    async removeScope(gone: string) {
+      await ready;
+      if (gone === scope) throw new Error(`the app data of "${gone}" is in use`);
+      await Promise.all(pendingWrites.splice(0)); // so no write lands after the delete
+      const keys = [...loaded().keys()].filter((k) => k.startsWith(`w/${gone}/`));
+      for (const k of keys) loaded().delete(k);
+      await Promise.all(keys.map((k) => backend.remove(k)));
+    },
+    /**
      * Restore the snapshot of `version` as the current record (the user chose "restore data from
      * before the update"). The record that is replaced is snapshotted too, so this can be undone.
      */

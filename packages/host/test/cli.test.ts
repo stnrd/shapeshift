@@ -111,6 +111,14 @@ it('makes, opens, renames and lists projects from the terminal', async () => {
   await s.said(/no project "7"/);
   s.type('3');
   await s.said(/\* +1 +My app +opened .*\n +2 +Snake +opened/);
+  s.type('/project-delete 1');
+  await s.said(/Delete this project\?.*\[y\/N\]/);
+  s.type('n');
+  await s.said(/cancelled/);
+  s.type('/project-delete 1');
+  s.type('y');
+  await s.said(/switched to "Snake"[^]*deleted "My app"/);
+  expect(projects().list.map((p) => p.name)).toEqual(['Snake']);
 });
 
 it('switches the phone with it: its own app, chat and agent in each project', async () => {

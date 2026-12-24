@@ -20,6 +20,7 @@
 //   device -> host    reset     start from scratch: remove every plugin from the project (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   device -> host    command   { name, args }     a /command typed in the chat bar (one of welcome.commands)
+//   host   -> device  projects-deleted { ids }  the phone deletes these projects' app data; on connect and when it happens
 //   host   -> device  command-reply { name, text }  what the command printed; may come more than once, or later
 //   host   -> device  ping      heartbeat; device answers pong
 //
@@ -423,6 +424,16 @@ export interface CommandReply {
   text: string;
 }
 
+/**
+ * Projects deleted on this host: the phone deletes the app data it keeps for them. Sent when one is
+ * deleted and, for phones that weren't connected then, on every connect. It names the deleted ones,
+ * not the ones left: the phone may also have data of another host's projects.
+ */
+export interface ProjectsDeleted {
+  t: "projects-deleted";
+  ids: string[];
+}
+
 export type HostMessage =
   | Challenge
   | Reject
@@ -433,6 +444,7 @@ export type HostMessage =
   | History
   | ChatSnapshot
   | CommandReply
+  | ProjectsDeleted
   | ChatEvent;
 
 // ---------------- device -> host ----------------
@@ -605,6 +617,18 @@ export const COMMANDS = [
   { name: "project-new", args: "<name>", summary: "Make a new, empty project and switch to it", on: "computer", phone: true },
   { name: "project-open", args: "<number|name>", summary: "Switch to a project; the phone switches with it", on: "computer", phone: true },
   { name: "project-rename", args: "<number> <name>", summary: "Rename a project", on: "computer", phone: true },
+  {
+    name: "project-delete",
+    args: "<number|name>",
+    summary: "Delete a project, with its app data on your phones",
+    confirm: {
+      question: "Delete this project?",
+      detail: "Its app, history and chat are deleted from your computer, and its app data from your phones. This can’t be undone.",
+      yes: "Delete",
+    },
+    on: "computer",
+    phone: true,
+  },
   {
     name: "unpair",
     summary: "Forget your computer and delete the app data on this phone",

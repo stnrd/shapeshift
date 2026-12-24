@@ -94,6 +94,8 @@ export interface DeviceClientOptions {
    * there (runtime.switchApp).
    */
   onProject?: (project: string) => void | Promise<void>;
+  /** This project was deleted on the host; it isn't the one that is loaded. The Studio deletes the app's data (runtime.deleteApp). */
+  onProjectDeleted?: (project: string) => void | Promise<void>;
   setTimeout?: (fn: () => void, ms: number) => Timer;
   clearTimeout?: (t: Timer) => void;
 }
@@ -122,6 +124,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
   let watchdog: Timer | null = null;
   let lastMsgAt = 0;
   let project: string | null = null; // the project whose plugins are loaded
+  const deleted = new Set<string>(); // projects gone from the host, whose data is still here
 
   const setState = (state: LinkState) => {
     if (status.state === state) return;
@@ -200,8 +203,23 @@ export function createDeviceClient(o: DeviceClientOptions) {
         }
         send({ t: 'applied', rev: state.rev, results });
       })
-      .catch((e) => log('apply failed: ' + e));
+      .catch((e) => log('apply failed: ' + e))
+      .then(forgetDeleted);
     return queue;
+  }
+
+  // The loaded project's data stays until another one is loaded: its plugins still use it. A phone
+  // that stops before that hears it again on its next connect.
+  async function forgetDeleted() {
+    for (const id of [...deleted]) {
+      if (id === project) continue;
+      try {
+        await o.onProjectDeleted?.(id);
+        deleted.delete(id);
+      } catch (e) {
+        log(`deleting the data of project ${id} failed: ${e}`);
+      }
+    }
   }
 
   // Health check: still the current version and no render error after healthMs -> last-known-good.
@@ -269,6 +287,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
         break;
       case 'command-reply':
         o.onCommandReply?.(msg);
+        break;
+      case 'projects-deleted':
+        for (const id of strings(msg.ids)) deleted.add(id);
+        await (queue = queue.then(forgetDeleted));
         break;
       case 'code': {
         const okHash = contentHash(msg.code) === msg.hash;

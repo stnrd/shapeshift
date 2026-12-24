@@ -162,6 +162,7 @@ export function startPhone({
     ...(onFeatures && { onFeatures }),
     onCommandReply: (m) => replies.push(m),
     onProject: (w) => rt.switchApp(w), // as the Studio does: each project has its own data
+    onProjectDeleted: (w) => rt.deleteApp(w),
   });
   const title = () => {
     const n = r.root.findAll((x) => x.props.testID === 'title' && typeof x.type === 'string')[0];
