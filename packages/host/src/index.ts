@@ -22,4 +22,6 @@ export { createFeedback, errorTemplate, rnApis, signatureOf, summarize, type Fee
 export type { AgentBackend, AgentEvent, AgentFiles, AgentModel, BackendOptions, TurnEnd } from './agent/backend.ts';
 export { createOpenCodeBackend } from './agent/opencode.ts';
 export { createBackend, HARNESSES, isHarness, parseModel, type Harness, type HarnessName } from './agent/registry.ts';
-export { NATIVE_MANIFEST, STUDIO_FINGERPRINT } from './cli.ts';
+export { HostError, type HostErrorCode } from './errors.ts';
+export { NATIVE_MANIFEST, pairLink, startHost, type RunningEvent, type RunningHost, type StartOptions } from './serve.ts';
+export { STUDIO_FINGERPRINT } from '@shapeshift/protocol';
