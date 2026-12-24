@@ -6,13 +6,14 @@
 //
 // The host serves one project (app) at a time. Each project has its own agent: a switch closes it and
 // starts one in the new project. What can't be done throws a HostError (errors.ts).
-import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
+import { NATIVE_MODULES, ROOT, STUDIO_FINGERPRINT, type History } from '@shapeshift/protocol';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type { AgentBackend, AgentModel } from './agent/backend.ts';
 import { binPaths, detectAgent } from './agent/detect.ts';
 import { createBackend, HARNESSES, isHarness, type Harness, type HarnessName } from './agent/registry.ts';
+import { changedAt, readHistory } from './checkpoints.ts';
 import { createChat, type Chat, type ChatEmit, type ChatOptions } from './chat.ts';
 import { HostError } from './errors.ts';
 import { createHost, type Host, type HostEvent } from './host.ts';
@@ -49,10 +50,19 @@ export interface StartOptions {
 export type RunningEvent =
   /** Another project is being served. */
   | { type: 'project'; id: string }
-  /** What the chat shows, as it happens. */
-  | { type: 'chat'; event: ChatEmit }
+  /** The list of projects changed: a new one, or another name. */
+  | { type: 'projects' }
+  /** The checkpoint list of the project being served changed: after a turn, an undo or a reset. */
+  | { type: 'history'; project: string }
+  /** What the chat of the project being served shows, as it happens (`turn-end` says how a turn went). */
+  | { type: 'chat'; project: string; event: ChatEmit }
   /** What a phone reports, and code sent to it. */
   | { type: 'device'; event: HostEvent };
+
+export interface ProjectInfo extends Readonly<Project> {
+  /** When its app last changed (a turn, an undo, a reset), ms; when it was made, if it never did. */
+  changedAt: number;
+}
 
 export type RunningHost = Awaited<ReturnType<typeof startHost>>;
 
@@ -130,11 +140,21 @@ export async function startHost({
   let backend: AgentBackend | null = null;
   let chat: Chat | null = null; // null: no agent runs, because a switch is going on or it didn't start
   let switching = false;
+  let closed = false;
   async function startAgent(dir: string) {
-    backend = await createBackend(agent.name, { bin: agent.bin, model, project: dir, log });
+    const started = await createBackend(agent.name, { bin: agent.bin, model, project: dir, log });
+    if (closed) {
+      await started.close?.();
+      throw new Error('the host was closed');
+    }
+    backend = started;
     chat = createChat({ host, backend, precheck, maxFixes, log });
     chat.attach();
-    chat.on((event) => emit({ type: 'chat', event }));
+    const project = host.project;
+    chat.on((event) => {
+      emit({ type: 'chat', project, event });
+      if (event.type === 'turn-end' || event.type === 'rolled-back' || (event.type === 'status' && event.phase === 'reset')) emit({ type: 'history', project });
+    });
   }
   async function stopAgent() {
     chat?.detach();
@@ -149,6 +169,9 @@ export async function startHost({
     throw new HostError('agent-failed', `${harness.title} didn't start: ${(e as Error).message ?? e}\n  install: ${harness.install}`);
   }
 
+  // --project: one folder, always open.
+  const single: Project = { id: host.project, name: basename(firstDir), dir: firstDir, createdAt: Date.now(), openedAt: Date.now() };
+  const list = (): readonly Project[] => projects?.list() ?? [single];
   const theProjects = () => {
     if (!projects) throw new HostError('invalid', 'this host serves one project (--project)');
     return projects;
@@ -158,7 +181,7 @@ export async function startHost({
     return chat;
   };
   const byId = (id: string): Project => {
-    const p = projects?.list().find((x) => x.id === id);
+    const p = list().find((x) => x.id === id);
     if (!p) throw new HostError('not-found', `no project ${id}`);
     return p;
   };
@@ -172,6 +195,9 @@ export async function startHost({
     get agent(): { title: string; model: AgentModel | undefined } {
       return { title: harness.title, model: backend?.model };
     },
+    get port() {
+      return host.port;
+    },
     /** The folder of the project being served. */
     get dir() {
       return host.dir;
@@ -179,7 +205,7 @@ export async function startHost({
     status: () => ({ active: host.project, busy: host.busy || switching, phones: host.connected().length }),
 
     /** In the order they were made. */
-    projects: (): readonly Project[] => theProjects().list(),
+    projects: (): ProjectInfo[] => list().map((p) => ({ ...p, changedAt: changedAt(p.dir) ?? p.createdAt })),
 
     /** A project by its number in projects() (from 1), id or name (ignoring case). */
     findProject(ref: string): Project {
@@ -192,18 +218,22 @@ export async function startHost({
 
     /** A new, empty project, and serve it. */
     async createProject(name: string, switched?: (p: Project) => void): Promise<Project> {
-      const p = theProjects().create(name);
+      const all = theProjects();
+      refuseWhileBusy(); // before there is a project that can't be opened
+      const p = all.create(name);
+      emit({ type: 'projects' });
       await running.openProject(p.id, () => switched?.(p));
       return p;
     },
 
     /**
      * Serve another project: the phones get its plugins, checkpoints, chat and data, and the agent
-     * restarts in it. `switched` is called once the phones have it, before the agent runs.
+     * restarts in it. `switched` is called once the phones have it, before the agent runs. When the
+     * agent didn't start (agent-failed), opening the project again tries once more.
      */
     async openProject(id: string, switched?: () => void) {
       const p = byId(id);
-      if (id === host.project) return;
+      if (id === host.project && chat) return;
       refuseWhileBusy();
       switching = true;
       try {
@@ -234,13 +264,34 @@ export async function startHost({
     renameProject(id: string, name: string): Project {
       const p = byId(id);
       if (!name.trim()) throw new HostError('invalid', 'give the project a name');
-      return theProjects().rename(p.id, name);
+      const renamed = theProjects().rename(p.id, name);
+      emit({ type: 'projects' });
+      return renamed;
     },
 
-    /** Start the open project from scratch; undo brings it back. Null when the agent is working. */
-    reset: () => theChat().reset(),
-    /** Clear the open project's chat; the app stays. False when the agent is working. */
-    clearChat: () => theChat().clear(),
+    /** The checkpoints of any project, oldest first; `current` is the one its app is on. */
+    history(id: string): Omit<History, 't'> {
+      const { checkpoints, current, undo } = id === host.project ? host.history() : readHistory(byId(id).dir);
+      return { checkpoints, current, undo };
+    },
+
+    /** Open a project at one of its checkpoints (an id from history(), or ROOT, the empty app). Undo goes back. */
+    async goTo(id: string, checkpoint: string) {
+      if (checkpoint !== ROOT && !running.history(id).checkpoints.some((c) => c.id === checkpoint)) throw new HostError('not-found', 'That checkpoint no longer exists.');
+      if (id !== host.project || !chat) await running.openProject(id);
+      if (running.history(id).current !== checkpoint) await theChat().goTo(checkpoint);
+    },
+
+    /** Start the open project from scratch; undo brings it back. */
+    reset(): { commit: string } {
+      const done = host.busy ? null : theChat().reset();
+      if (!done) throw new HostError('busy', 'The agent is still working; reset when it is done.');
+      return done;
+    },
+    /** Clear the open project's chat; the app stays. */
+    clearChat() {
+      if (host.busy || !theChat().clear()) throw new HostError('busy', 'The agent is still working; clear the chat when it is done.');
+    },
 
     /** A new one-time pairing code. */
     pairing: () => host.pairing(),
@@ -259,6 +310,7 @@ export async function startHost({
     },
 
     async close() {
+      closed = true;
       await Promise.allSettled([host.close(), backend?.close?.()]);
     },
   };

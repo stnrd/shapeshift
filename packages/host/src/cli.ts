@@ -177,17 +177,14 @@ export async function main(argv: string[]) {
 
   const menu = createMenu(
     bindCommands<MenuRun>({
-      reset() {
-        try {
-          const r = running.reset();
-          if (r) log(`project reset (commit ${r.commit.slice(0, 8)}); undo on the phone brings it back`);
-        } catch (e) {
-          log('reset failed: ' + (e as Error).message);
-        }
-      },
+      reset: (_args, reply) =>
+        attempt(reply, () => {
+          log(`project reset (commit ${running.reset().commit.slice(0, 8)}); undo on the phone brings it back`);
+        }),
       clear: (_args, reply) =>
         attempt(reply, () => {
-          if (running.clearChat()) log('chat cleared; the next message starts a new conversation');
+          running.clearChat();
+          log('chat cleared; the next message starts a new conversation');
         }),
       pair: () => void showScreen(),
       ...(!opt.project && projectCommands(running)),

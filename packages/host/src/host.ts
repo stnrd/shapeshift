@@ -37,24 +37,13 @@ import type { AddressInfo } from 'node:net';
 import { basename, join, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { saveAttachments, type Attachment } from './attachments.ts';
-import { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
-import { LOCK_FILE, pluginSetKey, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
+import { readCheckpoints, readHistory } from './checkpoints.ts';
+import type { Checkpoint, HistoryResult } from './history.ts';
+import { LOCK_FILE, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
 import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import { sign } from './crypto.ts';
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
-
-const TRAILERS = [
-  'Shapeshift-Turn',
-  'Shapeshift-Session',
-  'Shapeshift-Message',
-  'Shapeshift-Rollback-To',
-  'Shapeshift-Reset',
-  'Shapeshift-Base',
-  'Shapeshift-Title',
-  'Shapeshift-Summary',
-] as const;
-type TrailerKey = 'turn' | 'session' | 'message' | 'rollback-to' | 'reset' | 'base' | 'title' | 'summary';
 
 /** shapeshift.json */
 export interface ProjectConfig {
@@ -147,7 +136,7 @@ export async function createHost({
     config = JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')) as ProjectConfig;
     locks.clear();
   }
-  const locks = new Map<string, string>(); // commit -> its plugins.lock.json (commits don't change)
+  const locks = new Map<string, string>(); // for readHistory()
   openProject();
   mkdirSync(join(devicesFile, '..'), { recursive: true });
   const devices: Record<string, Device> = existsSync(devicesFile) ? JSON.parse(readFileSync(devicesFile, 'utf8')) : {};
@@ -204,20 +193,6 @@ export async function createHost({
   }
 
   const stateMessage = (extra: Partial<State> = {}): State => ({ t: 'state', rev, project, checkpoint: git('rev-parse', 'HEAD'), plugins: readLock(), ...extra });
-
-  const lockAt = (commit: string | undefined) => {
-    if (!commit) return pluginSetKey({});
-    let lock = locks.get(commit);
-    if (lock === undefined) {
-      try {
-        lock = pluginSetKey(JSON.parse(git('show', `${commit}:${LOCK_FILE}`)) as PluginSet);
-      } catch {
-        lock = pluginSetKey({});
-      }
-      locks.set(commit, lock);
-    }
-    return lock;
-  };
 
   const historyMessage = (): History => {
     const { checkpoints, current, undo } = host.history();
@@ -371,25 +346,10 @@ export async function createHost({
     head: () => git('rev-parse', 'HEAD'),
 
     /** Newest first. */
-    checkpoints(): Checkpoint[] {
-      const fmt = ['%H', '%s', '%ct', ...TRAILERS.map((k) => `%(trailers:key=${k},valueonly,separator=%x2C)`)].join('%x1f') + '%x1e';
-      return git('log', `--format=${fmt}`)
-        .split('\x1e')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [commit = '', subject = '', at = '0', ...t] = line.split('\x1f');
-          const cp: Checkpoint = { commit, subject, at: Number(at) * 1000 };
-          TRAILERS.forEach((k, i) => {
-            const key = k.replace('Shapeshift-', '').toLowerCase() as TrailerKey;
-            cp[key] = t[i]?.trim() || undefined;
-          });
-          return cp;
-        });
-    },
+    checkpoints: (): Checkpoint[] => readCheckpoints(dir),
 
     /** The checkpoint list, from git (rules in history.ts). */
-    history: (): HistoryResult => checkpointHistory(host.checkpoints().reverse(), lockAt),
+    history: (): HistoryResult => readHistory(dir, locks),
 
     /**
      * Restore the project to checkpoint `target` as a new commit and push that state. Returns the
