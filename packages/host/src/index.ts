@@ -24,5 +24,5 @@ export type { AgentBackend, AgentEvent, AgentFiles, AgentModel, BackendOptions, 
 export { createOpenCodeBackend } from './agent/opencode.ts';
 export { createBackend, HARNESSES, isHarness, parseModel, type Harness, type HarnessName } from './agent/registry.ts';
 export { HostError, type HostErrorCode } from './errors.ts';
-export { NATIVE_MANIFEST, pairLink, startHost, type ProjectInfo, type RunningEvent, type RunningHost, type StartOptions } from './serve.ts';
+export { NATIVE_MANIFEST, nativeModulesOf, pairLink, startHost, type ProjectInfo, type RunningEvent, type RunningHost, type StartOptions } from './serve.ts';
 export { STUDIO_FINGERPRINT } from '@shapeshift/protocol';

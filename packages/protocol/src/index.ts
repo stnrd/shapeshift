@@ -137,6 +137,17 @@ export const STUDIO_FINGERPRINT: Fingerprint = {
     .join(","),
 };
 
+/**
+ * Earlier Studio builds the host also accepts: STUDIO_FINGERPRINT as it was in them. A new build
+ * takes days to reach every phone, so list the previous one here when making one, and drop it when
+ * it is hardly used anymore. The agent only uses native modules that every build here has too, so a
+ * module added in the new build becomes available when the older ones are dropped.
+ *
+ * Only list a build that runs what the host compiles now: not one with another React Native
+ * major/minor version or Hermes bytecode, or with a native module whose changed version plugins notice.
+ */
+export const OLDER_STUDIO_BUILDS: readonly Fingerprint[] = [];
+
 /** Plugin name -> content hash of its compiled code. */
 export type PluginSet = Record<string, string>;
 

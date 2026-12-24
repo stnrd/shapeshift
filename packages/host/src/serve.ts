@@ -6,7 +6,7 @@
 //
 // The host serves one project (app) at a time. Each project has its own agent: a switch closes it and
 // starts one in the new project. What can't be done throws a HostError (errors.ts).
-import { NATIVE_MODULES, ROOT, STUDIO_FINGERPRINT, type History } from '@shapeshift/protocol';
+import { NATIVE_MODULES, OLDER_STUDIO_BUILDS, ROOT, STUDIO_FINGERPRINT, type Fingerprint, type History } from '@shapeshift/protocol';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -19,8 +19,18 @@ import { HostError } from './errors.ts';
 import { createHost, type Host, type HostEvent, type Phone } from './host.ts';
 import { openProjects, prepareProject, type Project } from './projects.ts';
 
-/** Native modules in the Studio binary that plugins may import: name -> version. */
-export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
+/**
+ * The native modules plugins may import: those in the current Studio build that the older builds
+ * have as well. By name: whether another version of a module will do was decided when the build was
+ * listed (OLDER_STUDIO_BUILDS), and dropping the module would break the apps that use it.
+ */
+export function nativeModulesOf(olderBuilds: readonly Fingerprint[], modules: Readonly<Record<string, string>> = NATIVE_MODULES): Record<string, string> {
+  const names = olderBuilds.map((b) => new Set((b['native'] ?? '').split(',').map((m) => m.slice(0, m.lastIndexOf('@')))));
+  return Object.fromEntries(Object.entries(modules).filter(([name]) => names.every((n) => n.has(name))));
+}
+
+/** Native modules that plugins may import: name -> version. */
+export const NATIVE_MANIFEST = nativeModulesOf(OLDER_STUDIO_BUILDS);
 
 export interface StartOptions {
   /** Where the projects and pairings are kept. Default: ~/.shapeshift. */
@@ -44,6 +54,8 @@ export interface StartOptions {
   maxFixes?: number;
   /** Refuse a phone with a different Studio build. Default: on. */
   checkFingerprint?: boolean;
+  /** Older Studio builds to accept too. Default: OLDER_STUDIO_BUILDS. */
+  olderBuilds?: readonly Fingerprint[];
   log?: (msg: string) => void;
 }
 
@@ -93,6 +105,7 @@ export async function startHost({
   precheck: withPrecheck = true,
   maxFixes = 2,
   checkFingerprint = true,
+  olderBuilds = OLDER_STUDIO_BUILDS,
   log = () => {},
 }: StartOptions = {}) {
   const agent = findAgent(wantedAgent, agentBin);
@@ -107,7 +120,8 @@ export async function startHost({
 
   // One folder, or the projects in `home`, starting with the active one.
   const projects = only ? null : openProjects(resolve(home));
-  const prepare = (dir: string) => prepareProject(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
+  const nativeManifest = nativeModulesOf(olderBuilds);
+  const prepare = (dir: string) => prepareProject(dir, STUDIO_FINGERPRINT, nativeManifest, log);
   const firstDir = only ? resolve(only) : projects!.active().dir;
   prepare(firstDir);
 
@@ -128,6 +142,7 @@ export async function startHost({
     bind,
     publicUrl,
     checkFingerprint,
+    olderBuilds,
     log,
   }).catch((e: Error & { code?: string }) => {
     if (e.code === 'EADDRINUSE') throw new HostError('invalid', `port ${port} is already in use (another shapeshift serve running?)`);

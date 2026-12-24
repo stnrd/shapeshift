@@ -1,12 +1,12 @@
 // startHost() (serve.ts), the host as a program drives it: with fake-pi as the coding agent and a
 // phone connected. cli.test.ts covers the same through the terminal.
-import { ROOT, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
+import { NATIVE_MODULES, ROOT, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readHistory } from '../src/checkpoints.ts';
-import { startHost, type RunningEvent, type RunningHost, type StartOptions } from '../src/serve.ts';
+import { nativeModulesOf, startHost, type RunningEvent, type RunningHost, type StartOptions } from '../src/serve.ts';
 import { fixture, memoryStore, startPhone, waitFor, type PhoneOptions } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
@@ -35,7 +35,7 @@ async function start(options: StartOptions = {}) {
   return h;
 }
 async function connect(h: RunningHost, options: PhoneOptions = {}) {
-  const phone = startPhone({ ...options, fingerprint: STUDIO_FINGERPRINT, healthMs: 20, rn: { Text: 'Text' } });
+  const phone = startPhone({ fingerprint: STUDIO_FINGERPRINT, ...options, healthMs: 20, rn: { Text: 'Text' } });
   phones.push(phone);
   phone.client.connect(`ws://127.0.0.1:${h.port}`, h.pairing().token);
   expect(await waitFor(() => phone.client.status.state === 'connected')).toBe(true);
@@ -222,6 +222,30 @@ it('lists the phones and removes one', async () => {
   expect(h.phones()).toEqual([]);
   expect(h.status().phones).toBe(0);
   expect(() => h.removePhone('phone-1')).toThrow(expect.objectContaining({ code: 'not-found' }));
+});
+
+it('accepts a listed older Studio build next to the current one, and no other', async () => {
+  const [added, ...before] = Object.entries(NATIVE_MODULES);
+  const older = { ...STUDIO_FINGERPRINT, native: before.map(([name, v]) => `${name}@${v}`).join(',') };
+  const h = await start({ olderBuilds: [older] });
+  const old = await connect(h, { fingerprint: older, deviceId: 'old' });
+  const now = await connect(h, { deviceId: 'now' });
+  await make(h, now, 'both');
+  expect(await waitFor(() => old.title() === 'both')).toBe(true);
+  // The module only the current build has can't be used yet.
+  const config = JSON.parse(readFileSync(join(h.dir, 'shapeshift.json'), 'utf8'));
+  expect(config).toMatchObject({ fingerprint: STUDIO_FINGERPRINT, nativeManifest: Object.fromEntries(before) });
+  expect(config.nativeManifest).not.toHaveProperty([added![0]]);
+  const other = startPhone({ fingerprint: { ...older, runtime: 'studio-0.0' }, deviceId: 'other' });
+  phones.push(other);
+  other.client.connect(`ws://127.0.0.1:${h.port}`, h.pairing().token);
+  expect(await waitFor(() => other.client.status.rejected?.reason === 'fingerprint')).toBe(true);
+});
+
+it('keeps a native module whose version changed, and all of them without older builds', () => {
+  const modules = { '@scope/a': '2.0.0', b: '1.0.0', c: '1.0.0' };
+  expect(nativeModulesOf([], modules)).toEqual(modules);
+  expect(nativeModulesOf([{ native: '@scope/a@1.0.0,b@1.0.0' }, { native: 'b@1.0.0,@scope/a@2.0.0,c@1.0.0' }], modules)).toEqual({ '@scope/a': '2.0.0', b: '1.0.0' });
 });
 
 it('with one folder there is one project and no others', async () => {

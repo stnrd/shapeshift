@@ -117,6 +117,8 @@ export interface HostOptions {
   compileOpts?: CompileOptions;
   /** Reject a device whose Studio build differs from the project's (default). Off: only log it. */
   checkFingerprint?: boolean;
+  /** Other Studio builds to accept besides the project's. */
+  olderBuilds?: readonly Fingerprint[];
   log?: (msg: string) => void;
 }
 
@@ -140,6 +142,7 @@ export async function createHost({
   pairingMs = PAIRING_MS,
   compileOpts = {},
   checkFingerprint = true,
+  olderBuilds = [],
   log = () => {},
 }: HostOptions) {
   // The project being served; switchProject() replaces all four.
@@ -542,9 +545,11 @@ export async function createHost({
         const pairing = redeemable(msg.auth?.pairToken);
         const known = deviceOf(id);
         if (!pairing && !(known && msg.auth?.mac === sign(known.secret, `hello:${nonce}:${id}`))) return reject('auth');
-        // Item 6: the Studio binary must be the one this project was built against.
+        // Item 6: the Studio binary must be the one this project was built against, or an older one
+        // that runs the same plugins.
         const want = config.fingerprint;
-        const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
+        const differs = (build: Fingerprint) => Object.keys(build).filter((k) => build[k] !== msg.fingerprint?.[k]);
+        const diff = olderBuilds.some((b) => !differs(b).length) ? [] : differs(want);
         if (diff.length && checkFingerprint) return reject('fingerprint', { fields: diff, expected: want, got: msg.fingerprint });
         if (diff.length) log(`device ${id}: different Studio build (${diff.join(', ')}), accepted anyway: ${JSON.stringify(msg.fingerprint)}`);
         // Only now store the pairing: a phone rejected above keeps its old secret (and its pairing).
