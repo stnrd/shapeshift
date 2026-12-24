@@ -456,6 +456,8 @@ export interface Hello {
   fingerprint: Fingerprint;
   have: string[];
   auth: { pairToken: string | undefined } | { mac: string };
+  /** What kind of phone this is ("Pixel 9", "iPhone"), to tell phones apart in a list. Optional: older Studios don't send it. */
+  name?: string;
   /** The phone's language as a BCP 47 tag (e.g. "nl-NL"), so the agent writes the app in it. Optional: older Studios don't send it. */
   locale?: string;
 }

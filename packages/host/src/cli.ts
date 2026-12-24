@@ -140,7 +140,7 @@ export async function main(argv: string[]) {
       }
     }
     console.log(`
-  Pairing (one-time code)
+  Pairing (works once, for 5 minutes; 2 in the menu gives a new code)
     url:    ${p.url}
     token:  ${p.token}
     link:   ${link}

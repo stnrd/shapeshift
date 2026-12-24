@@ -66,6 +66,8 @@ export interface DeviceClientOptions {
   /** What this Studio binary is: { runtime, rn, hermes, native }. */
   fingerprint: Fingerprint;
   deviceId: string;
+  /** What kind of phone this is ("Pixel 9", "iPhone"), sent in `hello`. */
+  name?: string;
   /** The phone's language (BCP 47, e.g. "nl-NL"), sent in `hello`. */
   locale?: string;
   url?: string;
@@ -103,7 +105,7 @@ export interface DeviceClientOptions {
 export type DeviceClient = ReturnType<typeof createDeviceClient>;
 
 export function createDeviceClient(o: DeviceClientOptions) {
-  const { loader, connect, store, fingerprint, deviceId, locale, log = () => {} } = o;
+  const { loader, connect, store, fingerprint, deviceId, name, locale, log = () => {} } = o;
   const healthMs = o.healthMs ?? 1500;
   const deadMs = o.deadMs ?? 30000;
   const setTimer = o.setTimeout ?? setTimeout;
@@ -240,7 +242,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
       case 'challenge': {
         // A fresh pairing token wins over a stored secret (re-pairing with another host or project).
         const auth = pairToken ? { pairToken } : secret ? { mac: sign(secret, `hello:${msg.nonce}:${deviceId}`) } : { pairToken };
-        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, ...(locale && { locale }) });
+        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, ...(name && { name }), ...(locale && { locale }) });
         break;
       }
       case 'ping':

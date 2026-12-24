@@ -116,6 +116,7 @@ export const memoryStore = (kv = new Map<string, string>()): DeviceStore & { kv:
 export interface PhoneOptions {
   fingerprint?: Record<string, string>;
   deviceId?: string;
+  name?: string;
   store?: DeviceStore;
   healthMs?: number;
   locale?: string;
@@ -128,6 +129,7 @@ export interface PhoneOptions {
 export function startPhone({
   fingerprint = { runtime: 'studio-0.1' },
   deviceId = 'phone-1',
+  name,
   store = memoryStore(),
   healthMs = 150,
   deadMs,
@@ -153,6 +155,7 @@ export function startPhone({
     deviceId,
     healthMs,
     ...(deadMs !== undefined && { deadMs }),
+    ...(name !== undefined && { name }),
     ...(locale !== undefined && { locale }),
     onChat: (m) => chat.push(m),
     onChatSnapshot: (m) => snapshots.push(m),

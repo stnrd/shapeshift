@@ -45,6 +45,15 @@ import { sign } from './crypto.ts';
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
 
+/** How long a pairing code works: long enough to walk to the phone, too short to be found later. */
+export const PAIRING_MS = 5 * 60_000;
+
+/** What a phone calls itself, for a list of phones: one short line, or undefined. */
+function phoneName(name: unknown) {
+  if (typeof name !== 'string') return undefined;
+  return name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 40).trim() || undefined;
+}
+
 /** shapeshift.json */
 export interface ProjectConfig {
   name?: string;
@@ -77,7 +86,20 @@ export interface RollbackResult {
 export type HostEvent =
   | ({ deviceId: string; at: number } & DeviceEvent)
   | ({ deviceId: string; at: number } & { t: 'applied'; rev: number; results: Record<string, { ok: boolean; unchanged?: boolean }> })
-  | { deviceId: string; at: number; t: 'code-sent'; hash: string; bytes: number };
+  | { deviceId: string; at: number; t: 'code-sent'; hash: string; bytes: number }
+  /** The list of phones changed: one paired, connected, disconnected or was removed. */
+  | { deviceId: string; at: number; t: 'phone' };
+
+/** A paired phone. Times in ms. */
+export interface Phone {
+  id: string;
+  /** What kind of phone it says it is ("Pixel 9", "iPhone"); null for an older Studio. */
+  name: string | null;
+  pairedAt: number;
+  /** When it was last connected (now, if it is); null when that isn't known. */
+  seenAt: number | null;
+  connected: boolean;
+}
 
 export interface HostOptions {
   dir: string;
@@ -90,6 +112,8 @@ export interface HostOptions {
   /** The address the phone uses, put in the pairing code. */
   publicUrl?: string | undefined;
   heartbeatMs?: number;
+  /** How long a pairing code works. */
+  pairingMs?: number;
   compileOpts?: CompileOptions;
   /** Reject a device whose Studio build differs from the project's (default). Off: only log it. */
   checkFingerprint?: boolean;
@@ -99,6 +123,8 @@ export interface HostOptions {
 interface Device {
   secret: string;
   pairedAt: string;
+  seenAt?: string;
+  name?: string;
 }
 
 export type Host = Awaited<ReturnType<typeof createHost>>;
@@ -111,6 +137,7 @@ export async function createHost({
   bind = '127.0.0.1',
   publicUrl,
   heartbeatMs = 10000,
+  pairingMs = PAIRING_MS,
   compileOpts = {},
   checkFingerprint = true,
   log = () => {},
@@ -140,7 +167,18 @@ export async function createHost({
   openProject();
   mkdirSync(join(devicesFile, '..'), { recursive: true });
   const devices: Record<string, Device> = existsSync(devicesFile) ? JSON.parse(readFileSync(devicesFile, 'utf8')) : {};
-  const pairTokens = new Set<string>();
+  // Own keys only: the id comes from the phone, and "constructor" is on every object.
+  const deviceOf = (id: string): Device | undefined => (Object.hasOwn(devices, id) ? devices[id] : undefined);
+  const saveDevices = () => writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
+  function seen(id: string) {
+    const device = deviceOf(id);
+    if (device) device.seenAt = new Date().toISOString();
+  }
+  const pairTokens = new Map<string, number>(); // token -> when it stops working
+  function redeemable(token: unknown) {
+    const until = typeof token === 'string' ? pairTokens.get(token) : undefined;
+    return until !== undefined && Date.now() < until;
+  }
   const sessions = new Map<string, WebSocket>(); // deviceId -> socket
   const listeners = new Set<(e: HostEvent) => void>();
   const stats = { compiles: 0, codeSent: 0, codeBytes: 0 };
@@ -272,10 +310,31 @@ export async function createHost({
       for (const ws of sessions.values()) send(ws, msg);
     },
 
-    /** One-time pairing token, shown to the user as a QR code together with the URL. */
+    /** The paired phones, in the order they paired. */
+    phones: (): Phone[] =>
+      Object.entries(devices).map(([id, d]) => {
+        const connected = sessions.has(id);
+        return { id, name: d.name ?? null, pairedAt: Date.parse(d.pairedAt), seenAt: connected ? Date.now() : d.seenAt ? Date.parse(d.seenAt) : null, connected };
+      }),
+
+    /** Forget a phone: cut its connection and refuse it until it pairs again. False if there is no such phone. */
+    removePhone(id: string) {
+      if (!deviceOf(id)) return false;
+      delete devices[id];
+      saveDevices();
+      const ws = sessions.get(id);
+      sessions.delete(id); // first: what it already sent is ignored from here on
+      ws?.terminate();
+      log(`device ${id} removed`);
+      emit({ deviceId: id, at: Date.now(), t: 'phone' });
+      return true;
+    },
+
+    /** One-time pairing token, shown to the user as a QR code together with the URL. It works for `pairingMs`. */
     pairing() {
+      for (const [t, until] of pairTokens) if (Date.now() >= until) pairTokens.delete(t);
       const token = randomBytes(16).toString('hex');
-      pairTokens.add(token);
+      pairTokens.set(token, Date.now() + pairingMs);
       return { url: publicUrl ?? `ws://${bind === '0.0.0.0' || bind === '::' ? '127.0.0.1' : bind}:${address().port}`, token };
     },
 
@@ -422,7 +481,17 @@ export async function createHost({
 
     async close() {
       clearInterval(beat);
-      for (const ws of sessions.values()) ws.terminate();
+      if (sessions.size) {
+        for (const id of sessions.keys()) seen(id);
+        try {
+          saveDevices();
+        } catch (e) {
+          log('could not save the phones: ' + (e as Error).message);
+        }
+      }
+      const open = [...sessions.values()];
+      sessions.clear(); // so their close events don't write anything after this
+      for (const ws of open) ws.terminate();
       await new Promise((r) => wss.close(r));
     },
   };
@@ -470,8 +539,9 @@ export async function createHost({
           return reject('protocol', { supported: [PROTOCOL] });
         }
         const id = String(msg.deviceId);
-        const pairing = typeof msg.auth?.pairToken === 'string' && pairTokens.has(msg.auth.pairToken);
-        if (!pairing && !(devices[id] && msg.auth?.mac === sign(devices[id].secret, `hello:${nonce}:${id}`))) return reject('auth');
+        const pairing = redeemable(msg.auth?.pairToken);
+        const known = deviceOf(id);
+        if (!pairing && !(known && msg.auth?.mac === sign(known.secret, `hello:${nonce}:${id}`))) return reject('auth');
         // Item 6: the Studio binary must be the one this project was built against.
         const want = config.fingerprint;
         const diff = Object.keys(want).filter((k) => want[k] !== msg.fingerprint?.[k]);
@@ -483,8 +553,11 @@ export async function createHost({
           pairTokens.delete(msg.auth.pairToken);
           newSecret = randomBytes(32).toString('hex');
           devices[id] = { secret: newSecret, pairedAt: new Date().toISOString() };
-          writeFileSync(devicesFile, JSON.stringify(devices, null, 2));
         }
+        const name = phoneName(msg.name);
+        if (name) devices[id]!.name = name;
+        seen(id);
+        saveDevices();
         deviceId = id;
         // Goes into the agent's prompt, so only a well-formed language tag is accepted.
         if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) locale = msg.locale;
@@ -497,9 +570,11 @@ export async function createHost({
         const snapshot = host.chatSnapshot?.();
         if (snapshot) send(ws, snapshot);
         log(`device ${deviceId} ${newSecret ? 'paired' : 'connected'} from ${req.socket.remoteAddress}`);
+        emit({ deviceId, at: Date.now(), t: 'phone' });
         return;
       }
       if (!deviceId) return reject('auth');
+      if (sessions.get(deviceId) !== ws) return; // removed, or connected again: this socket is being closed
       if (msg.t === 'need' && Array.isArray(msg.hashes)) {
         for (const hash of msg.hashes) {
           if (typeof hash !== 'string' || !/^[0-9a-f]{16}$/.test(hash)) continue; // also keeps paths out
@@ -540,6 +615,9 @@ export async function createHost({
       if (deviceId && sessions.get(deviceId) === ws) {
         sessions.delete(deviceId);
         log(`device ${deviceId} disconnected`);
+        seen(deviceId);
+        saveDevices();
+        emit({ deviceId, at: Date.now(), t: 'phone' });
       }
     });
   });

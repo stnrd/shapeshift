@@ -1,6 +1,6 @@
 // The host side of Shapeshift (Node): the device link server with git checkpoints, the plugin
 // compiler, the pre-checks, the chat bridge to a coding agent, crash feedback and the CLI.
-export { createHost, type CheckpointResult, type Host, type HostEvent, type HostOptions, type ProjectConfig, type RollbackResult } from './host.ts';
+export { createHost, type CheckpointResult, type Host, type HostEvent, type HostOptions, type Phone, type ProjectConfig, type RollbackResult } from './host.ts';
 export { readCheckpoints, readHistory } from './checkpoints.ts';
 export { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
 export { createChat, type Chat, type ChatEmit, type ChatOptions, type TurnResult } from './chat.ts';

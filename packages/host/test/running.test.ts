@@ -213,6 +213,17 @@ it('never deletes a folder outside its own, nor during a switch', async () => {
   }
 });
 
+it('lists the phones and removes one', async () => {
+  const h = await start();
+  await connect(h, { name: 'iPhone' });
+  expect(h.phones()).toMatchObject([{ id: 'phone-1', name: 'iPhone', connected: true }]);
+  expect(types()).toContain('phones');
+  h.removePhone('phone-1');
+  expect(h.phones()).toEqual([]);
+  expect(h.status().phones).toBe(0);
+  expect(() => h.removePhone('phone-1')).toThrow(expect.objectContaining({ code: 'not-found' }));
+});
+
 it('with one folder there is one project and no others', async () => {
   const h = await start({ project: join(home, 'one') });
   expect(h.projects()).toMatchObject([{ id: 'one', name: 'one', dir: join(home, 'one') }]);

@@ -65,6 +65,13 @@ function onStatus(s: DeviceStatus) {
   });
 }
 
+/** What kind of phone this is. iOS only tells apps "iPhone" or "iPad", not which one. */
+function phoneName() {
+  const { Platform } = ReactNative;
+  if (Platform.OS === 'android') return Platform.constants.Model;
+  return Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
+}
+
 function newDeviceId() {
   const rnd = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
   return `${ReactNative.Platform.OS}-${rnd()}${rnd()}`;
@@ -85,6 +92,7 @@ export function startStudio() {
       loader: runtime.loader,
       deviceId,
       fingerprint: STUDIO_FINGERPRINT,
+      name: phoneName(),
       locale: deviceLocale(),
       store: deviceStore,
       ...(url ? { url } : {}),

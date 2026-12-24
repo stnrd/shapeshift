@@ -16,7 +16,7 @@ import { createBackend, HARNESSES, isHarness, type Harness, type HarnessName } f
 import { changedAt, readHistory } from './checkpoints.ts';
 import { createChat, type Chat, type ChatEmit, type ChatOptions } from './chat.ts';
 import { HostError } from './errors.ts';
-import { createHost, type Host, type HostEvent } from './host.ts';
+import { createHost, type Host, type HostEvent, type Phone } from './host.ts';
 import { openProjects, prepareProject, type Project } from './projects.ts';
 
 /** Native modules in the Studio binary that plugins may import: name -> version. */
@@ -52,6 +52,8 @@ export type RunningEvent =
   | { type: 'project'; id: string }
   /** The list of projects changed: a new one, one gone, or another name. */
   | { type: 'projects' }
+  /** The list of phones changed: one paired, connected, disconnected or was removed. */
+  | { type: 'phones' }
   /** The checkpoint list of the project being served changed: after a turn, an undo or a reset. */
   | { type: 'history'; project: string }
   /** What the chat of the project being served shows, as it happens (`turn-end` says how a turn went). */
@@ -131,7 +133,7 @@ export async function startHost({
     if (e.code === 'EADDRINUSE') throw new HostError('invalid', `port ${port} is already in use (another shapeshift serve running?)`);
     throw e;
   });
-  host.on((event) => emit({ type: 'device', event }));
+  host.on((event) => emit(event.t === 'phone' ? { type: 'phones' } : { type: 'device', event }));
   host.deletedProjects = projects?.deleted() ?? [];
 
   if (harness.experimental) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
@@ -320,7 +322,13 @@ export async function startHost({
       if (host.busy || !theChat().clear()) throw new HostError('busy', 'The agent is still working; clear the chat when it is done.');
     },
 
-    /** A new one-time pairing code. */
+    /** The paired phones, in the order they paired. Unpairing on the phone leaves it here: seenAt tells which are old. */
+    phones: (): Phone[] => host.phones(),
+    /** Forget a phone: it is cut off and has to pair again. */
+    removePhone(id: string) {
+      if (!host.removePhone(id)) throw new HostError('not-found', `no phone ${id}`);
+    },
+    /** A new pairing code: it works once, for five minutes. */
     pairing: () => host.pairing(),
 
     /** What phones may run with `/` in their chat (names of COMMANDS), and what runs it. */

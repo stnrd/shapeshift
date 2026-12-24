@@ -10,7 +10,7 @@ chat bar: type `/` to see them.
 |---|---|---|
 | `/reset` | Start from scratch: remove every plugin. Undo brings them back. | yes |
 | `/clear` | Clear the chat and start a new conversation. The plugins stay. | yes |
-| `/pair` | Show a new pairing code. | |
+| `/pair` | Show a new pairing code. It works once, for five minutes. | |
 | `/project-list` | List the projects. `*` marks the one being served. | yes |
 | `/project-new <name>` | Make a new, empty project and switch to it. | yes |
 | `/project-open <number\|name>` | Switch to a project. The phone switches with it. | yes |
