@@ -10,6 +10,7 @@
 //   stop (from phone)   -> interrupt the agent; no fix rounds follow. What it changed so far is checked
 //                          and committed like any turn, so undo takes it back
 //   undo (from phone)   -> rollback to where the latest change started (all its fix rounds); see host.history()
+//   rollback (phone)    -> the same to any checkpoint in the list, back or forward; to the empty app is a reset
 //   agent question      -> the turn pauses; the phone shows the question and sends an answer (or the
 //                          user types a message instead, which answers it or is passed on to the agent)
 //   images              -> saved by the host (attachments.ts); the backend gets them with the prompt,
@@ -23,6 +24,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentBackend, PromptImage, TurnEnd } from './agent/backend.ts';
+import { HostError } from './errors.ts';
 import type { Attachment } from './attachments.ts';
 import { excludeFromGit, nativeModulesSection, skillsFor, writeSkills } from './agent/skills.ts';
 import { jsonlConversationStore, openConversation, parseSessionTrailer, type ConversationStore } from './conversation.ts';
@@ -298,6 +300,17 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
     }
   }
 
+  /** Rollback with the bridge busy and the phone showing it. */
+  async function rollbackTo(commit: string) {
+    setActivity(UNDOING);
+    try {
+      emit({ type: 'status', phase: 'undoing', text: 'Undoing…' });
+      return await chat.rollback(commit);
+    } finally {
+      setActivity(IDLE);
+    }
+  }
+
   const chat = {
     get sessionId() {
       return sessionId;
@@ -527,16 +540,27 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         emit({ type: 'error', message: 'Nothing to undo.' });
         return null;
       }
-      setActivity(UNDOING);
       try {
-        emit({ type: 'status', phase: 'undoing', text: 'Undoing…' });
-        return await chat.rollback(target);
+        return await rollbackTo(target);
       } catch (e) {
         emit({ type: 'error', message: 'Undo failed: ' + ((e as Error).message ?? e) });
         throw e;
-      } finally {
-        setActivity(IDLE);
       }
+    },
+
+    /**
+     * Go to any checkpoint of history(), back or forward, or to the empty app (ROOT). Undo brings
+     * back where the app was. Throws a HostError and changes nothing when it can't.
+     */
+    async goTo(to: string) {
+      if (isBusy(activity)) throw new HostError('busy', 'The agent is still working; try again when it is done.');
+      const h = host.history();
+      // Only an exact id: host.rollback() also takes the start of one, and "" would match any.
+      if (to !== ROOT && !h.checkpoints.some((c) => c.id === to)) throw new HostError('not-found', 'That checkpoint no longer exists.');
+      if (to === h.current) throw new HostError('invalid', 'The app is already on that checkpoint.');
+      // The empty app has no conversation to go back to, so this is a reset.
+      if (to === ROOT) chat.reset();
+      else await rollbackTo(to);
     },
 
     /**
@@ -584,6 +608,12 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
       host.onUndo = () => {
         chat.undo().catch((e) => log('undo failed: ' + e));
       };
+      host.onRollback = (_deviceId, to) => {
+        chat.goTo(to).catch((e) => {
+          log('rollback failed: ' + e);
+          emit({ type: 'error', message: (e as Error).message ?? String(e) });
+        });
+      };
       host.onReset = () => {
         try {
           const r = chat.reset();
@@ -604,7 +634,7 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
 
     /** Stop handling the phone's messages (the host switches to another project). */
     detach() {
-      host.onChat = host.onAnswer = host.onStop = host.onUndo = host.onReset = null;
+      host.onChat = host.onAnswer = host.onStop = host.onUndo = host.onRollback = host.onReset = null;
       host.chatSnapshot = null;
       offDevice?.();
       offDevice = null;

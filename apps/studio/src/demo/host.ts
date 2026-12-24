@@ -218,6 +218,18 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
   async function undo() {
     if (busy) return chat({ type: 'error', message: 'The agent is still working; undo when it is done.' });
     if (saved.undo === null) return chat({ type: 'error', message: 'Nothing to undo.' });
+    await rollback(saved.undo);
+  }
+
+  async function rollbackTo(id: string) {
+    if (busy) return chat({ type: 'error', message: 'The agent is still working; try again when it is done.' });
+    if (id === ROOT) return reset();
+    const to = saved.checkpoints.findIndex((c) => c.id === id);
+    if (to < 0) return chat({ type: 'error', message: 'That checkpoint no longer exists.' });
+    await rollback(to);
+  }
+
+  async function rollback(to: number) {
     busy = true;
     running = { phase: 'undoing', text: '' };
     const mine = pairing;
@@ -227,7 +239,6 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
     busy = false;
     running = null;
     const from = idOf(saved.current);
-    const to = saved.undo;
     goTo(to);
     const title = saved.checkpoints[to]?.title;
     add({ type: 'rolled-back', commit: from, to: idOf(to), current: idOf(to), ...(title && { title }) });
@@ -254,7 +265,7 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
           running = null;
           await save();
         }
-        send({ t: 'welcome', ...(first && { secret: saved.secret }), busy });
+        send({ t: 'welcome', ...(first && { secret: saved.secret }), busy, features: ['rollback'] });
         sendState();
         sendHistory();
         send({ t: 'chat-snapshot', entries: saved.entries, ...(running && { live: { ...running } }) });
@@ -271,6 +282,9 @@ export function createDemoHost<App>({ script, store, pace: paceOpt }: DemoHostOp
         break;
       case 'undo':
         await undo();
+        break;
+      case 'rollback':
+        await rollbackTo(msg.to);
         break;
       case 'reset':
         reset();

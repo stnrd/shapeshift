@@ -206,6 +206,23 @@ it('undoes, redoes and starts fresh like a real host', async () => {
   expect(p.plugins()).toEqual({ 'food-scanner': BUNDLES.scannerHome.hash });
 });
 
+it('goes to any checkpoint and back like a real host', async () => {
+  const p = await demo();
+  await p.say(SNAKE);
+  await p.say(RAINBOW);
+  p.client.rollback('demo-1');
+  await waitFor(() => p.history().current === 'demo-1' && !p.plugins().snake);
+  expect(p.chat.at(-1)).toMatchObject({ type: 'rolled-back', current: 'demo-1' });
+  p.client.rollback('demo-3');
+  await waitFor(() => p.history().current === 'demo-3' && p.plugins().snake === BUNDLES.snakeRainbow.hash);
+  p.client.rollback(ROOT);
+  await waitFor(() => p.history().current === ROOT && p.screens().length === 0);
+  expect(p.history().undo).toBe('demo-3');
+  p.client.rollback('demo-9');
+  await waitFor(() => p.chat.at(-1)!.type === 'error');
+  expect(p.history().current).toBe(ROOT);
+});
+
 it('stops a turn: nothing changes, and the next message runs', async () => {
   const p = await open(await phone(new Map(), 'demo', { ...NO_PAUSES, think: 200 }));
   p.client.chat(SNAKE);

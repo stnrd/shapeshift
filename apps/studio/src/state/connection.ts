@@ -98,6 +98,7 @@ export function startStudio() {
       onHistory: (h) => hot.client === client && handleHistory(h),
       // The computer's terminal menu, so "/" in the chat bar lists the same commands.
       onCommands: (commands) => hot.client === client && update({ hostCommands: commands }),
+      onFeatures: (hostFeatures) => hot.client === client && update({ hostFeatures }),
       onCommandReply: (m) => hot.client === client && pushItem({ kind: 'output', id: nextId('o'), command: m.name, text: m.text, at: Date.now() }),
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
       // Each project on the computer is its own app, with its own data on the phone.

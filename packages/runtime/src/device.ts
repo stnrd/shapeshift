@@ -24,6 +24,8 @@ import type { Loader } from './runtime';
 export const contentHash = (code: string) => bytesToHex(sha256(utf8ToBytes(code))).slice(0, 16);
 export const sign = (secret: string, msg: string) => bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(msg)));
 
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'string') : []);
+
 export type LinkState = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'rejected';
 
 export interface DeviceStatus {
@@ -78,6 +80,8 @@ export interface DeviceClientOptions {
   onChatSnapshot?: (msg: ChatSnapshot) => void;
   /** The names of the commands the host runs for the phone (from its welcome, on every connect); [] from an older host. */
   onCommands?: (names: string[]) => void;
+  /** What the host can do that older ones can't (HOST_FEATURES; from its welcome, on every connect); [] from an older host. */
+  onFeatures?: (names: string[]) => void;
   /** What a command this phone ran (command()) printed. */
   onCommandReply?: (msg: CommandReply) => void;
   /** The host's checkpoint list; also called at boot with the last one received (kept in the store). */
@@ -240,7 +244,8 @@ export function createDeviceClient(o: DeviceClientOptions) {
         backoff = 250;
         status.attempts = 0;
         status.hostBusy = msg.busy === true;
-        o.onCommands?.(Array.isArray(msg.commands) ? msg.commands.filter((n) => typeof n === 'string') : []);
+        o.onCommands?.(strings(msg.commands));
+        o.onFeatures?.(strings(msg.features));
         setState('connected');
         break;
       case 'state': {
@@ -421,6 +426,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
     },
     undo() {
       send({ t: 'undo' });
+    },
+    /** Go to a checkpoint (an id from onHistory, or ROOT). Only for a host with the 'rollback' feature. */
+    rollback(to: string) {
+      send({ t: 'rollback', to });
     },
     /** Stop the running agent turn. */
     stop() {

@@ -29,7 +29,7 @@
 // Chat: the host keeps no chat itself. On connect a device gets the chat bridge's snapshot (the
 // stored conversation, plus the running turn), then the chat events as they happen.
 import type { AppIdentity } from '@shapeshift/export';
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, olderSide, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { HOST_FEATURES, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, olderSide, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -273,6 +273,8 @@ export async function createHost({
     /** Set by the chat bridge while an agent turn or undo runs; sent to devices on connect. */
     busy: false,
     onUndo: null as ((deviceId: string) => void) | null,
+    /** Set by the chat bridge: the phone asked to go to a checkpoint (an id from history(), or ROOT). */
+    onRollback: null as ((deviceId: string, to: string) => void) | null,
     /** Set by the chat bridge: the phone asked to stop the running agent turn. */
     onStop: null as ((deviceId: string) => void) | null,
     /** Set by the chat bridge: the phone asked to start from scratch (/reset). */
@@ -526,7 +528,7 @@ export async function createHost({
         if (typeof msg.locale === 'string' && LOCALE.test(msg.locale)) locale = msg.locale;
         sessions.get(deviceId)?.terminate();
         sessions.set(deviceId, ws);
-        send(ws, { t: 'welcome', busy: host.busy, commands: host.commands, ...(newSecret && { secret: newSecret }) });
+        send(ws, { t: 'welcome', busy: host.busy, commands: host.commands, features: [...HOST_FEATURES], ...(newSecret && { secret: newSecret }) });
         send(ws, stateMessage());
         send(ws, historyMessage());
         const snapshot = host.chatSnapshot?.();
@@ -556,6 +558,8 @@ export async function createHost({
         host.onAnswer?.(deviceId, msg.id, msg.answer);
       } else if (msg.t === 'undo') {
         host.onUndo?.(deviceId);
+      } else if (msg.t === 'rollback' && typeof msg.to === 'string') {
+        host.onRollback?.(deviceId, msg.to);
       } else if (msg.t === 'stop') {
         host.onStop?.(deviceId);
       } else if (msg.t === 'reset') {

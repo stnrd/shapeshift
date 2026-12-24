@@ -4,7 +4,7 @@
 //   host   -> device  challenge { nonce, hostId }
 //   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
 //   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry; protocol: supported[], see olderSide)
-//   host   -> device  welcome   { secret?, busy?, commands? } secret only on first pairing; busy = an agent turn is running
+//   host   -> device  welcome   { secret?, busy?, commands?, features? } secret only on first pairing; busy = an agent turn is running
 //   host   -> device  state     { rev, project, checkpoint, plugins: { name: hash } }   desired state
 //   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
 //   device -> host    need      { hashes[] }       code missing from the device cache
@@ -15,6 +15,7 @@
 //   host   -> device  chat-snapshot { entries[], live? }   the conversation so far, on connect and after a project switch
 //   host   -> device  chat      { type, ... }      chat events as they happen, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
+//   device -> host    rollback  { to }             go to any checkpoint, back or forward (hosts with the 'rollback' feature)
 //   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
 //   device -> host    reset     start from scratch: remove every plugin from the project (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
@@ -166,7 +167,13 @@ export interface Welcome {
    * is typed in the chat bar, next to its own; names it doesn't know are left out.
    */
   commands?: string[];
+  /** What this host can do that older ones can't (HOST_FEATURES). A host from before this field sends none. */
+  features?: string[];
 }
+
+/** 'rollback': takes the `rollback` message. */
+export const HOST_FEATURES = ["rollback"] as const;
+export type HostFeature = (typeof HOST_FEATURES)[number];
 
 export interface State {
   t: "state";
@@ -501,6 +508,12 @@ export interface Undo {
   t: "undo";
 }
 
+/** Go to a checkpoint: an id from the `history` message, or ROOT for the empty app. */
+export interface Rollback {
+  t: "rollback";
+  to: string;
+}
+
 /** Stop the running agent turn. The turn ends with outcome 'interrupted' and `stopped`. */
 export interface Stop {
   t: "stop";
@@ -539,6 +552,7 @@ export type DeviceMessage =
   | DeviceEvent
   | ChatMessage
   | Undo
+  | Rollback
   | Stop
   | Reset
   | Answer

@@ -122,6 +122,7 @@ export interface PhoneOptions {
   deadMs?: number;
   /** What plugins get as react-native: host component names. */
   rn?: Record<string, string>;
+  onFeatures?: (names: string[]) => void;
 }
 
 export function startPhone({
@@ -132,6 +133,7 @@ export function startPhone({
   deadMs,
   rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' },
   locale,
+  onFeatures,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis });
@@ -157,6 +159,7 @@ export function startPhone({
     onHistory: (h) => histories.push(h),
     onStatus: (s) => statuses.push(s.state),
     onCommands: (c) => commands.push(c),
+    ...(onFeatures && { onFeatures }),
     onCommandReply: (m) => replies.push(m),
     onProject: (w) => rt.switchApp(w), // as the Studio does: each project has its own data
   });

@@ -5,7 +5,7 @@ import { allowAi, answerQuestion, attachImages, needsAiConsent, closeSheet, comm
 import { handleHostEvent } from '../src/state/events';
 import { getState, update, type Item } from '../src/state/store';
 
-const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
+const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), rollback: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
 let mockOnline = true;
 const mockSaveAiConsent = jest.fn();
 jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn(), saveAiConsent: () => mockSaveAiConsent() }));
@@ -15,7 +15,7 @@ const question = (questionId: string, state: 'open' | 'sent' | 'closed'): Item =
 beforeEach(() => {
   mockOnline = true;
   jest.clearAllMocks();
-  update({ aiConsent: true, items: [], progress: null, undoId: 'aaa', link: 'connected', hostCommands: [], toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
+  update({ aiConsent: true, items: [], progress: null, undoId: 'aaa', link: 'connected', hostCommands: [], hostFeatures: [], currentId: null, toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
 });
 
 const asset = (n: number) => ({ uri: `file:///p${n}.jpg`, base64: `AAA${n}`, type: 'image/jpeg', width: 1200, height: 800 });
@@ -152,7 +152,7 @@ it('marks only the open question as sent', () => {
   expect(getState().items.map((i) => i.kind === 'question' && i.state)).toEqual(['closed', 'sent']);
 });
 
-it('undoes only when idle, and goes only to the undo target', () => {
+it('undoes only when idle, and goes only to the undo target of an older host', () => {
   update({ progress: { turn: 1, step: 'thinking', startedAt: 0 } });
   undo();
   goTo('aaa');
@@ -163,6 +163,19 @@ it('undoes only when idle, and goes only to the undo target', () => {
   expect(mockClient.undo).not.toHaveBeenCalled();
   goTo('aaa');
   expect(mockClient.undo).toHaveBeenCalledTimes(1);
+  expect(getState().progress).toMatchObject({ step: 'undoing' });
+});
+
+it('goes to any checkpoint but the current one of a host that can, when idle', () => {
+  update({ hostFeatures: ['rollback'], currentId: 'ccc', progress: { turn: 1, step: 'thinking', startedAt: 0 } });
+  goTo('bbb');
+  update({ progress: null });
+  goTo('ccc');
+  expect(mockClient.rollback).not.toHaveBeenCalled();
+  goTo('bbb');
+  goTo('aaa'); // not while it goes to the first
+  expect(mockClient.rollback.mock.calls).toEqual([['bbb']]);
+  expect(mockClient.undo).not.toHaveBeenCalled();
   expect(getState().progress).toMatchObject({ step: 'undoing' });
 });
 
