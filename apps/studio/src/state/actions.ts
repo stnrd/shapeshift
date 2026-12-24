@@ -15,7 +15,7 @@ const errorNotice = (text: string) => pushItem({ kind: 'notice', id: nextId('n')
 // @shapeshift/protocol, shared with the computer's terminal; the phone runs:
 //   /reset    through its own message to the computer (asks first)
 //   /unpair   here: forget the pairing and delete the app data on this phone (asks first; works offline)
-//   the ones the computer offers (/project-list, -new, -open, -rename): they run there, and what
+//   the ones the computer offers (/project-list, -new, -open, -rename, -delete): they run there, and what
 //             they print shows in the chat
 // Typing "/" lists them above the input (commandSuggestions).
 

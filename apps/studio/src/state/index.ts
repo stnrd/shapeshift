@@ -3,6 +3,7 @@
 export * from './actions';
 export { DEFAULT_URL, pair, unpairPhone, runtime, startStudio, wake } from './connection';
 export type { HostEvent } from './events';
+export { openPairLink } from './pair-link';
 export { dismissToast, useStudio, ROOT_ID } from './store';
 export type { Checkpoint, Item, PickedImage, Progress, SentImage, Step, StudioState, Tab, Toast } from './store';
 export type { Summary } from './summary';
