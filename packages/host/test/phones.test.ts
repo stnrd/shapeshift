@@ -2,7 +2,7 @@
 // pairing codes that stop working.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, expect, it } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { sign } from '../src/crypto.ts';
 import { createHost, type Host, type HostOptions } from '../src/host.ts';
 import { makeProject, memoryStore, recordEvents, removeProjects, sleep, startPhone, waitFor, type PhoneOptions } from './helpers.ts';
@@ -67,6 +67,7 @@ it('a removed phone is cut off, ignored and refused, and can pair again', async 
   expect(host.removePhone('phone-1')).toBe(true);
   expect(host.removePhone('phone-1')).toBe(false);
   expect(host.phones()).toEqual([]);
+  expect(host.connected()).toEqual([]);
   expect(await waitFor(() => phone.client.status.state === 'rejected', 5000)).toBe(true); // it reconnected with its old secret
   expect(chats).toBe(0);
   expect(saved(host)).toEqual({});
@@ -78,7 +79,9 @@ it('a pairing code stops working', async () => {
   const host = await start({ pairingMs: 60 });
   const { token } = host.pairing();
   await sleep(90);
-  const late = connect(host, {}, token);
+  const late = startPhone();
+  phones.push(late);
+  late.client.connect(`ws://127.0.0.1:${host.port}`, token); // no new code in between: that clears old ones
   expect(await waitFor(() => late.client.status.state === 'rejected')).toBe(true);
   expect(late.client.status.rejected).toMatchObject({ reason: 'auth' });
   const inTime = connect(host, { deviceId: 'phone-2' });
@@ -99,4 +102,79 @@ it('a phone that names itself after something every object has is refused like a
   }
   expect(host.phones()).toEqual([]);
   expect(existsSync(join(host.dir, '.shapeshift', 'devices.json'))).toBe(false);
+});
+
+it('a phone removed while its messages are being read has no more of them handled', async () => {
+  const host = await start();
+  const phone = connect(host);
+  expect(await waitFor(() => phone.client.status.state === 'connected')).toBe(true);
+  let chats = 0;
+  host.onChat = () => {
+    chats++;
+    host.removePhone('phone-1');
+  };
+  for (let i = 0; i < 50; i++) phone.client.chat('message ' + i); // they arrive in one go
+  expect(await waitFor(() => phone.client.status.state === 'rejected', 5000)).toBe(true);
+  expect(chats).toBe(1);
+});
+
+it('saves when a phone was last seen: as it connects, as it leaves and as the host stops', async () => {
+  const host = await start();
+  const at = (id: string) => Date.parse(saved(host)[id]?.seenAt);
+  const before = Date.now();
+  const phone = connect(host);
+  connect(host, { deviceId: 'phone-2' });
+  expect(await waitFor(() => host.connected().length === 2)).toBe(true);
+  const connected = at('phone-1');
+  expect(connected).toBeGreaterThanOrEqual(before);
+  await sleep(30);
+  const now = Date.now();
+  expect(host.phones()[0]!.seenAt).toBeGreaterThanOrEqual(now); // still there, so: now
+  phone.stop();
+  expect(await waitFor(() => host.connected().length === 1)).toBe(true);
+  expect(at('phone-1')).toBeGreaterThanOrEqual(now);
+  await sleep(30);
+  const stopping = Date.now();
+  const events = recordEvents(host);
+  await host.close();
+  hosts.length = 0;
+  expect(at('phone-2')).toBeGreaterThanOrEqual(stopping);
+  await sleep(50);
+  expect(events).toEqual([]); // closing is not a phone leaving
+});
+
+it('a pairing code works once', async () => {
+  const host = await start();
+  const { token } = host.pairing();
+  const first = connect(host, {}, token);
+  expect(await waitFor(() => first.client.status.state === 'connected')).toBe(true);
+  const second = connect(host, { deviceId: 'phone-2' }, token);
+  expect(await waitFor(() => second.client.status.state === 'rejected')).toBe(true);
+});
+
+it('a pairing code works for five minutes, unless told otherwise', async () => {
+  const host = await start();
+  const { url } = host.pairing();
+  const early = host.pairing().token;
+  const late = host.pairing().token;
+  const t0 = Date.now();
+  const clock = vi.spyOn(Date, 'now');
+  const pairAt = async (ms: number, deviceId: string, token: string) => {
+    clock.mockReturnValue(t0 + ms);
+    const sock = new WebSocket(url);
+    const got: { t: string }[] = [];
+    sock.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
+    // Not waitFor(): the clock stands still.
+    for (let i = 0; i < 200 && !got.length; i++) await sleep(10);
+    sock.send(JSON.stringify({ t: 'hello', v: 1, deviceId, fingerprint: { runtime: 'studio-0.1' }, have: [], auth: { pairToken: token } }));
+    for (let i = 0; i < 200 && got.length < 2; i++) await sleep(10);
+    sock.close();
+    return got[1]?.t;
+  };
+  try {
+    expect(await pairAt(4 * 60_000 + 50_000, 'a', early)).toBe('welcome');
+    expect(await pairAt(5 * 60_000 + 10_000, 'b', late)).toBe('reject');
+  } finally {
+    clock.mockRestore();
+  }
 });

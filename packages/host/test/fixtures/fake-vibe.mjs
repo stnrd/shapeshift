@@ -4,6 +4,7 @@
 // are kept in $FAKE_VIBE_STATE, so another process can resume them. By how a prompt ends:
 //   "fail"  the turn fails           "hang"  it runs until it is cancelled
 //   "ask"   it asks a question       "exit"  the process dies
+//   "stuck" as "hang", but cancelling it is an error
 //   "broke" the provider answered 402 (as 3.2.7 did against a server that does)
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -67,6 +68,7 @@ const methods = {
     if (input.endsWith('fail')) refuse('model down');
     if (input.endsWith('broke')) refuse("You're out of Vibe allowance.", { code: -31001, data: { provider: 'mistral', model: 'm', reason: 'usage_limit' } });
     if (input.endsWith('hang')) return new Promise((r) => hanging.set(sessionId, () => r({ stopReason: 'cancelled' })));
+    if (input.endsWith('stuck')) return new Promise((_, no) => hanging.set(sessionId, () => no(new Error('cancelled badly'))));
     if (input.endsWith('ask')) {
       const reqId = id('req');
       const requestedSchema = {

@@ -5,7 +5,7 @@ import { STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -42,7 +42,7 @@ const freePort = () =>
 
 /** `shapeshift <args>`; `said(re)` waits for output since the last `type()`. */
 function shapeshift(...args: string[]) {
-  const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, PATH: '/usr/bin:/bin' } });
+  const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, HOME: home, PATH: '/usr/bin:/bin' } });
   running.push(child);
   let all = '';
   let from = 0;
@@ -53,6 +53,7 @@ function shapeshift(...args: string[]) {
   return {
     child,
     exit,
+    all: () => all,
     type(line: string) {
       from = all.length;
       child.stdin.write(line + '\n');
@@ -72,8 +73,8 @@ async function serve(...args: string[]) {
   return { ...cli, port, token: token! };
 }
 
-async function connect(s: { port: number; token: string }) {
-  const phone = startPhone({ fingerprint: STUDIO_FINGERPRINT, healthMs: 20, rn: { Text: 'Text' } });
+async function connect(s: { port: number; token: string }, fingerprint = STUDIO_FINGERPRINT) {
+  const phone = startPhone({ fingerprint, healthMs: 20, rn: { Text: 'Text' } });
   phones.push(phone);
   phone.client.connect(`ws://127.0.0.1:${s.port}`, s.token);
   expect(await waitFor(() => phone.client.status.state === 'connected')).toBe(true);
@@ -180,4 +181,83 @@ it('says what is wrong and stops when it cannot start', async () => {
   await fails(/pi not found; install pi/, ...at, '--agent', 'pi', '--agent-bin', '/nonexistent/pi');
   const s = await serve();
   await fails(new RegExp(`port ${s.port} is already in use`), ...at, '--port', String(s.port), '--agent', 'pi', '--agent-bin', fixture('fake-pi.mjs'));
+});
+
+it('says what is missing or refused, in the terminal and on the phone', async () => {
+  const s = await serve();
+  const phone = await connect(s);
+  for (const c of ['project-open', 'project-rename']) {
+    s.type('/' + c);
+    await s.said(/which project\? Give its number/);
+  }
+  s.type('/project-delete');
+  s.type('y');
+  await s.said(/which project\? Give its number/);
+  s.type('/project-new A\n/project-new B'); // the second while it still switches to the first
+  await s.said(/already switching, wait a moment/);
+  await s.said(/switched to "A"/);
+  expect(projects().list.map((p) => p.name)).toEqual(['My app', 'A']);
+  s.type('');
+  phone.client.command('project-rename', '2 Renamed');
+  await s.said(/device phone-1: \/project-rename 2 Renamed[^]*renamed "A" to "Renamed"/);
+  s.type('0\n0'); // twice, as with an impatient Ctrl-C
+  expect(await s.exit).toBe(0);
+  expect(s.all().match(/stopping…/g)).toHaveLength(1);
+});
+
+it('logs of each turn what was said, which files, and what went to the phone', async () => {
+  const s = await serve();
+  const phone = await connect(s);
+  const { dir } = projects().list[0]!;
+  const write = (name: string, title: string) => {
+    mkdirSync(join(dir, 'plugins', name), { recursive: true });
+    writeFileSync(join(dir, 'plugins', name, 'index.tsx'), screen(title).replace("name: 'home'", `name: '${name}'`).replaceAll("screen('home'", `screen('${name}'`));
+  };
+  const applied = /applied: (.*); code sent this change: (\d+) bytes/;
+  write('home', 'one');
+  write('extra', 'one');
+  phone.client.chat('first, absolute');
+  await s.said(/turn 1 succeeded/);
+  const both = await s.said(applied);
+  expect(both[1]!.split(', ').sort()).toEqual(['extra', 'home']);
+  expect(await s.said(/agent: edit (\S+)/)).toMatchObject({ 1: 'plugins/home/index.tsx' });
+
+  s.type('');
+  write('home', 'two');
+  phone.client.chat('second');
+  await s.said(/turn 2 succeeded/);
+  expect((await s.said(/reply: (.*)/))[1]).not.toContain('first');
+  const one = await s.said(applied);
+  expect(one[1]).toBe('home');
+  expect(Number(one[2])).toBeGreaterThan(0);
+  expect(Number(one[2])).toBeLessThan(Number(both[2])); // not added up
+});
+
+it('passes its options on', async () => {
+  const s = await serve('--ignore-fingerprint', '--max-fixes', '0');
+  const phone = await connect(s, { runtime: 'another' });
+  mkdirSync(join(projects().list[0]!.dir, 'plugins', 'home'), { recursive: true });
+  writeFileSync(join(projects().list[0]!.dir, 'plugins', 'home', 'index.tsx'), 'this is not code');
+  phone.client.chat('break it');
+  await s.said(/turn 1 succeeded in \d+ ms, fixes 0, errors in: home/);
+});
+
+it('takes --agent-bin without --agent as OpenCode', async () => {
+  const c = shapeshift('--home', home, '--no-precheck', '--agent-bin', '/nonexistent/agent');
+  await c.said(/opencode not found/);
+});
+
+const lan = Object.values(networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal)?.address;
+it.skipIf(!lan)('listens on the network with --lan, and only then', async () => {
+  const reachable = async (port: number) => {
+    const sock = new WebSocket(`ws://${lan}:${port}`);
+    const open = await new Promise((r) => {
+      sock.onmessage = () => r(true);
+      sock.onerror = () => r(false);
+    });
+    sock.close();
+    return open;
+  };
+  expect(await reachable((await serve('--lan', '--url', 'ws://phone.example')).port)).toBe(true);
+  expect(await reachable((await serve()).port)).toBe(false);
 });

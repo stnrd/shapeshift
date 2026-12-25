@@ -185,4 +185,18 @@ describe('one data store per app (host project)', () => {
     data.setScope('a');
     expect(data.record('x')).toBe(null);
   });
+
+  it('removes them also before the store is loaded, and after writes that are still going on', async () => {
+    const backend = memoryBackend({ 'w/a/data:x': rec(1) });
+    const slow = { ...backend, load: async () => (await new Promise((r) => setTimeout(r, 10)), backend.load()), save: async (k: string, v: string) => (await new Promise((r) => setTimeout(r, 20)), backend.save(k, v)) };
+    const early = createData({ backend: slow });
+    await early.removeScope('a'); // no data.ready first
+    expect(backend.map.size).toBe(0);
+    early.setScope('a');
+    early.open('y', { initial: 0 }).set(5);
+    early.setScope('b');
+    await early.removeScope('a');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(backend.map.size).toBe(0);
+  });
 });

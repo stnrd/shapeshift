@@ -4,7 +4,7 @@ import { ROOT } from '@shapeshift/protocol';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { fakeBackend, makeProject, removeProjects, startPhone, waitFor } from './helpers.ts';
+import { fakeBackend, makeProject, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text } from 'react-native'
 function Home() { return <Text testID="title">${title}</Text> }
@@ -81,4 +81,24 @@ it('refuses while the agent works', async () => {
   expect(await waitFor(() => /still working/.test(lastError() ?? ''))).toBe(true);
   await turn;
   expect(host.history().current).toBe(ids[3]);
+});
+
+it('shows that it is undoing, and is busy meanwhile', async () => {
+  const seen: [string, boolean][] = [];
+  const off = chat.on((e) => e.type === 'status' && seen.push([e.phase ?? '', host.busy]));
+  await chat.goTo(ids[1]!);
+  off();
+  expect(seen).toEqual([['undoing', true]]);
+});
+
+it('ignores a rollback that names no checkpoint, and any once the chat is detached', async () => {
+  const errors = phone.chat.filter((e) => e.type === 'error').length;
+  phone.client.rollback(7 as unknown as string);
+  await sleep(100); // it has to arrive while the chat still listens
+  chat.detach();
+  expect(host.onRollback).toBeNull();
+  phone.client.rollback(ids[0]!);
+  await sleep(100);
+  expect(phone.chat.filter((e) => e.type === 'error')).toHaveLength(errors);
+  expect(host.history().current).toBe(ids[1]);
 });

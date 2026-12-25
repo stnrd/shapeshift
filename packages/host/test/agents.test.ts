@@ -430,6 +430,11 @@ describe('Vibe (fake vibe-acp)', () => {
     await backend.interrupt(id);
     expect((await hung).end).toMatchObject({ outcome: 'interrupted' });
 
+    const stuck = turn(backend, id, 'stuck');
+    expect(await waitFor(() => prompts().includes('stuck'))).toBe(true);
+    await backend.interrupt(id);
+    expect((await stuck).end).toMatchObject({ outcome: 'interrupted' }); // the user stopped it: not a failure
+
     expect((await turn(backend, id, 'exit')).end).toMatchObject({ outcome: 'failed', error: expect.stringContaining('exited (7)') });
     expect((await turn(backend, id, 'go on')).end).toMatchObject({ outcome: 'succeeded' });
     expect(sent('session/resume')).toHaveLength(1);

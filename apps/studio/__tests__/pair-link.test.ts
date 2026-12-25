@@ -32,7 +32,10 @@ describe('a pairing link opened outside the Studio', () => {
 
   it('waits until the Studio knows whether it is paired: the link may have started the app', async () => {
     update({ paired: false, url: null });
-    mockStart.mockImplementationOnce(async () => update({ paired: true, url: 'ws://10.0.0.2:8787' }));
+    mockStart.mockImplementationOnce(async () => {
+      await Promise.resolve(); // it reads storage
+      update({ paired: true, url: 'ws://10.0.0.2:8787' });
+    });
     await openPairLink(link);
     expect(alert).toHaveBeenCalled();
     expect(mockPair).not.toHaveBeenCalled();
@@ -40,6 +43,7 @@ describe('a pairing link opened outside the Studio', () => {
 
   it.each([
     ['not paired', { paired: false }],
+    ['paired, with no address known', { url: null }],
     ['the same computer', { url: link.url }],
     ['only the demo', { url: 'demo://shapeshift' }],
     ['on the pairing screen', { pairing: true }],

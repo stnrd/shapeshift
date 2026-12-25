@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { allowAi, answerQuestion, attachImages, needsAiConsent, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
 import { handleHostEvent } from '../src/state/events';
-import { getState, update, type Item } from '../src/state/store';
+import { getState, showToast, update, type Item } from '../src/state/store';
 
 const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), rollback: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
 let mockOnline = true;
@@ -172,7 +172,9 @@ it('goes to any checkpoint but the current one of a host that can, when idle', (
   update({ progress: null });
   goTo('ccc');
   expect(mockClient.rollback).not.toHaveBeenCalled();
+  showToast({ title: 'Added a list', undo: true });
   goTo('bbb');
+  expect(getState().toast).toBeNull(); // its Undo would now undo something else
   goTo('aaa'); // not while it goes to the first
   expect(mockClient.rollback.mock.calls).toEqual([['bbb']]);
   expect(mockClient.undo).not.toHaveBeenCalled();

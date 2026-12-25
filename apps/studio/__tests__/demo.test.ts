@@ -53,6 +53,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
   const chat: ChatEvent[] = [];
   const snapshots: ChatSnapshot[] = [];
   let history: History | null = null;
+  let features: string[] = [];
   const client = createDeviceClient({
     loader: rt.loader,
     deviceId: 'test-phone',
@@ -63,6 +64,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
     onChat: (ev) => chat.push(ev),
     onChatSnapshot: (s) => snapshots.push(s),
     onHistory: (h) => (history = h),
+    onFeatures: (f) => (features = f),
   });
   clients.push(client);
   await client.boot();
@@ -75,6 +77,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
     chat,
     snapshots,
     history: () => history!,
+    features: () => features,
     plugins: () => Object.fromEntries([...rt.loader.current].map(([name, p]) => [name, p.hash])),
     screens: () => rt.screens().map((s) => s.name).sort(),
     /** The texts on the home screen, rendered. */
@@ -208,6 +211,7 @@ it('undoes, redoes and starts fresh like a real host', async () => {
 
 it('goes to any checkpoint and back like a real host', async () => {
   const p = await demo();
+  expect(p.features()).toEqual(['rollback']);
   await p.say(SNAKE);
   await p.say(RAINBOW);
   p.client.rollback('demo-1');
@@ -227,6 +231,8 @@ it('stops a turn: nothing changes, and the next message runs', async () => {
   const p = await open(await phone(new Map(), 'demo', { ...NO_PAUSES, think: 200 }));
   p.client.chat(SNAKE);
   await waitFor(() => p.chat.some((e) => e.type === 'user' && e.text === SNAKE));
+  p.client.rollback('demo-1'); // not while it works
+  await waitFor(() => p.chat.some((e) => e.type === 'error' && /still working/.test(e.message ?? '')));
   p.client.stop();
   await waitFor(() => p.turnEnds().length === 2);
   expect(p.turnEnds().at(-1)).toMatchObject({ outcome: 'interrupted', stopped: true, changed: false });
