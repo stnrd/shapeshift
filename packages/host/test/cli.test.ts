@@ -3,7 +3,7 @@
 // the menu, projects (each switch restarts the agent there) and stopping.
 import { STUDIO_FINGERPRINT } from '@shapeshift/protocol';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,9 @@ const running: ChildProcessWithoutNullStreams[] = [];
 const phones: ReturnType<typeof startPhone>[] = [];
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'shapeshift-cli-'));
+  // On PATH: node for the stand-in agent, wherever it is installed, but no real agents.
+  mkdirSync(join(home, 'bin'));
+  symlinkSync(process.execPath, join(home, 'bin', 'node'));
 });
 afterEach(async () => {
   for (const p of phones.splice(0)) p.stop();
@@ -42,7 +45,7 @@ const freePort = () =>
 
 /** `shapeshift <args>`; `said(re)` waits for output since the last `type()`. */
 function shapeshift(...args: string[]) {
-  const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, HOME: home, PATH: '/usr/bin:/bin' } });
+  const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, HOME: home, PATH: `${join(home, 'bin')}:/usr/bin:/bin` } });
   running.push(child);
   let all = '';
   let from = 0;
