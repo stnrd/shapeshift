@@ -175,7 +175,6 @@ export async function startHost({
     });
   }
   async function stopAgent() {
-    chat?.detach();
     const old = backend;
     chat = backend = null;
     await old?.close?.();
