@@ -5,10 +5,17 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHost, type Host } from '../src/host.ts';
 import { openProjects, prepareProject } from '../src/projects.ts';
 import { makeProject, memoryStore, removeProjects, startPhone, waitFor } from './helpers.ts';
+
+/** The ids the next new projects try, before random ones. */
+const nextIds = vi.hoisted((): string[] => []);
+vi.mock('node:crypto', async (original) => {
+  const real = await original<typeof import('node:crypto')>();
+  return { ...real, randomBytes: (n: number) => (nextIds.length ? Buffer.from(nextIds.shift()!, 'hex') : real.randomBytes(n)) };
+});
 
 const homes: string[] = [];
 const newHome = () => {
@@ -201,5 +208,71 @@ describe('switching the host to another project', () => {
     await again.client.boot();
     expect(again.rt.data.scope).toBe('a');
     again.stop();
+  });
+});
+
+describe('deleting a project', () => {
+  it('takes it off the list, remembers it, and deletes its folder', async () => {
+    const home = newHome();
+    const ps = openProjects(home);
+    const [a, b] = [ps.create('A'), ps.create('B')];
+    mkdirSync(a.dir, { recursive: true });
+    await ps.delete(a.id);
+    await ps.delete(b.id); // never opened: it has no folder
+    expect(existsSync(a.dir)).toBe(false);
+    const again = openProjects(home);
+    expect(again.list().map((p) => p.name)).toEqual(['My app']);
+    expect(again.deleted()).toEqual([a.id, b.id]);
+  });
+
+  it('refuses the active one, an unknown one, and folders it did not make', async () => {
+    const home = newHome();
+    mkdirSync(join(home, 'default'));
+    const own = join(home, 'mine');
+    const nested = join(home, 'projects', 'x', 'y');
+    for (const d of [own, nested]) mkdirSync(d, { recursive: true });
+    const p = (id: string, dir: string) => ({ id, name: id, dir, createdAt: 1, openedAt: 1 });
+    writeFileSync(join(home, 'projects.json'), JSON.stringify({ active: 'main', list: [p('main', join(home, 'projects', 'main')), p('default', join(home, 'default')), p('own', own), p('nested', nested)] }));
+    const ps = openProjects(home);
+    await expect(ps.delete('nope')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(ps.delete('main')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(ps.delete('own')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(ps.delete('nested')).rejects.toMatchObject({ code: 'invalid' });
+    expect(existsSync(own) && existsSync(nested)).toBe(true);
+    expect(ps.list()).toHaveLength(4);
+    await ps.delete('default'); // the one from before there were projects is its own
+    expect(existsSync(join(home, 'default'))).toBe(false);
+  });
+
+  it('never gives a new project the id of a deleted one: phones delete the data of that id', async () => {
+    const home = newHome();
+    const ps = openProjects(home);
+    const gone = ps.create('Gone');
+    await ps.delete(gone.id);
+    nextIds.push(gone.id, 'aaaaaaaa');
+    expect(ps.create('New').id).toBe('aaaaaaaa');
+  });
+});
+
+describe('switching to a project that is damaged', () => {
+  const damage: Record<string, (dir: string) => void> = {
+    'git has no commits': (dir) => mkdirSync(join(dir, '.git')),
+    'the plugin list is not JSON': (dir) => writeFileSync(join(dir, 'plugins.lock.json'), '{'),
+  };
+  it.each(Object.keys(damage))('%s: the host keeps serving the one it had', async (what) => {
+    const good = makeProject();
+    const bad = makeProject({ name: 'bad', fingerprint: {} });
+    const host = await createHost({ dir: good.dir, project: 'good' });
+    try {
+      damage[what]!(bad.dir);
+      const head = host.head();
+      expect(() => host.switchProject({ dir: bad.dir, project: 'bad' })).toThrow();
+      expect(host.project).toBe('good');
+      expect(host.dir).toBe(good.dir);
+      expect(host.config.name).toBeUndefined();
+      expect(host.head()).toBe(head);
+    } finally {
+      await host.close();
+    }
   });
 });

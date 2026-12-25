@@ -11,7 +11,7 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { parsePairLink } from './platform/deeplink';
-import { closeSheet, pair, runtime, setAppEmpty, showPairing, startStudio, useStudio, wake } from './state';
+import { closeSheet, openPairLink, runtime, setAppEmpty, showPairing, startStudio, useStudio, wake } from './state';
 import { color } from './theme';
 import { ChatView } from './ui/sheet/ChatView';
 import { CheckpointsView } from './ui/sheet/CheckpointsView';
@@ -28,7 +28,7 @@ function Studio() {
     startStudio();
     const handle = (url: string | null | undefined) => {
       const link = parsePairLink(url);
-      if (link) pair(link.url, link.token);
+      if (link) void openPairLink(link);
     };
     Linking.getInitialURL().then(handle);
     const linkSub = Linking.addEventListener('url', (e) => handle(e.url));

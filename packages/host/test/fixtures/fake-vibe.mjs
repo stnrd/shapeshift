@@ -4,6 +4,8 @@
 // are kept in $FAKE_VIBE_STATE, so another process can resume them. By how a prompt ends:
 //   "fail"  the turn fails           "hang"  it runs until it is cancelled
 //   "ask"   it asks a question       "exit"  the process dies
+//   "stuck" as "hang", but cancelling it is an error
+//   "broke" the provider answered 402 (as 3.2.7 did against a server that does)
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -20,8 +22,8 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
 const text = (sessionId, sessionUpdate, messageId, t) => update(sessionId, { sessionUpdate, messageId, content: { type: 'text', text: t } });
 const opened = () => ({ modes: { currentModeId: 'accept-edits' }, _meta: { workspace_trust: { status: 'untrusted' } } });
-const refuse = (message) => {
-  throw new Error(message);
+const refuse = (message, error = { code: -32602 }) => {
+  throw Object.assign(new Error(message), { error });
 };
 
 const methods = {
@@ -64,7 +66,9 @@ const methods = {
     save();
     if (input.endsWith('exit')) process.exit(7);
     if (input.endsWith('fail')) refuse('model down');
+    if (input.endsWith('broke')) refuse("You're out of Vibe allowance.", { code: -31001, data: { provider: 'mistral', model: 'm', reason: 'usage_limit' } });
     if (input.endsWith('hang')) return new Promise((r) => hanging.set(sessionId, () => r({ stopReason: 'cancelled' })));
+    if (input.endsWith('stuck')) return new Promise((_, no) => hanging.set(sessionId, () => no(new Error('cancelled badly'))));
     if (input.endsWith('ask')) {
       const reqId = id('req');
       const requestedSchema = {
@@ -101,7 +105,7 @@ createInterface({ input: process.stdin })
     try {
       send({ id: m.id, result: await methods[m.method](m.params) });
     } catch (e) {
-      send({ id: m.id, error: { code: -32602, message: e.message } });
+      send({ id: m.id, error: { ...e.error, message: e.message } });
     }
   })
   .on('close', () => process.exit(0));

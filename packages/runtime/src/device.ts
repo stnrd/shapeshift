@@ -24,6 +24,8 @@ import type { Loader } from './runtime';
 export const contentHash = (code: string) => bytesToHex(sha256(utf8ToBytes(code))).slice(0, 16);
 export const sign = (secret: string, msg: string) => bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(msg)));
 
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'string') : []);
+
 export type LinkState = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'rejected';
 
 export interface DeviceStatus {
@@ -64,6 +66,8 @@ export interface DeviceClientOptions {
   /** What this Studio binary is: { runtime, rn, hermes, native }. */
   fingerprint: Fingerprint;
   deviceId: string;
+  /** What kind of phone this is ("Pixel 9", "iPhone"), sent in `hello`. */
+  name?: string;
   /** The phone's language (BCP 47, e.g. "nl-NL"), sent in `hello`. */
   locale?: string;
   url?: string;
@@ -78,6 +82,8 @@ export interface DeviceClientOptions {
   onChatSnapshot?: (msg: ChatSnapshot) => void;
   /** The names of the commands the host runs for the phone (from its welcome, on every connect); [] from an older host. */
   onCommands?: (names: string[]) => void;
+  /** What the host can do that older ones can't (HOST_FEATURES; from its welcome, on every connect); [] from an older host. */
+  onFeatures?: (names: string[]) => void;
   /** What a command this phone ran (command()) printed. */
   onCommandReply?: (msg: CommandReply) => void;
   /** The host's checkpoint list; also called at boot with the last one received (kept in the store). */
@@ -90,6 +96,8 @@ export interface DeviceClientOptions {
    * there (runtime.switchApp).
    */
   onProject?: (project: string) => void | Promise<void>;
+  /** This project was deleted on the host; it isn't the one that is loaded. The Studio deletes the app's data (runtime.deleteApp). */
+  onProjectDeleted?: (project: string) => void | Promise<void>;
   setTimeout?: (fn: () => void, ms: number) => Timer;
   clearTimeout?: (t: Timer) => void;
 }
@@ -97,7 +105,7 @@ export interface DeviceClientOptions {
 export type DeviceClient = ReturnType<typeof createDeviceClient>;
 
 export function createDeviceClient(o: DeviceClientOptions) {
-  const { loader, connect, store, fingerprint, deviceId, locale, log = () => {} } = o;
+  const { loader, connect, store, fingerprint, deviceId, name, locale, log = () => {} } = o;
   const healthMs = o.healthMs ?? 1500;
   const deadMs = o.deadMs ?? 30000;
   const setTimer = o.setTimeout ?? setTimeout;
@@ -118,6 +126,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
   let watchdog: Timer | null = null;
   let lastMsgAt = 0;
   let project: string | null = null; // the project whose plugins are loaded
+  const deleted = new Set<string>(); // projects gone from the host, whose data is still here
 
   const setState = (state: LinkState) => {
     if (status.state === state) return;
@@ -196,8 +205,23 @@ export function createDeviceClient(o: DeviceClientOptions) {
         }
         send({ t: 'applied', rev: state.rev, results });
       })
-      .catch((e) => log('apply failed: ' + e));
+      .catch((e) => log('apply failed: ' + e))
+      .then(forgetDeleted);
     return queue;
+  }
+
+  // The loaded project's data stays until another one is loaded: its plugins still use it. A phone
+  // that stops before that hears it again on its next connect.
+  async function forgetDeleted() {
+    for (const id of [...deleted]) {
+      if (id === project) continue;
+      try {
+        await o.onProjectDeleted?.(id);
+        deleted.delete(id);
+      } catch (e) {
+        log(`deleting the data of project ${id} failed: ${e}`);
+      }
+    }
   }
 
   // Health check: still the current version and no render error after healthMs -> last-known-good.
@@ -218,7 +242,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
       case 'challenge': {
         // A fresh pairing token wins over a stored secret (re-pairing with another host or project).
         const auth = pairToken ? { pairToken } : secret ? { mac: sign(secret, `hello:${msg.nonce}:${deviceId}`) } : { pairToken };
-        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, ...(locale && { locale }) });
+        send({ t: 'hello', v: PROTOCOL, deviceId, fingerprint, have: [...cached], auth, ...(name && { name }), ...(locale && { locale }) });
         break;
       }
       case 'ping':
@@ -240,7 +264,8 @@ export function createDeviceClient(o: DeviceClientOptions) {
         backoff = 250;
         status.attempts = 0;
         status.hostBusy = msg.busy === true;
-        o.onCommands?.(Array.isArray(msg.commands) ? msg.commands.filter((n) => typeof n === 'string') : []);
+        o.onCommands?.(strings(msg.commands));
+        o.onFeatures?.(strings(msg.features));
         setState('connected');
         break;
       case 'state': {
@@ -264,6 +289,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
         break;
       case 'command-reply':
         o.onCommandReply?.(msg);
+        break;
+      case 'projects-deleted':
+        for (const id of strings(msg.ids)) deleted.add(id);
+        await (queue = queue.then(forgetDeleted));
         break;
       case 'code': {
         const okHash = contentHash(msg.code) === msg.hash;
@@ -421,6 +450,10 @@ export function createDeviceClient(o: DeviceClientOptions) {
     },
     undo() {
       send({ t: 'undo' });
+    },
+    /** Go to a checkpoint (an id from onHistory, or ROOT). Only for a host with the 'rollback' feature. */
+    rollback(to: string) {
+      send({ t: 'rollback', to });
     },
     /** Stop the running agent turn. */
     stop() {

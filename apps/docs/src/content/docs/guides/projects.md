@@ -31,11 +31,16 @@ Type these in the Studio's chat or in the host's terminal:
 /project-list               show all projects; * is the current one
 /project-open 2             switch back (by number or name)
 /project-rename 2 Cookbook  rename one
+/project-delete 2           delete one
 ```
 
 When you switch, the phone stays paired. It loads the other project's app, checkpoints and chat,
 and the agent restarts in that project. Switching back brings the first app back, with its data.
 You can't switch while the agent is working on a change: wait for it to finish, or stop it.
+
+Deleting a project deletes its app, checkpoints and chat from your computer, and its app data from
+your phones: a phone that isn't connected does that the next time it connects. You can't undo it. If you
+delete the current project, the host switches to the one you used before it.
 
 ## Related commands
 

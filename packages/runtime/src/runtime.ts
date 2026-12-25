@@ -81,6 +81,9 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     data.setScope(project);
   }
 
+  /** Delete the data of another app: its project was deleted on the host. */
+  const deleteApp = (project: string) => data.removeScope(project);
+
   const { root, Slot, ScreenHost, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets } = core;
-  return { root, loader, Slot, ScreenHost, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp };
+  return { root, loader, Slot, ScreenHost, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp, deleteApp };
 }
