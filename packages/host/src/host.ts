@@ -468,6 +468,7 @@ export async function createHost({
       ({ dir, project } = next);
       try {
         openProject();
+        stateMessage(); // reads its git repo and plugin list: a damaged project throws here, not halfway
       } catch (e) {
         ({ dir, project } = prev); // still serving the old one
         openProject();
