@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { precheckProject } from '@shapeshift/engine/precheck';
+import { createEngine } from '@shapeshift/engine';
 import { fakeBackend, makeProject, memoryStore, quietConsoleError, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text, View } from 'react-native'
@@ -44,7 +44,7 @@ let restore: () => void;
 beforeAll(async () => {
   restore = quietConsoleError(/react-test-renderer is deprecated|The above error/);
   host = await createHost({ dir: ws.dir, heartbeatMs: 150, publicUrl: 'ws://localhost:9999' });
-  chat = createChat({ host, backend, deviceWaitMs: 600, precheck: (d) => precheckProject(d) });
+  chat = createChat({ host, backend, deviceWaitMs: 600, build: (dir) => createEngine().build({ dir }) });
   chat.attach();
   phone = startPhone({ healthMs: 100, deadMs: 600, rn: { View: 'View', Text: 'Text' } });
   url = `ws://127.0.0.1:${host.port}`;
@@ -82,6 +82,7 @@ describe('chat turns from the phone', () => {
     expect(phone.chat.some((m) => m.type === 'status' && m.phase === 'fixing' && m.turn === 2)).toBe(true);
     expect(host.stats.codeSent - sentBefore).toBe(1);
     expect(turnEnd(2)?.fixes).toBe(1);
+    expect(host.stats.compiles).toBe(0); // the phone gets the code that was checked, not a second compile of it
     expect(await waitFor(() => /v2/.test(phone.text()) && !/oops/.test(phone.text()))).toBe(true);
   });
 
@@ -160,4 +161,23 @@ describe('connection', () => {
     expect(phone.client.status.state).toBe('connected');
     expect(phone.statuses).toEqual(expect.arrayContaining(['connecting', 'connected', 'disconnected']));
   });
+});
+
+it('pushes a change without the checks when they fail to run', async () => {
+  const p = makeProject();
+  const h = await createHost({ dir: p.dir });
+  const log: string[] = [];
+  const c = createChat({
+    host: h,
+    backend: fakeBackend([() => p.write('home', screen('v1'))]),
+    build: async () => {
+      throw new Error('no worker');
+    },
+    log: (m) => log.push(m),
+  });
+  const r = await c.send('make a home screen');
+  expect(r).toMatchObject({ outcome: 'succeeded', errors: {}, held: [] });
+  expect(r?.lock.home).toMatch(/^[0-9a-f]{16}$/);
+  expect(log.join('\n')).toMatch(/precheck failed to run.*no worker/);
+  await h.close();
 });

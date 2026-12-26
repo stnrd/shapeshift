@@ -11,5 +11,5 @@
     "types": [],
     "noEmit": true
   },
-  "files": ["entry.ts", "smoke.ts", "types.ts"]
+  "files": ["entry.ts", "smoke.ts"]
 }

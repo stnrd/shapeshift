@@ -3,23 +3,26 @@
 // false alarms). Ported from the spike's test/precheck.mjs.
 import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { build } from 'esbuild';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ensureBundle, precheckProject, type PrecheckResult } from '../src/precheck/index.ts';
+import { createEngine, type Build, type BuildOptions } from '../src/index.ts';
 import { makeProject, removeProjects } from './project.ts';
 
+const engine = createEngine();
+const precheckProject = (dir: string, options: Omit<BuildOptions, 'dir'> = {}) => engine.build({ dir, ...options });
 const run = (name: string, fixturePath = `precheck/${name}.tsx`) => {
   const ws = makeProject();
   ws.copy(name, fixturePath);
   return precheckProject(ws.dir);
 };
-const has = (r: PrecheckResult, kind: string, re?: RegExp) => r.problems.some((p) => p.kind === kind && (!re || re.test(p.message + ' ' + (p.code ?? ''))));
-const show = (r: PrecheckResult) => r.problems.map((p) => `${p.kind}${p.code ? ' ' + p.code : ''}: ${p.message.slice(0, 120)}`).join(' | ') || 'no problems';
+const has = (r: Build, kind: string, re?: RegExp) => r.problems.some((p) => p.kind === kind && (!re || re.test(p.message + ' ' + (p.code ?? ''))));
+const show = (r: Build) => r.problems.map((p) => `${p.kind}${p.code ? ' ' + p.code : ''}: ${p.message.slice(0, 120)}`).join(' | ') || 'no problems';
 
-beforeAll(() => ensureBundle(), 120_000);
+beforeAll(() => engine.prepare(), 120_000);
 afterAll(removeProjects);
 
-describe('precheckProject', () => {
+describe('build', () => {
   it('passes a large plugin using real ScrollView/FlatList/SectionList/TextInput/Switch/Modal/Animated/Alert', async () => {
     const r = await run('kitchen-sink');
     expect(r.ok, show(r)).toBe(true);
@@ -38,6 +41,37 @@ describe('precheckProject', () => {
   ] as const)('finds the bug in %s (%s)', async (name, kind, re) => {
     const r = await run(name);
     expect(has(r, kind, re), show(r)).toBe(true);
+  });
+
+  it('returns the compiled code of every plugin, and why a folder has none', async () => {
+    const ws = makeProject();
+    ws.copy('home', 'plugins/workouts-v1.tsx');
+    mkdirSync(join(ws.dir, 'plugins', 'empty'));
+    const r = await precheckProject(ws.dir);
+    expect(r.ok).toBe(false);
+    expect(r.plugins.home).toMatchObject({ ok: true, hash: expect.stringMatching(/^[0-9a-f]{16}$/), code: expect.stringContaining('require("react-native")') });
+    expect(r.plugins.empty).toEqual({ ok: false, problems: [{ kind: 'compile', plugin: 'empty', message: 'plugins/empty has no index.tsx' }] });
+    expect(r.screens['screen:home']).toBeTruthy(); // the other plugin is still checked
+  });
+
+  it('checks a plugin whose entry is index.ts', async () => {
+    const ws = makeProject();
+    mkdirSync(join(ws.dir, 'plugins', 'store'), { recursive: true });
+    writeFileSync(join(ws.dir, 'plugins', 'store', 'index.ts'), "export default { name: 'store', apply() {} }\n");
+    const r = await precheckProject(ws.dir);
+    expect(r.ok, show(r)).toBe(true);
+    expect(r.plugins.store?.ok).toBe(true);
+  });
+
+  it('only compiles with check: false', async () => {
+    const ws = makeProject();
+    ws.copy('home', 'precheck/render-crash.tsx');
+    const r = await precheckProject(ws.dir, { check: false });
+    expect(r).toMatchObject({ ok: true, problems: [], screens: {}, plugins: { home: { ok: true } } });
+  });
+
+  it('has nothing to say about a project without plugins', async () => {
+    expect(await precheckProject(makeProject().dir)).toMatchObject({ ok: true, plugins: {}, problems: [] });
   });
 
   it('type check: style on the wrong component, wrong prop types, typos in a field and in ctx.ui', async () => {

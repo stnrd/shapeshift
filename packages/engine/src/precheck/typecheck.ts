@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NATIVE_MODULES } from '@shapeshift/protocol';
-import type { PrecheckProblem } from './types.ts';
+import type { Problem } from '../problem.ts';
 
 const require = createRequire(import.meta.url);
 const TSC = join(dirname(require.resolve('typescript/package.json')), 'bin/tsc');
@@ -72,7 +72,7 @@ export async function typecheck(projectDir: string) {
       done(stdout + stderr),
     );
   });
-  const problems: PrecheckProblem[] = [];
+  const problems: Problem[] = [];
   for (const line of out.split('\n')) {
     const m = line.match(/^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/);
     if (m) problems.push({ kind: 'type', file: relative(project, resolve(project, m[1]!)), line: +m[2]!, col: +m[3]!, code: m[4]!, message: m[5]! });

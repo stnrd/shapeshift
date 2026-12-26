@@ -2,19 +2,16 @@
 //   1. typecheck(project)     TypeScript against the real React Native types   (typecheck.ts)
 //   2. smoke(plugins)         render + interact with the real React Native JS  (smoke.ts, in a worker)
 // The smoke bundle also runs on Hermes, the phone's engine (not wired into the tests here yet).
-// precheckProject() runs both in parallel on the plugins of a project.
+// build() (engine.ts) runs both in parallel on the plugins of a project.
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { compilePlugin, type CompileOptions } from '../compiler.ts';
 import { buildRnHost, DEFAULT_BUNDLE } from './build.ts';
 import { typecheck } from './typecheck.ts';
-import type { PrecheckProblem, PrecheckResult, SmokeResult } from './types.ts';
+import type { SmokeResult } from './types.ts';
 
 export { typecheck };
-
-export type { PrecheckProblem, PrecheckResult, SmokeResult } from './types.ts';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const RUNTIME_SRC = dirname(fileURLToPath(import.meta.resolve('@shapeshift/runtime')));
@@ -65,39 +62,4 @@ export async function smoke(plugins: { name: string; code: string }[], { timeout
   } finally {
     await worker.terminate();
   }
-}
-
-export async function precheckProject(dir: string, opts: CompileOptions & { timeoutMs?: number } = {}): Promise<PrecheckResult> {
-  const ws = resolve(dir);
-  const names = readdirSync(join(ws, 'plugins'), { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name);
-  const t0 = Date.now();
-  const compiled = await Promise.all(
-    names.map(async (name) => {
-      try {
-        return { name, code: (await compilePlugin(join(ws, 'plugins', name, 'index.tsx'), opts)).code };
-      } catch (e) {
-        return { name, error: e as Error & { problems?: PrecheckProblem[] } };
-      }
-    }),
-  );
-  const compileProblems = compiled.flatMap((c) =>
-    'error' in c ? (c.error.problems ?? [{ kind: 'compile', message: String(c.error.message) }]).map((p) => ({ plugin: c.name, ...p })) : [],
-  );
-  const [types, render] = await Promise.all([
-    typecheck(ws),
-    smoke(
-      compiled.flatMap((c) => ('code' in c ? [{ name: c.name, code: c.code }] : [])),
-      opts,
-    ),
-  ]);
-  const problems = [...compileProblems, ...types.problems, ...render.problems];
-  return {
-    ok: problems.length === 0,
-    problems,
-    screens: render.screens,
-    nativeCalls: render.nativeCalls,
-    ms: { total: Date.now() - t0, types: types.ms, render: render.ms },
-  };
 }

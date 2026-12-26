@@ -36,7 +36,8 @@ import { reactNativeSvg } from './native/svg.js';
 import { clearLater, flushLater, hasLater, reanimated, worklets } from './native/reanimated.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { gestureHandler } from './native/gestures.js';
-import type { PrecheckProblem, SmokeResult } from './types.ts';
+import type { Problem } from '../problem.ts';
+import type { SmokeResult } from './types.ts';
 
 // Every native module in the Studio binary, mocked (native/). Missing one is a type error.
 const NATIVE_MOCKS = {
@@ -107,8 +108,8 @@ const errorText = (e: unknown) => String((e as Error | null)?.message ?? e);
 
 export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { name: string; code: string }[]; maxInteractions?: number }): Promise<Omit<SmokeResult, 'ms'> & { ms: number }> {
   const t0 = Date.now();
-  const problems: PrecheckProblem[] = [];
-  const add = (p: PrecheckProblem) => {
+  const problems: Problem[] = [];
+  const add = (p: Problem) => {
     if (!problems.some((q) => q.kind === p.kind && q.message === p.message && q.plugin === p.plugin)) problems.push(p);
   };
 

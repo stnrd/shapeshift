@@ -89,3 +89,15 @@ it("keeps the exported app's identity when a turn is undone", async () => {
   expect(readFileSync(join(p.dir, 'plugins', 'home', 'index.tsx'), 'utf8')).toBe(screen('one'));
   await host.close();
 });
+
+it('treats a plugin named "constructor" like any other', async () => {
+  const p = makeProject();
+  const host = await createHost({ dir: p.dir });
+  p.write('constructor', screen('one').replace("name: 'home'", "name: 'constructor'"));
+  const { lock, errors } = await host.checkpoint({ turn: 1, prompt: 'one' });
+  expect(errors).toEqual({});
+  expect(Object.keys(lock)).toEqual(['constructor']);
+  execFileSync('rm', ['-r', join(p.dir, 'plugins', 'constructor')]);
+  expect((await host.checkpoint({ turn: 2, prompt: 'gone' })).lock).toEqual({});
+  await host.close();
+});

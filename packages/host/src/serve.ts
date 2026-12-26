@@ -7,6 +7,7 @@
 // The host serves one project (app) at a time. Each project has its own agent: a switch closes it and
 // starts one in the new project. What can't be done throws a HostError (errors.ts).
 import { NATIVE_MODULES, OLDER_STUDIO_BUILDS, ROOT, STUDIO_FINGERPRINT, type Fingerprint, type History } from '@shapeshift/protocol';
+import { createEngine } from '@shapeshift/engine';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -125,14 +126,14 @@ export async function startHost({
   const firstDir = only ? resolve(only) : projects!.active().dir;
   prepare(firstDir);
 
-  let precheck: NonNullable<ChatOptions['precheck']> | null = null;
+  const engine = createEngine();
+  let build: NonNullable<ChatOptions['build']> | null = null;
   if (withPrecheck) {
-    const { precheckProject, ensureBundle } = await import('@shapeshift/engine/precheck');
     const t = Date.now();
     log('preparing pre-check bundle (first time ~10 s)…');
-    await ensureBundle();
+    await engine.prepare();
     log(`pre-checks ready in ${Date.now() - t} ms`);
-    precheck = (dir) => precheckProject(dir, { nativeManifest: host.config.nativeManifest ?? {} });
+    build = (dir) => engine.build({ dir, nativeManifest: host.config.nativeManifest ?? {} });
   }
 
   const host: Host = await createHost({
@@ -143,6 +144,7 @@ export async function startHost({
     publicUrl,
     checkFingerprint,
     olderBuilds,
+    engine,
     log,
   }).catch((e: Error & { code?: string }) => {
     if (e.code === 'EADDRINUSE') throw new HostError('invalid', `port ${port} is already in use (another shapeshift serve running?)`);
@@ -166,7 +168,7 @@ export async function startHost({
       throw new Error('the host was closed');
     }
     backend = started;
-    chat = createChat({ host, backend, precheck, maxFixes, log });
+    chat = createChat({ host, backend, build, maxFixes, log });
     chat.attach();
     const project = host.project;
     chat.on((event) => {
