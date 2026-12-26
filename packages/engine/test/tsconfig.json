@@ -9,6 +9,5 @@
     // The runtime source is transformed by Vitest, not stripped by Node.
     "erasableSyntaxOnly": false
   },
-  "include": ["**/*.ts", "../src/**/*.ts"],
-  "exclude": ["../src/precheck/plugin-env.d.ts", "../src/precheck/entry.ts", "../src/precheck/smoke.ts"]
+  "include": ["**/*.ts", "../src/**/*.ts"]
 }

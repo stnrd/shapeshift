@@ -1,7 +1,7 @@
 // The `shapeshift` command as a user runs it: a real process with a stand-in agent (fake-pi), driven
 // by typing in its menu and by commands from a phone. Covers what lives between the parts: starting,
 // the menu, projects (each switch restarts the agent there) and stopping.
-import { STUDIO_FINGERPRINT } from '@shapeshift/protocol';
+import { STUDIO_FINGERPRINT } from '@shapeshift/target-react-native/native';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';

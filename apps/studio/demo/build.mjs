@@ -14,8 +14,9 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compilePlugin } from '../../../packages/engine/src/index.ts';
-import { NATIVE_MODULES } from '../../../packages/protocol/src/index.ts';
+import { createEngine } from '../../../packages/engine/src/index.ts';
+import { reactNative } from '../../../packages/target-react-native/src/index.ts';
+import { NATIVE_MODULES } from '../../../packages/target-react-native/src/native.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '../src/demo/bundles.generated.ts');
@@ -85,6 +86,7 @@ const variants = {
 // the same bytes, and so the same hash, on every machine. The directory is resolved first: on
 // macOS the temp folder is behind a symlink, and through it esbuild names the module after its
 // folder (library_exports) where it names it index_exports everywhere else.
+const engine = createEngine({ target: reactNative });
 const bundles = {};
 for (const [key, [name, code]] of Object.entries(variants)) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'shapeshift-demo-')));
@@ -92,7 +94,7 @@ for (const [key, [name, code]] of Object.entries(variants)) {
     const entry = join(dir, 'plugins', name, 'index.tsx');
     mkdirSync(dirname(entry), { recursive: true });
     writeFileSync(entry, code);
-    const compiled = await compilePlugin(entry, { nativeManifest: NATIVE_MODULES });
+    const compiled = await engine.compile(entry, { nativeManifest: NATIVE_MODULES });
     const label = /^\/\/ .*plugins\/[^/\n]+\/index\.tsx$/gm;
     if (compiled.code.match(label)?.length !== 1) throw new Error(`demo/build.mjs: expected one "// <path>" line in the compiled ${key}`);
     const js = compiled.code.replace(label, `// plugins/${name}/index.tsx`);

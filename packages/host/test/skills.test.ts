@@ -1,6 +1,6 @@
 // Native modules as agent skills: one skill per module in the build, in the folder the agent reads
 // skills from (kept out of git), and a short list of them in the project's AGENTS.md.
-import { NATIVE_MODULES } from '@shapeshift/protocol';
+import { NATIVE_MODULES } from '@shapeshift/target-react-native/native';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

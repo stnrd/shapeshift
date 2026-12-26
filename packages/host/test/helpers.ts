@@ -10,8 +10,8 @@ import TestRenderer from 'react-test-renderer';
 import type { AgentBackend, AgentEvent, PromptImage } from '../src/agent/backend.ts';
 import type { Host, HostEvent } from '../src/host.ts';
 
-// Throwaway projects, with the plugin fixtures: the engine's tests use the same ones.
-export { makeProject, removeProjects } from '../../engine/test/project.ts';
+// Throwaway projects, with the plugin fixtures: the React Native target's tests use the same ones.
+export { makeProject, removeProjects } from '../../target-react-native/test/project.ts';
 
 export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

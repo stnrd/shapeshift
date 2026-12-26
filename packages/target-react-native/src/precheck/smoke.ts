@@ -13,7 +13,7 @@
 //   nav           navigate() to a screen no plugin registers
 //
 // This file is bundled (build.ts) and runs inside a worker, not imported by the host directly.
-import type { NativeModuleId } from '@shapeshift/protocol';
+import type { Problem, TestRender } from '@shapeshift/engine/problem';
 import { createRuntime } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
 import React from 'react';
@@ -36,8 +36,7 @@ import { reactNativeSvg } from './native/svg.js';
 import { clearLater, flushLater, hasLater, reanimated, worklets } from './native/reanimated.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { gestureHandler } from './native/gestures.js';
-import type { Problem } from '../problem.ts';
-import type { SmokeResult } from './types.ts';
+import type { NativeModuleId } from '../native.ts';
 
 // Every native module in the Studio binary, mocked (native/). Missing one is a type error.
 const NATIVE_MOCKS = {
@@ -106,7 +105,7 @@ const SWIPES: typeof INTERACTIONS = ['onSwipeLeft', 'onSwipeUp', 'onSwipeDown', 
 
 const errorText = (e: unknown) => String((e as Error | null)?.message ?? e);
 
-export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { name: string; code: string }[]; maxInteractions?: number }): Promise<Omit<SmokeResult, 'ms'> & { ms: number }> {
+export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { name: string; code: string }[]; maxInteractions?: number }): Promise<Omit<TestRender, 'ms'> & { ms: number }> {
   const t0 = Date.now();
   const problems: Problem[] = [];
   const add = (p: Problem) => {

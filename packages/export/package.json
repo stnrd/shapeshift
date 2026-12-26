@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@shapeshift/protocol": "workspace:*"
+    "@shapeshift/protocol": "workspace:*",
+    "@shapeshift/target-react-native": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

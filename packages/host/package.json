@@ -23,6 +23,7 @@
     "@shapeshift/export": "workspace:*",
     "@shapeshift/protocol": "workspace:*",
     "@shapeshift/runtime": "workspace:*",
+    "@shapeshift/target-react-native": "workspace:*",
     "qrcode": "^1.5.4",
     "ws": "^8.22.1"
   },

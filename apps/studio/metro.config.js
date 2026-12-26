@@ -3,7 +3,7 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
 
 // Monorepo: pnpm hoists packages to the workspace root (node-linker=hoisted), so Metro watches
 // the root and looks for node_modules there too. The workspace packages (@shapeshift/runtime,
-// @shapeshift/protocol) are symlinks to their TypeScript source under packages/.
+// @shapeshift/protocol, @shapeshift/target-react-native) are symlinks to their TypeScript source under packages/.
 const WORKSPACE_ROOT = path.resolve(__dirname, '../..');
 
 // Export builds: SHAPESHIFT_TARGET=export makes Metro pick X.export.tsx over
