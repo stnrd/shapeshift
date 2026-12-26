@@ -149,23 +149,7 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/export:
-    dependencies:
-      '@shapeshift/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-    devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2)(yaml@2.9.1))
-
-  packages/host:
+  packages/engine:
     dependencies:
       '@babel/core':
         specifier: 7.29.7
@@ -176,9 +160,6 @@ importers:
       '@react-native/babel-preset':
         specifier: 0.88.1
         version: 0.88.1(@babel/core@7.29.7)
-      '@shapeshift/export':
-        specifier: workspace:*
-        version: link:../export
       '@shapeshift/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -200,9 +181,6 @@ importers:
       flow-parser:
         specifier: 0.327.0
         version: 0.327.0
-      qrcode:
-        specifier: ^1.5.4
-        version: 1.5.4
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -218,9 +196,6 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
-      ws:
-        specifier: ^8.22.1
-        version: 8.22.1
     devDependencies:
       '@types/babel__core':
         specifier: ^7.20.5
@@ -228,12 +203,71 @@ importers:
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2)(yaml@2.9.1))
+
+  packages/export:
+    dependencies:
+      '@shapeshift/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2)(yaml@2.9.1))
+
+  packages/host:
+    dependencies:
+      '@shapeshift/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@shapeshift/export':
+        specifier: workspace:*
+        version: link:../export
+      '@shapeshift/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@shapeshift/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
+      ws:
+        specifier: ^8.22.1
+        version: 8.22.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       '@types/qrcode':
         specifier: ^1.5.6
         version: 1.5.6
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+      cordis:
+        specifier: 4.0.0-rc.12
+        version: 4.0.0-rc.12
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-test-renderer:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2)(yaml@2.9.1))

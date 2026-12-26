@@ -508,7 +508,7 @@ pnpm ios        # or: pnpm android
 }
 
 // The plugins were type checked by the Studio's host with strict null checks and implicit any
-// allowed (packages/host/src/precheck/typecheck.ts): the same settings here.
+// allowed (packages/engine/src/precheck/typecheck.ts): the same settings here.
 const TSCONFIG = `{
   "extends": "@react-native/typescript-config",
   "compilerOptions": {

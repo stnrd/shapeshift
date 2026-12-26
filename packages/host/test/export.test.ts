@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exportProject, findStudioCode, type AppIdentity, type ExportResult } from '@shapeshift/export';
 import { NATIVE_MODULES } from '@shapeshift/protocol';
-import { compilePlugin } from '../src/compiler.ts';
+import { compilePlugin } from '@shapeshift/engine';
 import { createHost } from '../src/host.ts';
 import { makeProject, removeProjects } from './helpers.ts';
 

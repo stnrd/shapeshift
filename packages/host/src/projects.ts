@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
-import type { NativeManifest } from './compiler.ts';
+import type { NativeManifest } from '@shapeshift/engine';
 import { HostError } from './errors.ts';
 import type { ProjectConfig } from './host.ts';
 

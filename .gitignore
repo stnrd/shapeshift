@@ -3,8 +3,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 
-# Built by the host at run time (pre-check bundle)
-packages/host/build/
+# Built by the engine at run time (pre-check bundle)
+packages/engine/build/
 
 # Confidential planning notes, kept out of git
 /docs/

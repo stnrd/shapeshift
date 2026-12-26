@@ -2,7 +2,8 @@
 // or the phone refuses every piece of code the host sends.
 import * as phone from '@shapeshift/runtime';
 import { expect, it } from 'vitest';
-import { contentHash, sign } from '../src/crypto.ts';
+import { contentHash } from '@shapeshift/engine';
+import { sign } from '../src/crypto.ts';
 
 const samples = ['', 'module.exports = 1', 'é 漢字 🙂\n'.repeat(100)];
 

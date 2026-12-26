@@ -40,7 +40,7 @@ import { saveAttachments, type Attachment } from './attachments.ts';
 import { readCheckpoints, readHistory } from './checkpoints.ts';
 import type { Checkpoint, HistoryResult } from './history.ts';
 import { LOCK_FILE, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
-import { compilePlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
+import { compilePlugin, type CompileOptions, type NativeManifest } from '@shapeshift/engine';
 import { sign } from './crypto.ts';
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;

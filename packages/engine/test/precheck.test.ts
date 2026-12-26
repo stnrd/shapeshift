@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ensureBundle, precheckProject, type PrecheckResult } from '../src/precheck/index.ts';
-import { makeProject, removeProjects } from './helpers.ts';
+import { makeProject, removeProjects } from './project.ts';
 
 const run = (name: string, fixturePath = `precheck/${name}.tsx`) => {
   const ws = makeProject();

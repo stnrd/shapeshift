@@ -127,7 +127,7 @@ export async function startHost({
 
   let precheck: NonNullable<ChatOptions['precheck']> | null = null;
   if (withPrecheck) {
-    const { precheckProject, ensureBundle } = await import('./precheck/index.ts');
+    const { precheckProject, ensureBundle } = await import('@shapeshift/engine/precheck');
     const t = Date.now();
     log('preparing pre-check bundle (first time ~10 s)…');
     await ensureBundle();
