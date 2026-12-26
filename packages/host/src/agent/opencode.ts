@@ -194,7 +194,7 @@ export async function createOpenCodeBackend({
       sse.abort();
       proc.kill('SIGTERM');
       await new Promise<void>((r) => {
-        if (proc.exitCode !== null) r();
+        if (proc.exitCode !== null || proc.signalCode !== null) r(); // ended already, by itself or by a signal
         else proc.once('exit', () => r());
       });
     },

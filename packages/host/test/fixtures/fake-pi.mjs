@@ -56,7 +56,7 @@ function handle(cmd) {
       msgs.push({ entryId: `${active}#${msgs.length}`, text: cmd.message });
       reply(cmd);
       out({ type: 'agent_start' });
-      out({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'edit', args: { path: 'plugins/home/index.tsx' } });
+      out({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'edit', args: { path: (cmd.message.endsWith('absolute') ? process.cwd() + '/' : '') + 'plugins/home/index.tsx' } });
       out({ type: 'tool_execution_end', toolCallId: 't1', toolName: 'edit', isError: false });
       out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'You said: ' } });
       out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: cmd.message } });

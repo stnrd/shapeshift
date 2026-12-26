@@ -131,7 +131,7 @@ function connectAcp(
       } else {
         const c = calls.get(m.id);
         calls.delete(m.id);
-        if (m.error) c?.reject(new Error(m.error.message));
+        if (m.error) c?.reject(Object.assign(new Error(m.error.message), { data: m.error.data }));
         else c?.resolve(m.result);
       }
     },
@@ -289,7 +289,7 @@ export async function createVibeBackend({ bin = 'vibe', model, env, project, sta
       const s = store.get(sessionId);
       const turn: Turn = { events: channel<AgentEvent>(), interrupted: false, questions: new Map() };
       turns.set(sessionId, turn);
-      let end: Pick<TurnEnd, 'outcome' | 'error'> = { outcome: 'interrupted' };
+      let end: Pick<TurnEnd, 'outcome' | 'error' | 'errorCode'> = { outcome: 'interrupted' };
 
       const run = async () => {
         const acp = await connect();
@@ -309,8 +309,10 @@ export async function createVibeBackend({ bin = 'vibe', model, env, project, sta
         end = vibeOutcome(res.stopReason);
       };
       const done = run()
-        .catch((e: Error) => {
-          if (!turn.interrupted) end = { outcome: 'failed', error: e.message };
+        .catch((e: Error & { data?: { reason?: unknown } }) => {
+          // Vibe's word for a provider that answered 402 (payment required).
+          const errorCode = e.data?.reason === 'usage_limit' ? ('balance' as const) : undefined;
+          if (!turn.interrupted) end = { outcome: 'failed', error: e.message, ...(errorCode && { errorCode }) };
           log('vibe: ' + e.message);
         })
         .finally(() => turn.events.end());

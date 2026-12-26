@@ -53,7 +53,8 @@ To build the iPhone app from source instead, run `bundle install` and `bundle ex
 
 ## 3. Pair
 
-With your phone on the same network, scan the QR code the host prints, then tell the agent what to build. On iOS, allow Local Network
+With your phone on the same network, scan the QR code the host prints (it works for five minutes; type `2` for a new one), then tell
+the agent what to build. On iOS, allow Local Network
 access when the Studio asks.
 
 :::tip

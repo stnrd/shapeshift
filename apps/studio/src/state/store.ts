@@ -88,6 +88,8 @@ export interface StudioState {
   suggestions: string[];
   /** The names of the commands the computer runs for this phone (from the host's welcome). */
   hostCommands: string[];
+  /** What the computer can do that older hosts can't (HOST_FEATURES, from the host's welcome). */
+  hostFeatures: string[];
   /** Images picked for the next message. */
   attachments: PickedImage[];
   toast: Toast | null;
@@ -118,6 +120,7 @@ const initial: StudioState = {
   undoId: null,
   suggestions: [],
   hostCommands: [],
+  hostFeatures: [],
   attachments: [],
   toast: null,
   sheet: { open: false, tab: 'chat' },

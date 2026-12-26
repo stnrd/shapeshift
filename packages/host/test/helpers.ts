@@ -116,22 +116,26 @@ export const memoryStore = (kv = new Map<string, string>()): DeviceStore & { kv:
 export interface PhoneOptions {
   fingerprint?: Record<string, string>;
   deviceId?: string;
+  name?: string;
   store?: DeviceStore;
   healthMs?: number;
   locale?: string;
   deadMs?: number;
   /** What plugins get as react-native: host component names. */
   rn?: Record<string, string>;
+  onFeatures?: (names: string[]) => void;
 }
 
 export function startPhone({
   fingerprint = { runtime: 'studio-0.1' },
   deviceId = 'phone-1',
+  name,
   store = memoryStore(),
   healthMs = 150,
   deadMs,
   rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' },
   locale,
+  onFeatures,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis });
@@ -151,14 +155,17 @@ export function startPhone({
     deviceId,
     healthMs,
     ...(deadMs !== undefined && { deadMs }),
+    ...(name !== undefined && { name }),
     ...(locale !== undefined && { locale }),
     onChat: (m) => chat.push(m),
     onChatSnapshot: (m) => snapshots.push(m),
     onHistory: (h) => histories.push(h),
     onStatus: (s) => statuses.push(s.state),
     onCommands: (c) => commands.push(c),
+    ...(onFeatures && { onFeatures }),
     onCommandReply: (m) => replies.push(m),
     onProject: (w) => rt.switchApp(w), // as the Studio does: each project has its own data
+    onProjectDeleted: (w) => rt.deleteApp(w),
   });
   const title = () => {
     const n = r.root.findAll((x) => x.props.testID === 'title' && typeof x.type === 'string')[0];

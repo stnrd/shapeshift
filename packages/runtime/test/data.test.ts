@@ -170,4 +170,33 @@ describe('one data store per app (host project)', () => {
     expect(backend.map.has('data:notes')).toBe(false);
     expect(backend.map.has('data:count')).toBe(true); // left where it was, nothing lost
   });
+
+  it('removes the records of a deleted app, also ones just written, but never of the app in use', async () => {
+    const backend = memoryBackend({ 'w/a/data:x': rec(1), 'w/a/snap:x:1': rec(1), 'w/ab/data:x': rec(2), 'data:x': rec(3) });
+    const data = createData({ backend });
+    await data.ready;
+    data.setScope('a');
+    data.open('y', { initial: 0 }).set(5);
+    await expect(data.removeScope('a')).rejects.toThrow(/in use/);
+    data.setScope('b');
+    await data.removeScope('a');
+    await data.flush();
+    expect([...backend.map.keys()].sort()).toEqual(['data:x', 'w/ab/data:x']);
+    data.setScope('a');
+    expect(data.record('x')).toBe(null);
+  });
+
+  it('removes them also before the store is loaded, and after writes that are still going on', async () => {
+    const backend = memoryBackend({ 'w/a/data:x': rec(1) });
+    const slow = { ...backend, load: async () => (await new Promise((r) => setTimeout(r, 10)), backend.load()), save: async (k: string, v: string) => (await new Promise((r) => setTimeout(r, 20)), backend.save(k, v)) };
+    const early = createData({ backend: slow });
+    await early.removeScope('a'); // no data.ready first
+    expect(backend.map.size).toBe(0);
+    early.setScope('a');
+    early.open('y', { initial: 0 }).set(5);
+    early.setScope('b');
+    await early.removeScope('a');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(backend.map.size).toBe(0);
+  });
 });

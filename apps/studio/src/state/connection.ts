@@ -65,6 +65,13 @@ function onStatus(s: DeviceStatus) {
   });
 }
 
+/** What kind of phone this is. iOS only tells apps "iPhone" or "iPad", not which one. */
+function phoneName() {
+  const { Platform } = ReactNative;
+  if (Platform.OS === 'android') return Platform.constants.Model;
+  return Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
+}
+
 function newDeviceId() {
   const rnd = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
   return `${ReactNative.Platform.OS}-${rnd()}${rnd()}`;
@@ -85,6 +92,7 @@ export function startStudio() {
       loader: runtime.loader,
       deviceId,
       fingerprint: STUDIO_FINGERPRINT,
+      name: phoneName(),
       locale: deviceLocale(),
       store: deviceStore,
       ...(url ? { url } : {}),
@@ -98,10 +106,12 @@ export function startStudio() {
       onHistory: (h) => hot.client === client && handleHistory(h),
       // The computer's terminal menu, so "/" in the chat bar lists the same commands.
       onCommands: (commands) => hot.client === client && update({ hostCommands: commands }),
+      onFeatures: (hostFeatures) => hot.client === client && update({ hostFeatures }),
       onCommandReply: (m) => hot.client === client && pushItem({ kind: 'output', id: nextId('o'), command: m.name, text: m.text, at: Date.now() }),
       onStatus: (st) => hot.client === client && hot.onStatus?.(st),
       // Each project on the computer is its own app, with its own data on the phone.
       onProject: (w) => runtime.switchApp(w),
+      onProjectDeleted: (w) => runtime.deleteApp(w),
     }));
     // Offline first: run the last good plugin set from the cache before the host answers.
     try {

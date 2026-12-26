@@ -1,7 +1,7 @@
 // The projects of one host: each is one app, a git repo of plugins (the layout is in host.ts).
 // The host serves one at a time; the CLI's /project-* commands list them and switch.
 //
-//   <home>/projects.json     { active, list: [{ id, name, dir, createdAt, openedAt }] }
+//   <home>/projects.json     { active, list: [{ id, name, dir, createdAt, openedAt }], deleted: [id] }
 //   <home>/devices.json      paired devices: they belong to the host, so a switch keeps them
 //   <home>/projects/<id>/    a project made by /project-new
 //
@@ -10,8 +10,10 @@
 // called workspaces before (workspaces.json, workspaces/<id>/): the first start moves them over.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { dirname, join, sep } from 'node:path';
 import type { NativeManifest } from './compiler.ts';
+import { HostError } from './errors.ts';
 import type { ProjectConfig } from './host.ts';
 
 export interface Project {
@@ -28,6 +30,8 @@ export interface Project {
 interface File {
   active: string;
   list: Project[];
+  /** Ids of deleted projects, for phones that still have their app data. */
+  deleted?: string[];
 }
 
 export type Projects = ReturnType<typeof openProjects>;
@@ -81,7 +85,7 @@ export function openProjects(home: string, { now = Date.now }: { now?: () => num
       const n = name.trim() || 'New app';
       let id: string;
       do id = randomBytes(4).toString('hex');
-      while (data.list.some((w) => w.id === id));
+      while (data.list.some((w) => w.id === id) || data.deleted?.includes(id));
       const w: Project = { id, name: n, dir: join(home, 'projects', id), createdAt: now(), openedAt: 0 };
       data.list.push(w);
       save();
@@ -95,6 +99,25 @@ export function openProjects(home: string, { now = Date.now }: { now?: () => num
       w.name = n;
       save();
       return w;
+    },
+
+    /** Ids of the projects that were deleted. */
+    deleted: (): readonly string[] => data.deleted ?? [],
+
+    /** Whether delete() would accept this project: only folders this list made are ever removed. */
+    canDelete: (p: Project) => dirname(p.dir) === join(home, 'projects') || p.dir === join(home, 'default'),
+
+    /** Take a project off the list and delete its folder. Not the active one. */
+    async delete(id: string) {
+      const p = data.list.find((x) => x.id === id);
+      if (!p) throw new HostError('not-found', `no project ${id}`);
+      if (id === data.active) throw new HostError('invalid', `"${p.name}" is open; open another project first`);
+      if (!projects.canDelete(p)) throw new HostError('invalid', `"${p.name}" is in a folder of its own (${p.dir}); delete it yourself`);
+      // The list first: a folder without a project is only wasted space, a project without a folder is broken.
+      data.list = data.list.filter((x) => x !== p);
+      data.deleted = [...(data.deleted ?? []), id];
+      save();
+      await rm(p.dir, { recursive: true, force: true, maxRetries: 3 });
     },
 
     /** Make `id` the active one (the host has switched to it). */

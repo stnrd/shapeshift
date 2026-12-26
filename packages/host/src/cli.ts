@@ -1,33 +1,25 @@
-// shapeshift serve: run the host.
-//
-//   project (git checkpoints) + compiler + pre-checks + chat bridge -> OpenCode -> LLM
-//   + the device link (WebSocket) the Studio app connects to
+// shapeshift serve: run the host (startHost() in serve.ts) from a terminal: its options, the pairing
+// QR code, the log lines and a menu.
 //
 // While it runs, a numbered menu (menu.ts) offers: 1 reset the project, 2 pair a device, 0 quit,
 // and /project-* commands to list the projects (apps) and switch between them (projects.ts).
-// Each project has its own agent: a switch closes it and starts one in the new project.
 // The /project-* commands also run from the phone's chat bar ("/" lists them there).
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { bindCommands, NATIVE_MODULES, STUDIO_FINGERPRINT, type CommandName } from '@shapeshift/protocol';
-import type { AgentBackend } from './agent/backend.ts';
-import { binPaths, detectAgent } from './agent/detect.ts';
-import { createBackend, HARNESSES, isHarness } from './agent/registry.ts';
-import { createChat, type Chat } from './chat.ts';
-import { createHost, type Host } from './host.ts';
-import { createMenu, type MenuRun } from './menu.ts';
+import { bindCommands, type CommandName } from '@shapeshift/protocol';
+import type { ChatEmit } from './chat.ts';
+import { HostError } from './errors.ts';
 import { exportCommand } from './export-cli.ts';
+import type { HostEvent } from './host.ts';
+import { createMenu, type MenuRun } from './menu.ts';
 import { nativeFilesCommand } from './native-files-cli.ts';
 import { findLanIp } from './network.ts';
+import type { Project } from './projects.ts';
 import { terminalQr } from './qr.ts';
-import { openProjects, prepareProject, type Project } from './projects.ts';
-
-/** Native modules in the Studio binary that plugins may import: name -> version. */
-export const NATIVE_MANIFEST: Record<string, string> = { ...NATIVE_MODULES };
-export { STUDIO_FINGERPRINT };
+import { pairLink, startHost, type RunningHost } from './serve.ts';
 
 const HELP = `Usage: shapeshift [serve] [options]
        shapeshift export --help
@@ -106,127 +98,39 @@ export async function main(argv: string[]) {
   if (opt.lan && !opt.url && !lanIp) fail("no local network address found; connect to your Wi-Fi or network, or pass the phone's address for this computer with --url ws://<ip>:" + port);
   const publicUrl = opt.url ?? `ws://${lanIp ?? 'localhost'}:${port}`;
 
-  // ---------- project ----------
-  // --project: just that one. Otherwise the projects in --home, starting with the active one.
-  const projects = opt.project ? null : openProjects(resolve(opt.home));
-  const dir = opt.project ? resolve(opt.project) : projects!.active().dir;
-  prepareProject(dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
-
-  // ---------- agent backend ----------
-  // --agent-bin and --opencode without --agent are for OpenCode.
-  const agent = opt.agent ?? (opt['agent-bin'] || opt.opencode ? 'opencode' : detectAgent());
-  if (!agent) return fail(`no coding agent found. Install one of these and start again:\n${Object.values(HARNESSES).map((h) => `  ${h.title}: ${h.install}`).join('\n')}`);
-  if (!isHarness(agent)) return fail(`unknown --agent "${agent}"; one of: ${Object.keys(HARNESSES).join(', ')}`);
-  const harness = HARNESSES[agent];
-  const candidates = [opt['agent-bin'], ...(agent === 'opencode' ? [opt.opencode] : [])];
-  const bin = [...candidates, ...binPaths(harness.bin)].find((c): c is string => !!c && existsSync(c));
-  if (!bin) return fail(`${harness.bin} not found; install ${harness.title} (${harness.install}) or pass --agent-bin <path>`);
-  const modelName = opt.model ?? (agent === 'opencode' && process.env.MISTRAL_API_KEY ? 'mistral/zai-glm-5-3-flash' : undefined);
-  if (modelName?.startsWith('mistral/') && agent === 'opencode' && !process.env.MISTRAL_API_KEY) fail('model is mistral/* but MISTRAL_API_KEY is not set');
-
-  // ---------- pre-checks ----------
-  let precheck: Parameters<typeof createChat>[0]['precheck'] = null;
-  if (!opt['no-precheck']) {
-    const { precheckProject, ensureBundle } = await import('./precheck/index.ts');
-    const t = Date.now();
-    log('preparing pre-check bundle (first time ~10 s)…');
-    await ensureBundle();
-    log(`pre-checks ready in ${Date.now() - t} ms`);
-    precheck = (ws) => precheckProject(ws, { nativeManifest: host.config.nativeManifest ?? {} });
-  }
-
-  // ---------- host + chat ----------
-  let host: Host;
+  // --opencode is the older way to say --agent-bin for OpenCode; both without --agent are for it.
+  const agent = opt.agent ?? (opt['agent-bin'] || opt.opencode ? 'opencode' : undefined);
+  const bins = [opt['agent-bin'], ...(agent === 'opencode' ? [opt.opencode] : [])];
+  let running: RunningHost;
   try {
-    host = await createHost({
-      dir,
-      ...(projects && { project: projects.active().id, devicesFile: projects.devicesFile }),
+    running = await startHost({
+      home: opt.home,
+      project: opt.project,
       port,
       bind: opt.host ?? (opt.lan ? '0.0.0.0' : '127.0.0.1'),
       publicUrl,
+      agent,
+      agentBin: bins.find((b) => b && existsSync(b)),
+      model: opt.model,
+      precheck: !opt['no-precheck'],
+      maxFixes: Number(opt['max-fixes']),
       checkFingerprint: !opt['ignore-fingerprint'],
       log,
     });
   } catch (e) {
-    return fail((e as { code?: string }).code === 'EADDRINUSE' ? `port ${port} is already in use (another shapeshift serve running?)` : String((e as Error).message ?? e));
+    return fail(String((e as Error).message ?? e));
   }
-  if ('experimental' in harness) log(`${harness.title} is an experimental harness: it hasn't been tested with a real model yet.`);
-  log(`starting ${harness.title} (${bin})…`);
-  // The agent and the chat bridge work in one project: a switch replaces both (startAgent).
-  let backend: AgentBackend;
-  let chat: Chat;
-  const harnessName = agent;
-  const checks = precheck;
-  async function startAgent(projectDir: string) {
-    backend = await createBackend(harnessName, { bin, model: modelName, project: projectDir, log });
-    const c = createChat({ host, backend, precheck: checks, maxFixes: Number(opt['max-fixes']), log });
-    chat = c;
-    c.attach();
-    c.on((ev) => {
-      switch (ev.type) {
-        case 'user':
-          log(`turn ${ev.turn} ← "${ev.text}"`);
-          break;
-        case 'text':
-          if (opt.verbose) process.stdout.write(String(ev.delta));
-          break;
-        case 'tool':
-          log(`   agent: ${ev.name}${ev.path ? ' ' + String(ev.path).replace(host.dir + '/', '') : ''}`);
-          break;
-        case 'status':
-          log(`   ${ev.text}${ev.detail ? ' ' + ev.detail.slice(0, 400) : ''}`);
-          break;
-        case 'turn-end': {
-          const reply = c.transcript
-            .filter((e) => e.type === 'text' && e.turn === ev.turn)
-            .map((e) => e.delta)
-            .join('')
-            .trim();
-          if (reply) log(`   reply: ${reply.slice(0, 300)}`);
-          log(
-            `turn ${ev.turn} ${ev.outcome} in ${ev.ms} ms, fixes ${ev.fixes}` +
-              (ev.held?.length ? `, held back: ${ev.held.join(', ')}` : '') +
-              (Object.keys(ev.errors ?? {}).length ? `, errors in: ${Object.keys(ev.errors!).join(', ')}` : '') +
-              `, commit ${String(ev.commit).slice(0, 8)}`,
-          );
-          break;
-        }
-        case 'rolled-back':
-          log(`rolled back to ${String(ev.to).slice(0, 8)} (new commit ${String(ev.commit).slice(0, 8)})`);
-          break;
-        case 'error':
-          log(`   error: ${ev.message}`);
-          break;
-      }
-    });
-  }
-  try {
-    await startAgent(dir);
-  } catch (e) {
-    return fail(`${harness.title} didn't start: ${(e as Error).message ?? e}\n  install: ${harness.install}`);
-  }
-
-  // Bytes per change: code sent to devices between two turns.
-  let bytesSinceTurn = 0;
-  host.on((e) => {
-    if (e.t === 'code-sent') {
-      bytesSinceTurn += e.bytes;
-      log(`   → ${e.deviceId}: code ${e.hash} (${(e.bytes / 1024).toFixed(1)} KB)`);
-    } else if (e.t === 'event' && ['render-error', 'load-failed', 'code-rejected', 'data-migration-failed', 'rolled-back', 'nav-error'].includes(e.type)) {
-      log(`   device ${e.deviceId}: ${e.type}${e.name ? ' ' + e.name : ''}${e.error ? ': ' + e.error : ''}`);
-    } else if (e.t === 'applied') {
-      const changed = Object.entries(e.results ?? {}).filter(([, r]) => !r.unchanged);
-      if (changed.length) {
-        log(`   device ${e.deviceId} applied: ${changed.map(([n, r]) => `${n}${r.ok ? '' : ' FAILED'}`).join(', ')}; code sent this change: ${bytesSinceTurn} bytes`);
-      }
-      bytesSinceTurn = 0;
-    }
+  const logChat = chatLogger(log, () => running.dir, opt.verbose);
+  const logDevice = deviceLogger(log);
+  running.on((e) => {
+    if (e.type === 'chat') logChat(e.event);
+    else if (e.type === 'device') logDevice(e.event);
   });
 
   const showQr = !opt['no-qr'] && process.stdout.isTTY;
   async function printPairing() {
-    const p = host.pairing();
-    const link = `shapeshift://pair?url=${encodeURIComponent(p.url)}&token=${p.token}`;
+    const p = running.pairing();
+    const link = pairLink(p);
     if (showQr) {
       try {
         const qr = await terminalQr(link);
@@ -236,7 +140,7 @@ export async function main(argv: string[]) {
       }
     }
     console.log(`
-  Pairing (one-time code)
+  Pairing (works once, for 5 minutes; 2 in the menu gives a new code)
     url:    ${p.url}
     token:  ${p.token}
     link:   ${link}
@@ -245,11 +149,12 @@ export async function main(argv: string[]) {
     if (new URL(p.url).hostname === 'localhost') console.log('  A phone can\'t reach this address. To use one on your network, start with: shapeshift --lan\n');
   }
 
+  const activeProject = () => running.projects().find((p) => p.id === running.status().active)!;
   const banner = () => `
   shapeshift serve
-    project:    ${projects ? `${projects.active().name} (${host.dir})` : host.dir}
-    agent:      ${harness.title}, ${backend.model ? `${backend.model.providerID}/${backend.model.id}` : 'its default model'}${opt.agent ? '' : ' (choose another with --agent)'}
-    pre-checks: ${precheck ? 'on (type check + test render)' : 'off'}`;
+    project:    ${opt.project ? running.dir : `${activeProject().name} (${running.dir})`}
+    agent:      ${running.agent.title}, ${running.agent.model ? `${running.agent.model.providerID}/${running.agent.model.id}` : 'its default model'}${opt.agent ? '' : ' (choose another with --agent)'}
+    pre-checks: ${opt['no-precheck'] ? 'off' : 'on (type check + test render)'}`;
 
   /** Clear the terminal and show the banner, a fresh pairing code and the menu. */
   async function showScreen() {
@@ -259,115 +164,30 @@ export async function main(argv: string[]) {
     console.log(menu.render());
   }
 
-  // ---------- stdin commands + shutdown ----------
   let closing = false;
   async function shutdown() {
     if (closing) return;
     closing = true;
     log('stopping…');
-    await Promise.allSettled([host.close(), backend.close?.()]);
+    await running.close();
     process.exit(0);
   }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  // ---------- projects ----------
-  const day = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : 'never');
-  function listProjects(_args: string, reply: (text: string) => void) {
-    const list = projects!.list();
-    const width = Math.max(...list.map((w) => w.name.length));
-    reply(
-      '\n  Projects\n' +
-        list.map((w, i) => `  ${w.id === host.project ? '*' : ' '} ${String(i + 1).padStart(2)}  ${w.name.padEnd(width)}  opened ${day(w.openedAt)}  ${w.dir}`).join('\n') +
-        '\n  /project-open <number> switches; /project-new <name> makes a new one.\n',
-    );
-  }
-
-  // Serve another project: the phone gets its plugins, checkpoints and data; the agent restarts in it.
-  let switching = false;
-  // `reply`: the outcome, for whoever asked (the terminal or the phone); the steps go to the log.
-  async function openProject(w: Project, reply: (text: string) => void) {
-    if (w.id === host.project) return reply(`already in "${w.name}"`);
-    if (switching) return reply('already switching, wait a moment');
-    if (host.busy) return reply('the agent is working; wait for the turn to end (or stop it on the phone) and try again');
-    switching = true;
-    const old = backend;
-    try {
-      prepareProject(w.dir, STUDIO_FINGERPRINT, NATIVE_MANIFEST, log);
-      chat.detach();
-      host.switchProject({ dir: w.dir, project: w.id });
-      projects!.activate(w.id);
-      host.broadcast({ t: 'chat', type: 'status', phase: 'project', text: w.name });
-      reply(`switched to "${w.name}" (${w.dir})`);
-    } catch (e) {
-      chat.attach(); // still in the old project
-      switching = false;
-      return reply('switch failed: ' + (e as Error).message);
-    }
-    try {
-      await old.close?.();
-      log(`starting ${harness.title} in "${w.name}"…`);
-      await startAgent(w.dir);
-    } catch (e) {
-      reply(`${harness.title} didn't start: ${(e as Error).message ?? e}; the phone's messages go nowhere until it does (restart shapeshift)`);
-    } finally {
-      switching = false;
-    }
-  }
-
-  /** "<ref> <name…>" (rename): a project (number, id or a name without spaces) and the rest. */
-  const withProject = (args: string, reply: (text: string) => void, run: (w: Project, rest: string) => void) => {
-    const [ref = '', ...rest] = args.split(/\s+/);
-    if (!ref) return reply('which project? Give its number from /project-list');
-    try {
-      run(projects!.find(ref), rest.join(' '));
-    } catch (e) {
-      reply((e as Error).message);
-    }
-  };
-  // The commands typed in the terminal (the list is COMMANDS in @shapeshift/protocol, shared with
-  // the phone), with the number the menu shows for some.
-  const projectRuns: Partial<Record<CommandName, MenuRun>> = projects
-    ? {
-        'project-list': listProjects,
-        'project-new': (args, reply) => {
-          try {
-            void openProject(projects.create(args), reply);
-          } catch (e) {
-            reply((e as Error).message);
-          }
-        },
-        'project-open': (args, reply) => {
-          if (!args) return reply('which project? Give its number from /project-list');
-          try {
-            void openProject(projects.find(args), reply); // the whole line: names may have spaces
-          } catch (e) {
-            reply((e as Error).message);
-          }
-        },
-        'project-rename': (args, reply) =>
-          withProject(args, reply, (w, name) => {
-            const old = w.name;
-            projects.rename(w.id, name);
-            reply(`renamed "${old}" to "${w.name}"`);
-          }),
-      }
-    : {};
   const menu = createMenu(
     bindCommands<MenuRun>({
-      reset() {
-        try {
-          const r = chat.reset();
-          if (r) log(`project reset (commit ${r.commit.slice(0, 8)}); undo on the phone brings it back`);
-        } catch (e) {
-          log('reset failed: ' + (e as Error).message);
-        }
-      },
-      clear: () => {
-        if (chat.clear()) log('chat cleared; the next message starts a new conversation');
-      },
+      reset: (_args, reply) =>
+        attempt(reply, () => {
+          log(`project reset (commit ${running.reset().commit.slice(0, 8)}); undo on the phone brings it back`);
+        }),
+      clear: (_args, reply) =>
+        attempt(reply, () => {
+          running.clearChat();
+          log('chat cleared; the next message starts a new conversation');
+        }),
       pair: () => void showScreen(),
-      ...projectRuns,
+      ...(!opt.project && projectCommands(running)),
       quit: () => void shutdown(),
     }),
     { reset: '1', pair: '2', 'project-list': '3', quit: '0' },
@@ -376,18 +196,132 @@ export async function main(argv: string[]) {
   );
   // The phone lists the same commands when "/" is typed in its chat bar; what they print goes to
   // the terminal too.
-  host.commands = menu.phone();
-  host.onCommand = (deviceId, name, args, reply) => {
+  running.phoneCommands(menu.phone(), (deviceId, name, args, reply) => {
     log(`device ${deviceId}: /${name}${args ? ' ' + args : ''}`);
     menu.run(name, args, (text) => {
       log(text);
       reply(text);
     });
-  };
+  });
   await showScreen();
 
   if (process.stdin.isTTY || !process.stdin.readableEnded) {
     const rl = createInterface({ input: process.stdin });
     rl.on('line', menu.handle);
   }
+}
+
+type Log = (...a: unknown[]) => void;
+type Reply = (text: string) => void;
+
+/** Run something the host may refuse; the reason goes to whoever asked (the terminal or the phone). */
+function attempt(reply: Reply, run: () => void | Promise<void>) {
+  const refused = (e: unknown) => reply(e instanceof HostError ? e.message : 'failed: ' + ((e as Error).message ?? e));
+  try {
+    void Promise.resolve(run()).catch(refused);
+  } catch (e) {
+    refused(e);
+  }
+}
+
+/** The /project-* commands (the list is COMMANDS in @shapeshift/protocol, shared with the phone). */
+function projectCommands(running: RunningHost): Partial<Record<CommandName, MenuRun>> {
+  const day = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : 'never');
+  const open = async (p: Project, reply: Reply) => {
+    if (p.id === running.status().active) return reply(`already in "${p.name}"`);
+    await running.openProject(p.id, () => reply(`switched to "${p.name}" (${p.dir})`));
+  };
+  return {
+    'project-list': (_args, reply) => {
+      const list = running.projects();
+      const width = Math.max(...list.map((p) => p.name.length));
+      reply(
+        '\n  Projects\n' +
+          list.map((p, i) => `  ${p.id === running.status().active ? '*' : ' '} ${String(i + 1).padStart(2)}  ${p.name.padEnd(width)}  opened ${day(p.openedAt)}  ${p.dir}`).join('\n') +
+          '\n  /project-open <number> switches; /project-new <name> makes a new one.\n',
+      );
+    },
+    'project-new': (args, reply) =>
+      attempt(reply, async () => {
+        await running.createProject(args, (p) => reply(`switched to "${p.name}" (${p.dir})`));
+      }),
+    'project-open': (args, reply) => {
+      if (!args) return reply('which project? Give its number from /project-list');
+      attempt(reply, () => open(running.findProject(args), reply)); // the whole line: names may have spaces
+    },
+    'project-rename': (args, reply) => {
+      const [ref = '', ...name] = args.split(/\s+/);
+      if (!ref) return reply('which project? Give its number from /project-list');
+      attempt(reply, () => {
+        const p = running.findProject(ref);
+        const old = p.name;
+        reply(`renamed "${old}" to "${running.renameProject(p.id, name.join(' ')).name}"`);
+      });
+    },
+    'project-delete': (args, reply) => {
+      if (!args) return reply('which project? Give its number from /project-list');
+      attempt(reply, async () => {
+        const p = running.findProject(args);
+        await running.deleteProject(p.id, (next) => reply(`switched to "${next.name}" (${next.dir})`));
+        reply(`deleted "${p.name}"`);
+      });
+    },
+  };
+}
+
+/** The chat as log lines. `verbose`: also the agent's text as it streams. */
+function chatLogger(log: Log, dir: () => string, verbose: boolean) {
+  let said = '';
+  return (ev: ChatEmit) => {
+    switch (ev.type) {
+      case 'user':
+        said = '';
+        log(`turn ${ev.turn} ← "${ev.text}"`);
+        break;
+      case 'text':
+        said += ev.delta ?? '';
+        if (verbose) process.stdout.write(String(ev.delta));
+        break;
+      case 'tool':
+        log(`   agent: ${ev.name}${ev.path ? ' ' + String(ev.path).replace(dir() + '/', '') : ''}`);
+        break;
+      case 'status':
+        log(`   ${ev.text}${ev.detail ? ' ' + ev.detail.slice(0, 400) : ''}`);
+        break;
+      case 'turn-end':
+        if (said.trim()) log(`   reply: ${said.trim().slice(0, 300)}`);
+        log(
+          `turn ${ev.turn} ${ev.outcome} in ${ev.ms} ms, fixes ${ev.fixes}` +
+            (ev.held?.length ? `, held back: ${ev.held.join(', ')}` : '') +
+            (Object.keys(ev.errors ?? {}).length ? `, errors in: ${Object.keys(ev.errors!).join(', ')}` : '') +
+            `, commit ${String(ev.commit).slice(0, 8)}`,
+        );
+        break;
+      case 'rolled-back':
+        log(`rolled back to ${String(ev.to).slice(0, 8)} (new commit ${String(ev.commit).slice(0, 8)})`);
+        break;
+      case 'error':
+        log(`   error: ${ev.message}`);
+        break;
+    }
+  };
+}
+
+/** What phones report as log lines, with the bytes of code sent per change. */
+function deviceLogger(log: Log) {
+  let bytes = 0;
+  return (e: HostEvent) => {
+    if (e.t === 'code-sent') {
+      bytes += e.bytes;
+      log(`   → ${e.deviceId}: code ${e.hash} (${(e.bytes / 1024).toFixed(1)} KB)`);
+    } else if (e.t === 'event' && ['render-error', 'load-failed', 'code-rejected', 'data-migration-failed', 'rolled-back', 'nav-error'].includes(e.type)) {
+      log(`   device ${e.deviceId}: ${e.type}${e.name ? ' ' + e.name : ''}${e.error ? ': ' + e.error : ''}`);
+    } else if (e.t === 'applied') {
+      const changed = Object.entries(e.results ?? {}).filter(([, r]) => !r.unchanged);
+      if (changed.length) {
+        log(`   device ${e.deviceId} applied: ${changed.map(([n, r]) => `${n}${r.ok ? '' : ' FAILED'}`).join(', ')}; code sent this change: ${bytes} bytes`);
+      }
+      bytes = 0;
+    }
+  };
 }

@@ -15,7 +15,7 @@ const errorNotice = (text: string) => pushItem({ kind: 'notice', id: nextId('n')
 // @shapeshift/protocol, shared with the computer's terminal; the phone runs:
 //   /reset    through its own message to the computer (asks first)
 //   /unpair   here: forget the pairing and delete the app data on this phone (asks first; works offline)
-//   the ones the computer offers (/project-list, -new, -open, -rename): they run there, and what
+//   the ones the computer offers (/project-list, -new, -open, -rename, -delete): they run there, and what
 //             they print shows in the chat
 // Typing "/" lists them above the input (commandSuggestions).
 
@@ -162,14 +162,21 @@ export function undo() {
 }
 
 // ---------- checkpoints ----------
-// The host takes "undo" from the phone (an undo right after an undo is a redo), and tells the
-// phone where that goes (undoId). Going anywhere else needs `rollback { to }` on the host (see
-// the README). Starting fresh is the host's reset, the same as /reset in the chat.
+// The phone can go to any checkpoint of a host with the 'rollback' feature. An older host only takes
+// "undo" (an undo right after an undo is a redo), and tells the phone where that goes (undoId).
+// Starting fresh is the host's reset, the same as /reset in the chat.
+const canRollback = () => getState().hostFeatures.includes('rollback');
+
 export function canGoTo(id: string) {
-  return idle() && id === getState().undoId;
+  const s = getState();
+  return idle() && (canRollback() ? id !== s.currentId : id === s.undoId);
 }
 export function goTo(id: string) {
-  if (canGoTo(id)) undo();
+  if (!canGoTo(id)) return;
+  if (!canRollback()) return undo();
+  dismissToast();
+  update({ progress: { turn: null, step: 'undoing', startedAt: Date.now() } });
+  getClient()?.rollback(id);
 }
 export function canStartFresh() {
   return idle();

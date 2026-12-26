@@ -225,6 +225,12 @@ describe('the end of a turn', () => {
     expect(last()).toMatchObject({ kind: 'notice', tone: 'error', retry: 'add a list' });
   });
 
+  it('an empty balance is said as such', () => {
+    handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
+    handleHostEvent({ type: 'turn-end', turn: 1, outcome: 'failed', error: 'You’re out of Vibe allowance.', errorCode: 'balance' });
+    expect(last()).toMatchObject({ kind: 'notice', tone: 'error', text: expect.stringContaining('balance is empty'), retry: 'add a list' });
+  });
+
   it('a change with errors is kept back, and offers to retry', () => {
     handleHostEvent({ type: 'user', turn: 1, text: 'add a list' });
     handleHostEvent({ type: 'text', turn: 1, delta: 'Added a list.' });

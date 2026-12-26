@@ -10,7 +10,7 @@
 //   - files: which instructions file and skills folder the harness reads in the project
 //   - images: passed with the prompt where the harness takes them (`images: true`); otherwise the
 //     prompt names the files and the agent opens them with its read tool (chat.ts)
-import type { Question, QuestionValue } from '@shapeshift/protocol';
+import type { Question, QuestionValue, TurnErrorCode } from '@shapeshift/protocol';
 
 /** An image the user attached to the message (attachments.ts). */
 export interface PromptImage {
@@ -37,6 +37,8 @@ export interface TurnEnd {
   type: 'turn-end';
   outcome: 'succeeded' | 'failed' | 'interrupted';
   error?: string | undefined;
+  /** Set when the harness says why in a way the host understands. */
+  errorCode?: TurnErrorCode | undefined;
   /** Where the conversation is after this turn, for fork({ upTo }). Opaque; stored in the checkpoint. */
   lastMessageId?: string | undefined;
 }

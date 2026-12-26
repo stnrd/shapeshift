@@ -4,7 +4,7 @@
 //   host   -> device  challenge { nonce, hostId }
 //   device -> host    hello     { v, deviceId, fingerprint, have[], auth: { pairToken } | { mac } }
 //   host   -> device  reject    { reason: 'auth' | 'fingerprint' | 'protocol', ... }   (no retry; protocol: supported[], see olderSide)
-//   host   -> device  welcome   { secret?, busy?, commands? } secret only on first pairing; busy = an agent turn is running
+//   host   -> device  welcome   { secret?, busy?, commands?, features? } secret only on first pairing; busy = an agent turn is running
 //   host   -> device  state     { rev, project, checkpoint, plugins: { name: hash } }   desired state
 //   host   -> device  history   { checkpoints[], current, undo }   the checkpoint list (on connect and every change)
 //   device -> host    need      { hashes[] }       code missing from the device cache
@@ -15,10 +15,12 @@
 //   host   -> device  chat-snapshot { entries[], live? }   the conversation so far, on connect and after a project switch
 //   host   -> device  chat      { type, ... }      chat events as they happen, see ChatEvent
 //   device -> host    undo      roll back the last agent turn
+//   device -> host    rollback  { to }             go to any checkpoint, back or forward (hosts with the 'rollback' feature)
 //   device -> host    stop      stop the running agent turn (what it changed so far is kept, undoable)
 //   device -> host    reset     start from scratch: remove every plugin from the project (undoable)
 //   device -> host    answer    { id, answer }     the user's answer to an open question (chat event 'question')
 //   device -> host    command   { name, args }     a /command typed in the chat bar (one of welcome.commands)
+//   host   -> device  projects-deleted { ids }  the phone deletes these projects' app data; on connect and when it happens
 //   host   -> device  command-reply { name, text }  what the command printed; may come more than once, or later
 //   host   -> device  ping      heartbeat; device answers pong
 //
@@ -135,6 +137,17 @@ export const STUDIO_FINGERPRINT: Fingerprint = {
     .join(","),
 };
 
+/**
+ * Earlier Studio builds the host also accepts: STUDIO_FINGERPRINT as it was in them. A new build
+ * takes days to reach every phone, so list the previous one here when making one, and drop it when
+ * it is hardly used anymore. The agent only uses native modules that every build here has too, so a
+ * module added in the new build becomes available when the older ones are dropped.
+ *
+ * Only list a build that runs what the host compiles now: not one with another React Native
+ * major/minor version or Hermes bytecode, or with a native module whose changed version plugins notice.
+ */
+export const OLDER_STUDIO_BUILDS: readonly Fingerprint[] = [];
+
 /** Plugin name -> content hash of its compiled code. */
 export type PluginSet = Record<string, string>;
 
@@ -166,7 +179,13 @@ export interface Welcome {
    * is typed in the chat bar, next to its own; names it doesn't know are left out.
    */
   commands?: string[];
+  /** What this host can do that older ones can't (HOST_FEATURES). A host from before this field sends none. */
+  features?: string[];
 }
+
+/** 'rollback': takes the `rollback` message. */
+export const HOST_FEATURES = ["rollback"] as const;
+export type HostFeature = (typeof HOST_FEATURES)[number];
 
 export interface State {
   t: "state";
@@ -347,6 +366,9 @@ export interface ChatEventBody {
 /** A message's attached images, by ChatImage.id (the image data isn't sent back). */
 export type ChatImageRef = { id: string };
 
+/** - balance: the model provider says there is no credit left. Trying again doesn't help. */
+export type TurnErrorCode = "balance";
+
 /** How a turn ended: its result, as the chat shows it. */
 export interface TurnEndEntry {
   type: "turn-end";
@@ -355,6 +377,8 @@ export interface TurnEndEntry {
   /** Whether the plugins changed. A turn that only answered or asked something changes nothing. */
   changed: boolean;
   error?: string | undefined;
+  /** Why the turn failed, when the phone has something better to say about it than `error`. */
+  errorCode?: TurnErrorCode | undefined;
   /** The turn's last checkpoint. */
   commit: string;
   summary: Summary;
@@ -416,6 +440,16 @@ export interface CommandReply {
   text: string;
 }
 
+/**
+ * Projects deleted on this host: the phone deletes the app data it keeps for them. Sent when one is
+ * deleted and, for phones that weren't connected then, on every connect. It names the deleted ones,
+ * not the ones left: the phone may also have data of another host's projects.
+ */
+export interface ProjectsDeleted {
+  t: "projects-deleted";
+  ids: string[];
+}
+
 export type HostMessage =
   | Challenge
   | Reject
@@ -426,6 +460,7 @@ export type HostMessage =
   | History
   | ChatSnapshot
   | CommandReply
+  | ProjectsDeleted
   | ChatEvent;
 
 // ---------------- device -> host ----------------
@@ -437,6 +472,8 @@ export interface Hello {
   fingerprint: Fingerprint;
   have: string[];
   auth: { pairToken: string | undefined } | { mac: string };
+  /** What kind of phone this is ("Pixel 9", "iPhone"), to tell phones apart in a list. Optional: older Studios don't send it. */
+  name?: string;
   /** The phone's language as a BCP 47 tag (e.g. "nl-NL"), so the agent writes the app in it. Optional: older Studios don't send it. */
   locale?: string;
 }
@@ -501,6 +538,12 @@ export interface Undo {
   t: "undo";
 }
 
+/** Go to a checkpoint: an id from the `history` message, or ROOT for the empty app. */
+export interface Rollback {
+  t: "rollback";
+  to: string;
+}
+
 /** Stop the running agent turn. The turn ends with outcome 'interrupted' and `stopped`. */
 export interface Stop {
   t: "stop";
@@ -539,6 +582,7 @@ export type DeviceMessage =
   | DeviceEvent
   | ChatMessage
   | Undo
+  | Rollback
   | Stop
   | Reset
   | Answer
@@ -591,6 +635,18 @@ export const COMMANDS = [
   { name: "project-new", args: "<name>", summary: "Make a new, empty project and switch to it", on: "computer", phone: true },
   { name: "project-open", args: "<number|name>", summary: "Switch to a project; the phone switches with it", on: "computer", phone: true },
   { name: "project-rename", args: "<number> <name>", summary: "Rename a project", on: "computer", phone: true },
+  {
+    name: "project-delete",
+    args: "<number|name>",
+    summary: "Delete a project, with its app data on your phones",
+    confirm: {
+      question: "Delete this project?",
+      detail: "Its app, history and chat are deleted from your computer, and its app data from your phones. This can’t be undone.",
+      yes: "Delete",
+    },
+    on: "computer",
+    phone: true,
+  },
   {
     name: "unpair",
     summary: "Forget your computer and delete the app data on this phone",

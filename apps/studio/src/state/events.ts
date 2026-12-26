@@ -22,6 +22,8 @@ export type HostEvent =
       turn: number;
       outcome?: string;
       error?: string;
+      /** 'balance': the model provider says there is no credit left (TurnErrorCode). */
+      errorCode?: string;
       commit?: string;
       /** False when the turn changed no plugins (it only answered or asked something). */
       changed?: boolean;
@@ -207,7 +209,8 @@ function turnEnded(state: StudioState, ev: Extract<HostEvent, { type: 'turn-end'
     update(patch);
     if (kept && !quiet) showToast({ title: t('Stopped'), detail: t('What I changed so far is kept'), undo: true });
   } else if (ev.outcome && ev.outcome !== 'succeeded') {
-    items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('I couldn’t finish that, so your app is unchanged.'), ...retry, at });
+    const text = ev.errorCode === 'balance' ? t('Your AI balance is empty, so I couldn’t finish that. Your apps keep working.') : t('I couldn’t finish that, so your app is unchanged.');
+    items.push({ kind: 'notice', id: nextId('n'), tone: 'error', text, ...retry, at });
     update(patch);
   } else if (failed.length) {
     items.push({
