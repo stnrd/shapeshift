@@ -5,8 +5,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./precheck": "./src/precheck/index.ts"
+    ".": "./src/index.ts"
   },
   "engines": {
     "node": ">=22.18.0"

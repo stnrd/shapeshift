@@ -32,7 +32,7 @@ import { watchCrashes } from './health.ts';
 import { readPluginSet, samePluginSet } from './plugin-set.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
 import type { Host, RollbackResult } from './host.ts';
-import type { PrecheckProblem, PrecheckResult } from '@shapeshift/engine/precheck';
+import type { Build, Problem as BuildProblem } from '@shapeshift/engine';
 
 const INSTRUCTIONS = fileURLToPath(new URL('./agent/AGENTS.md', import.meta.url));
 // AGENTS.md's rule about asking the user, for harnesses with and without a question tool.
@@ -60,8 +60,8 @@ export interface ChatOptions {
   /** How long to wait for connected devices to report a crash of the new version. */
   deviceWaitMs?: number;
   feedback?: Feedback | null;
-  /** e.g. (dir) => precheckProject(dir, ...) */
-  precheck?: ((dir: string) => Promise<Pick<PrecheckResult, 'problems'> & { ms?: { total?: number } }>) | null;
+  /** Builds and checks the project: (dir) => engine.build({ dir, ... }). Without it, plugins are only compiled. */
+  build?: ((dir: string) => Promise<Build>) | null;
   /** Where the conversation is kept. Default: the project's .shapeshift/conversation.jsonl. */
   conversation?: ConversationStore;
   log?: (msg: string) => void;
@@ -88,7 +88,7 @@ export function answerText(q: Question, answer: Record<string, QuestionValue>) {
   return keys.map((k) => `${q.fields.find((x) => x.key === k)?.title ?? k}: ${show(k)}`).join('\n');
 }
 
-export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, precheck = null, conversation: store, log = () => {} }: ChatOptions) {
+export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, feedback = null, build = null, conversation: store, log = () => {} }: ChatOptions) {
   const directory = host.dir;
   // Project instructions (agent/AGENTS.md), in the file the harness reads: AGENTS.md, or CLAUDE.md
   // for Claude Code. The file is ours (the agent only changes plugins/): it's replaced when a new host
@@ -277,14 +277,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
   const lostSession = (heard: boolean) => resumed && !heard && !stopping();
 
   // Pre-checks before anything is pushed: hold = { plugin: [messages] } and structured problems.
-  const pluginOfProblem = (p: PrecheckProblem) => p.plugin ?? String(p.file ?? '').match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
-  async function runPrecheck(): Promise<{ hold: Record<string, string[]>; problems: Problem[] }> {
-    if (!precheck || !existsSync(join(directory, 'plugins'))) return { hold: {}, problems: [] };
+  const pluginOfProblem = (p: BuildProblem) => p.plugin ?? String(p.file ?? '').match(/(?:^|\/)plugins\/([^/]+)\//)?.[1];
+  async function runPrecheck(): Promise<{ build?: Build; hold: Record<string, string[]>; problems: Problem[] }> {
+    if (!build || !existsSync(join(directory, 'plugins'))) return { hold: {}, problems: [] };
     try {
-      const r = await precheck(directory);
+      const r = await build(directory);
       const hold: Record<string, string[]> = {};
       const problems: Problem[] = [];
-      for (const p of r.problems ?? []) {
+      for (const p of r.problems) {
         if (p.kind === 'compile') continue; // the checkpoint reports compile errors itself
         const plugin = pluginOfProblem(p);
         const where = p.file ? `${p.file}${p.line ? ':' + p.line : ''}: ` : '';
@@ -292,8 +292,8 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         problems.push({ source: 'precheck', kind: p.kind, message: p.message, code: p.code, during: p.during, plugin });
         if (plugin) (hold[plugin] ??= []).push(`[${p.kind}] ${msg}`);
       }
-      log(`precheck: ${problems.length} problem(s) in ${r.ms?.total ?? '?'} ms`);
-      return { hold, problems };
+      log(`precheck: ${problems.length} problem(s) in ${r.ms.total} ms`);
+      return { build: r, hold, problems };
     } catch (e) {
       log('precheck failed to run (pushing without it): ' + ((e as Error).stack ?? e));
       return { hold: {}, problems: [] };
@@ -363,13 +363,14 @@ export function createChat({ host, backend, maxFixes = 2, deviceWaitMs = 2500, f
         let end = await runAgent(text, images, locale);
         let summary = summarize(end.reply);
         const checkAndCommit = async (prompt: string) => {
-          if (precheck) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
+          if (build) emit({ type: 'status', turn, phase: 'checking', text: 'Checking…' });
           const pre = await runPrecheck();
           const c = await host.checkpoint({
             turn,
             prompt,
             session: `${backend.name}:${sessionId}`,
             message: end.lastMessageId,
+            build: pre.build,
             hold: pre.hold,
             base,
             title: summary.title,

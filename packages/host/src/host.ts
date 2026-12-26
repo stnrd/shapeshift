@@ -40,7 +40,7 @@ import { saveAttachments, type Attachment } from './attachments.ts';
 import { readCheckpoints, readHistory } from './checkpoints.ts';
 import type { Checkpoint, HistoryResult } from './history.ts';
 import { LOCK_FILE, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
-import { compilePlugin, type CompileOptions, type NativeManifest } from '@shapeshift/engine';
+import { createEngine, type Build, type Engine, type NativeManifest } from '@shapeshift/engine';
 import { sign } from './crypto.ts';
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
@@ -63,10 +63,6 @@ export interface ProjectConfig {
   /** Who the exported app is (shapeshift export). */
   app?: Partial<AppIdentity>;
 }
-
-export type CompileResult =
-  | { ok: true; hash: string; bytes: number; imports: { shared: string[]; native: string[]; bundled: string[] }; files: string[] }
-  | { ok: false; errors: string[]; held?: boolean };
 
 export interface CheckpointResult {
   commit: string;
@@ -114,7 +110,8 @@ export interface HostOptions {
   heartbeatMs?: number;
   /** How long a pairing code works. */
   pairingMs?: number;
-  compileOpts?: CompileOptions;
+  /** Compiles the plugins. Default: a new one. */
+  engine?: Engine;
   /** Reject a device whose Studio build differs from the project's (default). Off: only log it. */
   checkFingerprint?: boolean;
   /** Other Studio builds to accept besides the project's. */
@@ -140,7 +137,7 @@ export async function createHost({
   publicUrl,
   heartbeatMs = 10000,
   pairingMs = PAIRING_MS,
-  compileOpts = {},
+  engine = createEngine(),
   checkFingerprint = true,
   olderBuilds = [],
   log = () => {},
@@ -192,35 +189,18 @@ export async function createHost({
     for (const fn of listeners) fn(e);
   };
   const readLock = () => readPluginSet(dir);
-  const pluginNames = () =>
-    existsSync(join(dir, 'plugins'))
-      ? readdirSync(join(dir, 'plugins'), { withFileTypes: true })
-          .filter((d) => d.isDirectory())
-          .map((d) => d.name)
-          .sort()
-      : [];
-  const entryOf = (name: string) => ['index.tsx', 'index.ts', 'index.jsx', 'index.js'].map((f) => join(dir, 'plugins', name, f)).find(existsSync);
-
-  async function compileAll() {
-    const results: Record<string, CompileResult> = {};
-    for (const name of pluginNames()) {
-      const entry = entryOf(name);
-      if (!entry) {
-        results[name] = { ok: false, errors: [`plugins/${name} has no index.tsx`] };
-        continue;
-      }
-      stats.compiles++;
-      try {
-        const out = await compilePlugin(entry, { ...compileOpts, nativeManifest: config.nativeManifest ?? {} });
-        writeFileSync(join(cacheDir, out.hash + '.js'), out.code);
-        if (out.map) writeFileSync(join(cacheDir, out.hash + '.js.map'), out.map);
-        results[name] = { ok: true, hash: out.hash, bytes: out.bytes, imports: out.imports, files: out.files };
-      } catch (e) {
-        const problems = (e as { problems?: { message: string }[] }).problems;
-        results[name] = { ok: false, errors: problems ? problems.map((p) => p.message) : [String((e as Error).message)] };
-      }
+  /** Keep the compiled code, for phones that need it (`need`) and for rollbacks. */
+  function store(built: Build) {
+    for (const p of Object.values(built.plugins)) {
+      if (!p.ok) continue;
+      writeFileSync(join(cacheDir, p.hash + '.js'), p.code);
+      if (p.map) writeFileSync(join(cacheDir, p.hash + '.js.map'), p.map);
     }
-    return results;
+  }
+  /** Compile the plugins without checking them. */
+  function compileAll() {
+    stats.compiles++;
+    return engine.build({ dir, nativeManifest: config.nativeManifest ?? {}, check: false });
   }
 
   function commit(subject: string, trailers: Record<string, string | number | undefined>) {
@@ -342,7 +322,7 @@ export async function createHost({
     },
 
     /**
-     * End of an agent turn: compile, update the lock for plugins that compiled, commit, push.
+     * End of an agent turn: compile (or take the `build` that was made and checked), update the lock for plugins that compiled, commit, push.
      * Plugins that fail to compile keep their previous version on the device; the errors go back
      * to the agent.
      *
@@ -354,6 +334,7 @@ export async function createHost({
       turn,
       session,
       message,
+      build,
       hold = {},
       base,
       title,
@@ -363,32 +344,39 @@ export async function createHost({
       turn?: number;
       session?: string;
       message?: string | undefined;
+      /** The plugins as they are now, already built (chat.ts): what was checked is what the phones get. */
+      build?: Build | undefined;
       hold?: Record<string, string[]>;
       /** HEAD when the turn started (host.head()); its fix rounds pass the same one. */
       base?: string;
       title?: string;
       summary?: string;
     } = {}): Promise<CheckpointResult> {
-      const results = await compileAll();
-      for (const [name, errs] of Object.entries(hold)) if (results[name]?.ok) results[name] = { ok: false, errors: errs, held: true };
+      const built = build ?? (await compileAll());
+      store(built);
+      const errors: Record<string, string[]> = {};
+      const held = (name: string) => Object.hasOwn(hold, name); // own keys only: a plugin can be named "constructor"
       const lock = readLock();
       const sources = readPluginSources(dir);
       if (existsSync(join(dir, 'plugins'))) git('add', '-A', 'plugins'); // write-tree reads the index
       // Files git ignores (a plugin named "build", with that in the user's global gitignore) run on
       // the phone like any other, so they belong in the checkpoint too.
       const root = join(realpathSync(dir), 'plugins') + sep;
-      const compiled = [...new Set(Object.values(results).flatMap((r) => (r.ok ? r.files : [])))].filter((f) => f.startsWith(root));
+      const compiled = [...new Set(Object.entries(built.plugins).flatMap(([name, p]) => (p.ok && !held(name) ? p.files : [])))].filter((f) => f.startsWith(root));
       if (compiled.length) git('--literal-pathspecs', 'add', '-f', '--', ...compiled.map((f) => join('plugins', f.slice(root.length))));
-      for (const [name, r] of Object.entries(results)) {
-        if (!r.ok) continue;
-        lock[name] = r.hash;
+      for (const [name, p] of Object.entries(built.plugins)) {
+        if (!p.ok || held(name)) {
+          errors[name] = p.ok ? hold[name]! : p.problems.map((x) => x.message);
+          continue;
+        }
+        lock[name] = p.hash;
         try {
           sources[name] = git('write-tree', `--prefix=plugins/${name}/`);
         } catch {
           delete sources[name]; // only export needs it, and that can do without
         }
       }
-      for (const name of Object.keys(lock)) if (!pluginNames().includes(name)) delete lock[name];
+      for (const name of Object.keys(lock)) if (!Object.hasOwn(built.plugins, name)) delete lock[name];
       for (const name of Object.keys(sources)) if (!(name in lock)) delete sources[name];
       writePluginSet(dir, lock);
       writePluginSources(dir, sources);
@@ -401,8 +389,6 @@ export async function createHost({
         'Shapeshift-Summary': summary,
       });
       pushState();
-      const errors: Record<string, string[]> = {};
-      for (const [n, r] of Object.entries(results)) if (!r.ok) errors[n] = r.errors;
       return { commit: sha, lock, errors };
     },
 
@@ -431,7 +417,7 @@ export async function createHost({
       if (app) writeFileSync(configFile, JSON.stringify({ ...(JSON.parse(readFileSync(configFile, 'utf8')) as ProjectConfig), app }, null, 2) + '\n');
       const lock = readLock();
       const missing = Object.values(lock).filter((h) => !existsSync(join(cacheDir, h + '.js')));
-      if (missing.length) await compileAll(); // cache was cleared: rebuild from the restored sources
+      if (missing.length) store(await compileAll()); // cache was cleared: rebuild from the restored sources
       const sha = commit(`rollback to ${cp.commit.slice(0, 8)}: ${cp.subject}`, {
         'Shapeshift-Rollback-To': cp.commit,
         'Shapeshift-Session': cp.session,

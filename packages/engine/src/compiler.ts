@@ -18,19 +18,12 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { contentHash } from './hash.ts';
+import type { Problem } from './problem.ts';
 
 export const DEFAULT_SHARED = ['react', 'react/jsx-runtime', 'react-native', 'cordis', '@shapeshift/runtime'];
 
 /** Native modules in the Studio binary: name -> version. */
 export type NativeManifest = Record<string, string>;
-
-export interface Problem {
-  kind: string;
-  message: string;
-  module?: string;
-  importer?: string;
-  file?: string | undefined;
-}
 
 /** Package name from a bare specifier: '@scope/pkg/sub' -> '@scope/pkg', 'pkg/sub' -> 'pkg'. */
 export function packageName(spec: string) {
