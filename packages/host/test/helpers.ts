@@ -3,15 +3,15 @@
 import type { ChatEvent, ChatSnapshot, CommandReply, History } from '@shapeshift/protocol';
 import { createDeviceClient, createRuntime, type DeviceStore } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import TestRenderer from 'react-test-renderer';
 import type { AgentBackend, AgentEvent, PromptImage } from '../src/agent/backend.ts';
-import type { Host, HostEvent, ProjectConfig } from '../src/host.ts';
+import type { Host, HostEvent } from '../src/host.ts';
+
+// Throwaway projects, with the plugin fixtures: the engine's tests use the same ones.
+export { makeProject, removeProjects } from '../../engine/test/project.ts';
 
 export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,44 +25,6 @@ export async function waitFor(fn: () => unknown, ms = 4000) {
     await sleep(10);
   }
   return false;
-}
-
-const projects: string[] = [];
-/** Remove every project made by this test file (call from afterAll). */
-export const removeProjects = () => {
-  for (const w of projects.splice(0)) rmSync(w, { recursive: true, force: true });
-};
-
-/**
- * A new project with shapeshift.json, and the fake npm packages the fixtures import:
- * tiny-format (pure JS), fake-haptics and fake-camera (native: they have an ios/ folder).
- */
-export function makeProject(config: ProjectConfig = { fingerprint: { runtime: 'studio-0.1' } }) {
-  const dir = mkdtempSync(join(tmpdir(), 'shapeshift-test-'));
-  projects.push(dir);
-  writeFileSync(join(dir, 'shapeshift.json'), JSON.stringify(config));
-  const pkg = (name: string, main: string, native = false) => {
-    const p = join(dir, 'node_modules', name);
-    mkdirSync(native ? join(p, 'ios') : p, { recursive: true });
-    writeFileSync(join(p, 'package.json'), JSON.stringify({ name, version: '1.0.0', main: 'index.js' }));
-    writeFileSync(join(p, 'index.js'), main);
-  };
-  pkg('tiny-format', 'exports.reps = (n) => n === 1 ? "1 rep" : n + " reps"\n');
-  pkg('fake-haptics', 'module.exports = {}\n', true);
-  pkg('fake-camera', 'module.exports = {}\n', true);
-  return {
-    dir,
-    /** Write plugins/<name>/index.tsx from source text. */
-    write(name: string, source: string) {
-      mkdirSync(join(dir, 'plugins', name), { recursive: true });
-      writeFileSync(join(dir, 'plugins', name, 'index.tsx'), source);
-    },
-    /** Copy a fixture file to plugins/<name>/index.tsx. */
-    copy(name: string, fixturePath: string) {
-      mkdirSync(join(dir, 'plugins', name), { recursive: true });
-      cpSync(fixture(fixturePath), join(dir, 'plugins', name, 'index.tsx'));
-    },
-  };
 }
 
 /** A scripted agent: each prompt runs the next step (which edits files like an agent would). */

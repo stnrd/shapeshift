@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
-import { precheckProject } from '../src/precheck/index.ts';
+import { precheckProject } from '@shapeshift/engine/precheck';
 import { fakeBackend, makeProject, memoryStore, quietConsoleError, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text, View } from 'react-native'

@@ -8,6 +8,8 @@
 //   missing native a native module NOT in the binary -> compile error (tier 3, needs a rebuild)
 //   native subpath 'pkg/sub' of a native module -> compile error (the Studio only provides 'pkg')
 
+// Referenced, so packages that import the engine find it too.
+/// <reference path="./babel-plugins.d.ts" />
 import { transformAsync } from '@babel/core';
 import blockScoping from '@babel/plugin-transform-block-scoping';
 import { build, type BuildResult, type Plugin as EsbuildPlugin } from 'esbuild';
@@ -15,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { contentHash } from './crypto.ts';
+import { contentHash } from './hash.ts';
 
 export const DEFAULT_SHARED = ['react', 'react/jsx-runtime', 'react-native', 'cordis', '@shapeshift/runtime'];
 

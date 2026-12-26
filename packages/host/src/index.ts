@@ -1,5 +1,5 @@
-// The host side of Shapeshift (Node): the device link server with git checkpoints, the plugin
-// compiler, the pre-checks, the chat bridge to a coding agent, crash feedback and the CLI.
+// The host side of Shapeshift (Node): the device link server with git checkpoints, the chat bridge
+// to a coding agent, crash feedback and the CLI. The compiler and pre-checks are in packages/engine.
 export { createHost, type CheckpointResult, type Host, type HostEvent, type HostOptions, type Phone, type ProjectConfig, type RollbackResult } from './host.ts';
 export { readCheckpoints, readHistory } from './checkpoints.ts';
 export { checkpointHistory, type Checkpoint, type HistoryResult } from './history.ts';
@@ -8,6 +8,7 @@ export { openProjects, prepareProject, type Project, type Projects } from './pro
 export {
   CompileError,
   compilePlugin,
+  contentHash,
   DEFAULT_SHARED,
   ImportError,
   isNativePackage,
@@ -17,8 +18,8 @@ export {
   type CompileOptions,
   type NativeManifest,
   type Pipeline,
-} from './compiler.ts';
-export { contentHash, sign } from './crypto.ts';
+} from '@shapeshift/engine';
+export { sign } from './crypto.ts';
 export { createFeedback, errorTemplate, rnApis, signatureOf, summarize, type Feedback, type FeedbackProblem, type FeedbackReport } from './feedback.ts';
 export type { AgentBackend, AgentEvent, AgentFiles, AgentModel, BackendOptions, TurnEnd } from './agent/backend.ts';
 export { createOpenCodeBackend } from './agent/opencode.ts';

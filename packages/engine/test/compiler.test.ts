@@ -2,7 +2,7 @@
 import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CompileError, compilePlugin, ImportError, lowerHelpersForHermes } from '../src/compiler.ts';
-import { makeProject, removeProjects } from './helpers.ts';
+import { makeProject, removeProjects } from './project.ts';
 import { join } from 'node:path';
 
 const nativeManifest = { 'fake-haptics': '14.0.0' }; // "what is in this Studio binary"

@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkIdentity, exportProject, type AppIdentity } from '@shapeshift/export';
-import { compilePlugin } from './compiler.ts';
+import { compilePlugin } from '@shapeshift/engine';
 import type { ProjectConfig } from './host.ts';
 import { openProjects } from './projects.ts';
 

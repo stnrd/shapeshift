@@ -1,4 +1,4 @@
-// Compiles the demo's plugins (demo/plugins) into src/demo/bundles.generated.ts, with the host's
+// Compiles the demo's plugins (demo/plugins) into src/demo/bundles.generated.ts, with the engine's
 // compiler: the same code the host would send to the phone. Run it after changing a plugin here,
 // the compiler or the plugin API:
 //
@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compilePlugin } from '../../../packages/host/src/compiler.ts';
+import { compilePlugin } from '../../../packages/engine/src/index.ts';
 import { NATIVE_MODULES } from '../../../packages/protocol/src/index.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));

@@ -32,7 +32,7 @@ import { watchCrashes } from './health.ts';
 import { readPluginSet, samePluginSet } from './plugin-set.ts';
 import { signatureOf, type Feedback, type FeedbackProblem } from './feedback.ts';
 import type { Host, RollbackResult } from './host.ts';
-import type { PrecheckProblem, PrecheckResult } from './precheck/types.ts';
+import type { PrecheckProblem, PrecheckResult } from '@shapeshift/engine/precheck';
 
 const INSTRUCTIONS = fileURLToPath(new URL('./agent/AGENTS.md', import.meta.url));
 // AGENTS.md's rule about asking the user, for harnesses with and without a question tool.
