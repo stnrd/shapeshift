@@ -1,4 +1,4 @@
-/** Something wrong with the code, from the compiler or a check. No Node APIs: the smoke runner uses it too. */
+/** Something wrong with the code, from the compiler or a check. No Node APIs in this file: the test render uses it too. */
 export interface Problem {
   /** 'type', 'render', 'raw-text', 'not-installed', 'syntax', ... */
   kind: string;
@@ -13,4 +13,14 @@ export interface Problem {
   during?: string;
   module?: string;
   importer?: string;
+}
+
+/** What the test render reports. */
+export interface TestRender {
+  ok: boolean;
+  problems: Problem[];
+  /** Slot -> visible text, after the first render and after the interactions. */
+  screens: Record<string, string>;
+  nativeCalls: string[];
+  ms: number;
 }

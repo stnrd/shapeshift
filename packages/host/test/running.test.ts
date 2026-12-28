@@ -1,6 +1,7 @@
 // startHost() (serve.ts), the host as a program drives it: with fake-pi as the coding agent and a
 // phone connected. cli.test.ts covers the same through the terminal.
-import { NATIVE_MODULES, ROOT, STUDIO_FINGERPRINT } from '@shapeshift/protocol';
+import { ROOT } from '@shapeshift/protocol';
+import { NATIVE_MODULES, STUDIO_FINGERPRINT } from '@shapeshift/target-react-native/native';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -1,6 +1,6 @@
 // The native files generated from the capability table: which packages an app
 // keeps, its Info.plist, usage strings, xcconfig, Android manifest and properties.
-import { NATIVE_MODULES, NATIVE_PACKAGES, STUDIO_FINGERPRINT, type NativePackage } from '@shapeshift/protocol';
+import { NATIVE_MODULES, NATIVE_PACKAGES, STUDIO_FINGERPRINT, type NativePackage } from '@shapeshift/target-react-native/native';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

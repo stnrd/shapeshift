@@ -19,7 +19,7 @@ export interface RuntimeOptions {
   cordis: typeof CordisModule;
   /**
    * Native modules in the Studio binary, by package name. Callers check theirs against
-   * NATIVE_MODULES (`satisfies Record<NativeModuleId, unknown>`) so none is forgotten.
+   * NATIVE_MODULES of target-react-native (`satisfies Record<NativeModuleId, unknown>`) so none is forgotten.
    */
   native?: Record<string, unknown>;
   storage?: DataBackend;

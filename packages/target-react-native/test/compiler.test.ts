@@ -1,11 +1,14 @@
 // The plugin compiler and its import guard. Ported from the spike's test/compile.mjs.
-import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
-import { CompileError, compilePlugin, ImportError, lowerHelpersForHermes } from '../src/compiler.ts';
+import { CompileError, createEngine, ImportError } from '@shapeshift/engine';
+import { reactNative } from '../src/index.ts';
+import { NATIVE_MODULES } from '../src/native.ts';
+import { lowerHelpersForHermes } from '../src/transform.ts';
 import { makeProject, removeProjects } from './project.ts';
 import { join } from 'node:path';
 
 const nativeManifest = { 'fake-haptics': '14.0.0' }; // "what is in this Studio binary"
+const compilePlugin = createEngine({ target: reactNative }).compile;
 const ws = makeProject();
 const compile = (fixture: string) => {
   ws.copy(fixture, `plugins/${fixture}.tsx`);

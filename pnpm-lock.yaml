@@ -33,6 +33,9 @@ importers:
       '@shapeshift/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@shapeshift/target-react-native':
+        specifier: workspace:*
+        version: link:../../packages/target-react-native
       cordis:
         specifier: ^4.0.0-rc.12
         version: 4.0.0-rc.12
@@ -151,55 +154,13 @@ importers:
 
   packages/engine:
     dependencies:
-      '@babel/core':
-        specifier: 7.29.7
-        version: 7.29.7
-      '@babel/plugin-transform-block-scoping':
-        specifier: 7.29.12
-        version: 7.29.12(@babel/core@7.29.7)
-      '@react-native/babel-preset':
-        specifier: 0.88.1
-        version: 0.88.1(@babel/core@7.29.7)
-      '@shapeshift/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@shapeshift/runtime':
-        specifier: workspace:*
-        version: link:../runtime
-      '@types/react':
-        specifier: ^19.3.0
-        version: 19.3.0
-      babel-plugin-transform-flow-enums:
-        specifier: 0.0.2
-        version: 0.0.2(@babel/core@7.29.7)
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      flow-parser:
-        specifier: 0.327.0
-        version: 0.327.0
-      react:
-        specifier: 19.3.0
-        version: 19.3.0
-      react-native:
-        specifier: 0.88.1
-        version: 0.88.1(@babel/core@7.29.7)(@react-native-community/cli@20.2.0(typescript@7.0.2))(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0)
-      react-native-worklets:
-        specifier: 0.13.1
-        version: 0.13.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native-community/cli@20.2.0(typescript@7.0.2))(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
-      react-test-renderer:
-        specifier: 19.3.0
-        version: 19.3.0(react@19.3.0)
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
     devDependencies:
-      '@types/babel__core':
-        specifier: ^7.20.5
-        version: 7.20.5
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -212,6 +173,9 @@ importers:
       '@shapeshift/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@shapeshift/target-react-native':
+        specifier: workspace:*
+        version: link:../target-react-native
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -237,6 +201,9 @@ importers:
       '@shapeshift/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@shapeshift/target-react-native':
+        specifier: workspace:*
+        version: link:../target-react-native
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -309,6 +276,67 @@ importers:
       react-test-renderer:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2)(yaml@2.9.1))
+
+  packages/target-react-native:
+    dependencies:
+      '@babel/core':
+        specifier: 7.29.7
+        version: 7.29.7
+      '@babel/plugin-transform-block-scoping':
+        specifier: 7.29.12
+        version: 7.29.12(@babel/core@7.29.7)
+      '@react-native/babel-preset':
+        specifier: 0.88.1
+        version: 0.88.1(@babel/core@7.29.7)
+      '@shapeshift/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@shapeshift/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@shapeshift/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      babel-plugin-transform-flow-enums:
+        specifier: 0.0.2
+        version: 0.0.2(@babel/core@7.29.7)
+      cordis:
+        specifier: 4.0.0-rc.12
+        version: 4.0.0-rc.12
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      flow-parser:
+        specifier: 0.327.0
+        version: 0.327.0
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-native:
+        specifier: 0.88.1
+        version: 0.88.1(@babel/core@7.29.7)(@react-native-community/cli@20.2.0(typescript@7.0.2))(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0)
+      react-native-worklets:
+        specifier: 0.13.1
+        version: 0.13.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native-community/cli@20.2.0(typescript@7.0.2))(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
+      react-test-renderer:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+    devDependencies:
+      '@types/babel__core':
+        specifier: ^7.20.5
+        version: 7.20.5
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

@@ -1,5 +1,5 @@
 // The native files that differ per app, generated from the capability table (NATIVE_PACKAGES in
-// @shapeshift/protocol) and the app's identity.
+// @shapeshift/target-react-native/native) and the app's identity.
 //
 // Autolinking already turns package.json into the Gradle and CocoaPods dependencies, so the table
 // mainly decides which native packages stay in package.json (selectPackages). What's generated is
@@ -12,7 +12,7 @@
 // Every output path carries the target, so one project can hold both (the Studio's Export
 // build configuration and flavor). Nothing here touches project.pbxproj or build.gradle:
 // those read the generated xcconfig and properties.
-import { NATIVE_PACKAGES, type NativePackage } from '@shapeshift/protocol';
+import { NATIVE_PACKAGES, type NativePackage } from '@shapeshift/target-react-native/native';
 
 export type NativeTarget = 'studio' | 'export';
 

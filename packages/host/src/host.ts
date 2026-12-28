@@ -41,6 +41,7 @@ import { readCheckpoints, readHistory } from './checkpoints.ts';
 import type { Checkpoint, HistoryResult } from './history.ts';
 import { LOCK_FILE, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
 import { createEngine, type Build, type Engine, type NativeManifest } from '@shapeshift/engine';
+import { reactNative } from '@shapeshift/target-react-native';
 import { sign } from './crypto.ts';
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
@@ -137,7 +138,7 @@ export async function createHost({
   publicUrl,
   heartbeatMs = 10000,
   pairingMs = PAIRING_MS,
-  engine = createEngine(),
+  engine = createEngine({ target: reactNative }),
   checkFingerprint = true,
   olderBuilds = [],
   log = () => {},

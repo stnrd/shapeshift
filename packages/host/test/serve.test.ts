@@ -18,6 +18,7 @@ import { WebSocketServer } from 'ws';
 import { createChat, type Chat } from '../src/chat.ts';
 import { createHost, type Host } from '../src/host.ts';
 import { createEngine } from '@shapeshift/engine';
+import { reactNative } from '@shapeshift/target-react-native';
 import { fakeBackend, makeProject, memoryStore, quietConsoleError, removeProjects, sleep, startPhone, waitFor } from './helpers.ts';
 
 const screen = (title: string) => `import { Text, View } from 'react-native'
@@ -44,7 +45,7 @@ let restore: () => void;
 beforeAll(async () => {
   restore = quietConsoleError(/react-test-renderer is deprecated|The above error/);
   host = await createHost({ dir: ws.dir, heartbeatMs: 150, publicUrl: 'ws://localhost:9999' });
-  chat = createChat({ host, backend, deviceWaitMs: 600, build: (dir) => createEngine().build({ dir }) });
+  chat = createChat({ host, backend, deviceWaitMs: 600, build: (dir) => createEngine({ target: reactNative }).build({ dir }) });
   chat.attach();
   phone = startPhone({ healthMs: 100, deadMs: 600, rn: { View: 'View', Text: 'Text' } });
   url = `ws://127.0.0.1:${host.port}`;

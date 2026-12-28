@@ -1,15 +1,16 @@
 // Pre-checks on Node: type check + render/interaction smoke test with the real React Native JS,
 // over plugins that are each broken in one specific way, plus a large plugin that must pass (no
 // false alarms). Ported from the spike's test/precheck.mjs.
-import { NATIVE_MODULES } from '@shapeshift/protocol';
 import { build } from 'esbuild';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createEngine, type Build, type BuildOptions } from '../src/index.ts';
+import { createEngine, type Build, type BuildOptions } from '@shapeshift/engine';
+import { reactNative } from '../src/index.ts';
+import { NATIVE_MODULES } from '../src/native.ts';
 import { makeProject, removeProjects } from './project.ts';
 
-const engine = createEngine();
+const engine = createEngine({ target: reactNative });
 const precheckProject = (dir: string, options: Omit<BuildOptions, 'dir'> = {}) => engine.build({ dir, ...options });
 const run = (name: string, fixturePath = `precheck/${name}.tsx`) => {
   const ws = makeProject();

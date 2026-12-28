@@ -1,11 +1,11 @@
 // Builds the pre-check bundle (build/rn-host.js, see entry.ts): React, the real react-native JS with
 // the native boundary mocked, react-test-renderer, cordis, @shapeshift/runtime and the smoke runner.
-// One artifact, run unchanged on Node (worker.ts) and on the Hermes CLI.
+// One artifact, run unchanged on Node (packages/engine/src/worker.ts) and on the Hermes CLI.
 import { transformAsync } from '@babel/core';
 import { build, type Plugin as EsbuildPlugin } from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -90,6 +90,20 @@ export async function buildRnHost({ outfile = DEFAULT_BUNDLE, dev = true } = {})
   });
   const bytes = Object.values(result.metafile.outputs)[0]!.bytes;
   return { outfile, bytes, babelFiles, ms: Date.now() - t0, inputs: Object.keys(result.metafile.inputs).length };
+}
+
+const RUNTIME_SRC = dirname(fileURLToPath(import.meta.resolve('@shapeshift/runtime')));
+const filesIn = (dir: string) => readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => join(dir, d.name));
+
+/**
+ * The bundle depends on the Studio's react-native version and on the runtime, so in production it
+ * is built once per Studio release. Here: rebuilt when a runtime or pre-check source is newer.
+ */
+export async function ensureBundle(outfile = DEFAULT_BUNDLE) {
+  const built = existsSync(outfile) ? statSync(outfile).mtimeMs : 0;
+  const sources = [...filesIn(RUNTIME_SRC), here('./smoke.ts'), here('./entry.ts'), here('./build.ts'), ...filesIn(here('./native'))];
+  if (sources.some((f) => statSync(f).mtimeMs > built)) await buildRnHost({ outfile });
+  return outfile;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(await buildRnHost());

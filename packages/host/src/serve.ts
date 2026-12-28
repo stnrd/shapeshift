@@ -6,8 +6,10 @@
 //
 // The host serves one project (app) at a time. Each project has its own agent: a switch closes it and
 // starts one in the new project. What can't be done throws a HostError (errors.ts).
-import { NATIVE_MODULES, OLDER_STUDIO_BUILDS, ROOT, STUDIO_FINGERPRINT, type Fingerprint, type History } from '@shapeshift/protocol';
+import { ROOT, type Fingerprint, type History } from '@shapeshift/protocol';
 import { createEngine } from '@shapeshift/engine';
+import { reactNative } from '@shapeshift/target-react-native';
+import { NATIVE_MODULES, OLDER_STUDIO_BUILDS, STUDIO_FINGERPRINT } from '@shapeshift/target-react-native/native';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -126,7 +128,7 @@ export async function startHost({
   const firstDir = only ? resolve(only) : projects!.active().dir;
   prepare(firstDir);
 
-  const engine = createEngine();
+  const engine = createEngine({ target: reactNative });
   let build: NonNullable<ChatOptions['build']> | null = null;
   if (withPrecheck) {
     const t = Date.now();

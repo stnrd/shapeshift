@@ -7,7 +7,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkIdentity, exportProject, type AppIdentity } from '@shapeshift/export';
-import { compilePlugin } from '@shapeshift/engine';
+import { createEngine } from '@shapeshift/engine';
+import { reactNative } from '@shapeshift/target-react-native';
 import type { ProjectConfig } from './host.ts';
 import { openProjects } from './projects.ts';
 
@@ -83,6 +84,7 @@ export async function exportCommand(args: string[]) {
     }
 
     const out = resolve(opt.out ?? `${app.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'app'}-export`);
+    const engine = createEngine({ target: reactNative });
     const result = await exportProject({
       project: dir,
       ...(opt.checkpoint ? { checkpoint: opt.checkpoint } : {}),
@@ -90,7 +92,7 @@ export async function exportCommand(args: string[]) {
       app,
       repo: REPO,
       imports: async (entry) => {
-        const { imports, files } = await compilePlugin(entry, { nativeManifest: config.nativeManifest ?? {} });
+        const { imports, files } = await engine.compile(entry, { nativeManifest: config.nativeManifest ?? {} });
         return { ...imports, files };
       },
     });

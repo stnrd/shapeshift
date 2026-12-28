@@ -3,8 +3,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 
-# Built by the engine at run time (pre-check bundle)
-packages/engine/build/
+# Built at run time (pre-check bundle)
+packages/target-react-native/build/
 
 # Confidential planning notes, kept out of git
 /docs/

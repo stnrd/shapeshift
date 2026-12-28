@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exportProject, findStudioCode, type AppIdentity, type ExportResult } from '@shapeshift/export';
-import { NATIVE_MODULES } from '@shapeshift/protocol';
-import { compilePlugin } from '@shapeshift/engine';
+import { reactNative } from '@shapeshift/target-react-native';
+import { NATIVE_MODULES } from '@shapeshift/target-react-native/native';
+import { createEngine } from '@shapeshift/engine';
 import { createHost } from '../src/host.ts';
 import { makeProject, removeProjects } from './helpers.ts';
 
@@ -32,7 +33,7 @@ const newOut = () => {
   return d;
 };
 const imports = async (entry: string) => {
-  const compiled = await compilePlugin(entry, { nativeManifest });
+  const compiled = await createEngine({ target: reactNative }).compile(entry, { nativeManifest });
   return { ...compiled.imports, files: compiled.files };
 };
 const run = (out = newOut(), app = APP, dir = project.dir) => exportProject({ project: dir, out, app, repo: REPO, imports });
