@@ -21,6 +21,7 @@ it('imports only its own files, Node, esbuild and TypeScript', () => {
     'node:crypto',
     'node:fs',
     'node:module',
+    'node:os', // the folder for temporary files
     'node:path',
     'node:url',
     'node:worker_threads',

@@ -1,4 +1,4 @@
-// Pre-check 1: type check the project plugins against the types of what the app provides (the
+// Pre-check 1: type check the project plugins (or a card, see card.ts) against the types of what the app provides (the
 // target's: the real React Native types and the plugin API).
 // Uses TypeScript 7 (the native tsc). Settings aim at real bugs, not style: strict null checks on,
 // implicit any allowed (agents write `ctx: any` a lot).
@@ -12,7 +12,7 @@ import type { Target } from './target.ts';
 const require = createRequire(import.meta.url);
 const TSC = join(dirname(require.resolve('typescript/package.json')), 'bin/tsc');
 
-export async function typecheck(projectDir: string, types: ReturnType<Target['types']>) {
+export async function typecheck(projectDir: string, types: ReturnType<Target['types']>, include = ['plugins/**/*.ts', 'plugins/**/*.tsx']) {
   const project = resolve(projectDir);
   const dir = join(project, '.shapeshift/types');
   mkdirSync(dir, { recursive: true });
@@ -44,7 +44,7 @@ export async function typecheck(projectDir: string, types: ReturnType<Target['ty
           tsBuildInfoFile: join(dir, 'tsbuildinfo'),
         },
         files: ['shapeshift-env.d.ts'],
-        include: [join(project, 'plugins/**/*.ts'), join(project, 'plugins/**/*.tsx')],
+        include: include.map((glob) => join(project, glob)),
       },
       null,
       2,

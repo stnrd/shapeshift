@@ -22,8 +22,15 @@ export interface Target {
     /** Module name -> its declarations, for the modules the app provides (tsconfig `paths`). */
     paths: Record<string, string[]>;
   };
+  /** For cards (card.ts), when the target can show them. */
+  card?: {
+    /** A .d.ts file with what the runtime offers a card. */
+    env: string;
+    /** The plugin (TSX) that shows the default export of `source` as the card `name`. Its props are the global type CardProps. */
+    entry(name: string, source: string): string;
+  };
   /**
-   * For the test render: a script that sets globalThis.ShapeshiftPrecheck.precheck({ plugins }), which
+   * For the test render: a script that sets globalThis.ShapeshiftPrecheck.precheck(TestInput), which
    * resolves to a TestRender (problem.ts). Made when it's missing or old, which can take a while.
    */
   testBundle(): Promise<string>;
