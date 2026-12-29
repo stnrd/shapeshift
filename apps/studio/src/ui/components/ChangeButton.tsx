@@ -112,6 +112,8 @@ export function ChangeButton({ s }: { s: StudioState }) {
   const offline = s.link !== 'connected';
   const waiting = s.progress?.step === 'waiting';
   const working = !!s.progress && !waiting;
+  const previewLabel = s.previewPlatform === 'ios' ? t('iOS preview') : s.previewPlatform === 'android' ? t('Android preview') : null;
+  const label = waiting ? t('Question for you') : working ? t('Working…') : (previewLabel ?? t('Change'));
   return (
     <Animated.View
       entering={ZoomIn.duration(220)}
@@ -130,7 +132,7 @@ export function ChangeButton({ s }: { s: StudioState }) {
           accessibilityHint={t('Long-press to move the button')}
           testID="change-button">
           {working ? <ActivityIndicator size="small" color={color.accent} /> : <Spark size={15} />}
-          <Text style={type.smallStrong}>{waiting ? t('Question for you') : working ? t('Working…') : t('Change')}</Text>
+          <Text style={type.smallStrong}>{label}</Text>
           {offline ? <View style={styles.dot} /> : null}
         </Pressable>
       </GestureDetector>

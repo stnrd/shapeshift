@@ -25,6 +25,7 @@ import { allowAi, attachImages, clearOutbox, commandSuggestions, isCommand, need
 import { tShared } from '../../i18n';
 import { color, radius, space, type } from '../../theme';
 import { sentPictureSize } from './sent-picture-size';
+import { PlatformPreview } from './PlatformPreview';
 import { Markdown } from '../markdown/Markdown';
 import { useDraft } from './DraftContext';
 import { AgentMessage, AiConsentDialog, ArrowUp, Button, Card, ChangeCard, Chip, Cross, Picture, Plus, ProgressCard, QuestionCard, Spark, Stop } from '../components';
@@ -123,6 +124,8 @@ export function ChatView({ s, onPair }: { s: StudioState; onPair: () => void }) 
           <Text style={[type.smallStrong, styles.pairAgain]}>{t('Pair again')}</Text>
         </Pressable>
       ) : null}
+
+      <PlatformPreview s={s} />
 
       <ScrollView ref={scroll} style={styles.list} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
         {s.items.length === 0 && !busy ? (

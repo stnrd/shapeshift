@@ -50,4 +50,30 @@ describe('loader', () => {
     expect(rt.loader.current.get('workouts')?.hash).toBe('h1');
     expect(text()).toBe('good');
   });
+
+  it('reloads without emitting events when silent', async () => {
+    const { rt, events, load } = await boot();
+    await load('workouts', good, 'h1');
+    const count = rt.loader.events.length;
+    const result = await load('workouts', good, 'h1', { silent: true });
+    expect(result.ok).toBe(true);
+    expect(rt.loader.events).toHaveLength(count);
+    expect(events('loaded')).toHaveLength(1);
+  });
+
+  it('keeps the previous plugin and emits nothing when a silent reload fails', async () => {
+    const { rt, load } = await boot();
+    await load('workouts', good, 'h1');
+    const ui = (rt.root as unknown as { ui: { subscribe(fn: () => void): () => void; snapshot(s: string): { fiber: never }[] } }).ui;
+    const stop = ui.subscribe(() => {
+      stop();
+      const newest = ui.snapshot('screen:home').at(-1)!;
+      queueMicrotask(() => rt.loader.reportError(newest.fiber, new TypeError("'19.3.0' is not a function")));
+    });
+    const count = rt.loader.events.length;
+    const result = await quietly(() => load('workouts', broken, 'h2', { silent: true }));
+    expect(result.ok).toBe(false);
+    expect(rt.loader.current.get('workouts')?.hash).toBe('h1');
+    expect(rt.loader.events).toHaveLength(count);
+  });
 });

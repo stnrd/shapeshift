@@ -11,6 +11,7 @@ import { deviceLocale, t } from '../i18n';
 import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
 import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from './events';
+import { withPlatformPreview, type PreviewOS, type PreviewPlatform } from './preview-platform';
 import { dismissToast, getState, nextId, pushItem, resetState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
@@ -34,14 +35,62 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
 
 // The shared modules plugins get through require(): one React, one React Native, one Cordis, and
 // the native modules in this binary (platform/native.ts).
+const DEVICE_OS: PreviewOS = ReactNative.Platform.OS === 'android' ? 'android' : 'ios';
+const previewOS = (): PreviewOS => {
+  const selected = getState().previewPlatform ?? 'device';
+  return selected === 'device' ? DEVICE_OS : selected;
+};
+const pluginReactNative = withPlatformPreview(ReactNative, previewOS);
+
 export const runtime: Runtime = (hot.runtime ??= createRuntime({
   React,
   jsxRuntime,
-  ReactNative,
+  ReactNative: pluginReactNative,
   cordis,
   native: nativeModules,
   storage: dataBackend,
 }));
+
+type PluginVersion = { name: string; code: string; hash: string };
+
+async function reloadForPreview(plugins: PluginVersion[]) {
+  const loaded: PluginVersion[] = [];
+  for (const plugin of plugins) {
+    if (runtime.loader.current.get(plugin.name)?.hash !== plugin.hash) return { ok: false, loaded };
+    try {
+      const result = await runtime.loader.load(plugin.name, plugin.code, plugin.hash, { silent: true });
+      if (!result.ok) return { ok: false, loaded };
+    } catch {
+      return { ok: false, loaded };
+    }
+    loaded.push(plugin);
+  }
+  return { ok: true, loaded };
+}
+
+async function changePreview(next: PreviewPlatform): Promise<boolean> {
+  const previous = getState().previewPlatform ?? 'device';
+  if (previous === next) return true;
+  const plugins = [...runtime.loader.current].map(([name, plugin]) => ({ name, code: plugin.code, hash: plugin.hash }));
+  update({ previewPlatform: next });
+  const result = await reloadForPreview(plugins);
+  if (result.ok) return true;
+  update({ previewPlatform: previous });
+  await reloadForPreview(result.loaded);
+  showToast({ title: t('That preview didn’t work. Your app is unchanged.'), undo: false });
+  return false;
+}
+
+let previewQueue: Promise<void> = Promise.resolve();
+
+export function previewAppAs(next: PreviewPlatform): Promise<boolean> {
+  const result = previewQueue.then(() => changePreview(next));
+  previewQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
 
 export const getClient = () => hot.client ?? null;
 

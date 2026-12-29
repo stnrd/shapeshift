@@ -42,10 +42,10 @@ export async function boot(storage?: DataBackend) {
     });
   const has = (testID: string) => r.root.findAll((n) => n.props.testID === testID).length > 0;
   const events = (type: string) => rt.loader.events.filter((e) => e.type === type);
-  const load = async (name: string, code: string, hash: string = name) => {
+  const load = async (name: string, code: string, hash: string = name, options?: { silent?: boolean }) => {
     let result!: Awaited<ReturnType<typeof rt.loader.load>>;
     await act(async () => {
-      result = await rt.loader.load(name, code, hash);
+      result = await rt.loader.load(name, code, hash, options);
     });
     return result;
   };

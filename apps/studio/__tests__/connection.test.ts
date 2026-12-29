@@ -2,8 +2,8 @@
 // the client itself and the phone's storage replaced.
 import * as ReactNative from 'react-native';
 import type { DeviceClientOptions } from '@shapeshift/runtime';
-import { runtime, startStudio } from '../src/state/connection';
-import { getState } from '../src/state/store';
+import { previewAppAs, runtime, startStudio } from '../src/state/connection';
+import { dismissToast, getState } from '../src/state/store';
 
 let mockOptions: DeviceClientOptions;
 jest.mock('@shapeshift/runtime', () => ({
@@ -55,4 +55,68 @@ it('deletes the app data of a project that was deleted on the host, and only tha
   expect(runtime.data.record('x')).toBeNull();
   runtime.data.setScope('kept');
   expect(runtime.data.record('x')?.data).toBe(2);
+});
+
+it('reloads plugin code for the preview without emitting loader events', async () => {
+  const other = ReactNative.Platform.OS === 'ios' ? 'android' : 'ios';
+  const code = `
+    const { Platform } = require('react-native');
+    function Home() { return null; }
+    module.exports = { name: 'preview', inject: ['ui'], apply(ctx) {
+      globalThis.__previewValue = Platform.select({ ios: 'ios', android: 'android', default: 'other' });
+      ctx.ui.screen('home', Home);
+    } };
+  `;
+  await runtime.data.ready;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await runtime.loader.load('preview', code, 'preview-hash');
+  const onEvent = jest.fn();
+  const previousOnEvent = runtime.loader.onEvent;
+  runtime.loader.onEvent = onEvent;
+  const count = runtime.loader.events.length;
+  try {
+    expect(await previewAppAs(other)).toBe(true);
+    expect(getState().previewPlatform).toBe(other);
+    expect((globalThis as any).__previewValue).toBe(other);
+    expect(onEvent).not.toHaveBeenCalled();
+    expect(runtime.loader.events).toHaveLength(count);
+  } finally {
+    runtime.loader.onEvent = previousOnEvent;
+    await previewAppAs('device');
+    await runtime.loader.unload('preview');
+    delete (globalThis as any).__previewValue;
+    dismissToast();
+  }
+});
+
+it('restores the previous preview when the other platform branch fails', async () => {
+  const other = ReactNative.Platform.OS === 'ios' ? 'android' : 'ios';
+  const code = `
+    const { Platform } = require('react-native');
+    function Home() { return null; }
+    module.exports = { name: 'preview', inject: ['ui'], apply(ctx) {
+      if (Platform.OS === '${other}') throw new Error('unsupported preview');
+      ctx.ui.screen('home', Home);
+    } };
+  `;
+  await runtime.data.ready;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await runtime.loader.load('preview', code, 'preview-hash');
+  const onEvent = jest.fn();
+  const previousOnEvent = runtime.loader.onEvent;
+  runtime.loader.onEvent = onEvent;
+  const count = runtime.loader.events.length;
+  try {
+    expect(await previewAppAs(other)).toBe(false);
+    expect(getState().previewPlatform).toBe('device');
+    expect(runtime.loader.current.get('preview')?.hash).toBe('preview-hash');
+    expect(getState().toast?.title).toBe('That preview didn’t work. Your app is unchanged.');
+    expect(onEvent).not.toHaveBeenCalled();
+    expect(runtime.loader.events).toHaveLength(count);
+  } finally {
+    runtime.loader.onEvent = previousOnEvent;
+    await previewAppAs('device');
+    await runtime.loader.unload('preview');
+    dismissToast();
+  }
 });

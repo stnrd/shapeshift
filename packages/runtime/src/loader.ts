@@ -23,7 +23,7 @@ export interface Loader {
   pendingRollback?: Promise<void>;
   emit(e: LoaderEvent): void;
   evaluate(code: string): unknown;
-  load(name: string, code: string, hash?: string): Promise<{ ok: true; fiber: PluginFiber } | { ok: false; error: unknown }>;
+  load(name: string, code: string, hash?: string, options?: { silent?: boolean }): Promise<{ ok: true; fiber: PluginFiber } | { ok: false; error: unknown }>;
   commit(name: string): void;
   unload(name: string): Promise<void>;
   reportError(fiber: Fiber | null, error: unknown): void;
@@ -49,7 +49,7 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
   // A new version renders while load() still awaits its fiber (the screen it registers updates a
   // useSyncExternalStore, which React flushes in a microtask). A crash then belongs to that version:
   // fiber uid -> { name, hash, crashed } until load() has settled.
-  const loading = new Map<number | null, { name: string; hash: string; crashed: boolean }>();
+  const loading = new Map<number | null, { name: string; hash: string; crashed: boolean; silent: boolean }>();
 
   const loader: Loader = {
     current: new Map(),
@@ -70,11 +70,11 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
     },
 
     // Load (or replace) plugin `name`. New version starts first, then the old one is disposed.
-    async load(name, code, hash = String(code.length)) {
+    async load(name, code, hash = String(code.length), { silent = false } = {}) {
       await data.ready;
       const prev = this.current.get(name);
       let fiber: PluginFiber | undefined;
-      const starting = { name, hash, crashed: false };
+      const starting = { name, hash, crashed: false, silent };
       try {
         const plugin = this.evaluate(code);
         fiber = root.plugin(plugin as any);
@@ -82,7 +82,7 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
         await fiber;
       } catch (error) {
         if (fiber) await fiber.dispose();
-        this.emit({ type: 'load-failed', name, hash, error: String(error) });
+        if (!silent) this.emit({ type: 'load-failed', name, hash, error: String(error) });
         return { ok: false, error };
       } finally {
         if (fiber) loading.delete(fiber.uid);
@@ -98,7 +98,7 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
         this.byFiber.delete(prev.fiber.uid);
         await prev.fiber.dispose();
       }
-      this.emit({ type: 'loaded', name, hash });
+      if (!silent) this.emit({ type: 'loaded', name, hash });
       return { ok: true, fiber };
     },
 
@@ -121,7 +121,7 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
       const starting = fiber ? loading.get(fiber.uid) : undefined;
       if (starting) {
         // load() hasn't finished: it drops this version itself once it has.
-        if (!starting.crashed) this.emit({ type: 'render-error', name: starting.name, hash: starting.hash, error: message });
+        if (!starting.crashed && !starting.silent) this.emit({ type: 'render-error', name: starting.name, hash: starting.hash, error: message });
         starting.crashed = true;
         return;
       }

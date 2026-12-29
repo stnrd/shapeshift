@@ -2,6 +2,9 @@
 // sheet) and the link status. One small store; React reads it with useStudio().
 import { useSyncExternalStore } from 'react';
 import { ROOT, type CheckpointInfo, type DeviceStatus, type QuestionField } from '@shapeshift/runtime';
+import type { PreviewPlatform } from './preview-platform';
+
+export type { PreviewPlatform } from './preview-platform';
 
 /**
  * 'thinking': the agent hasn't written code yet. 'writing': it edits plugins. 'fixing': a check or
@@ -95,6 +98,7 @@ export interface StudioState {
   toast: Toast | null;
   sheet: { open: boolean; tab: Tab };
   appEmpty: boolean; // no plugin shows a home screen: onboarding is visible
+  previewPlatform: PreviewPlatform;
   pairing: boolean; // the user asked to pair again from the chat
   pairingTo: string | null; // pairing with a code: the address we're connecting to, until it connects or is rejected
   /** The user allowed their messages to go to the AI agent (asked once, before the first message). */
@@ -125,6 +129,7 @@ const initial: StudioState = {
   toast: null,
   sheet: { open: false, tab: 'chat' },
   appEmpty: true,
+  previewPlatform: 'device',
   pairing: false,
   pairingTo: null,
   aiConsent: false,
