@@ -9,6 +9,9 @@
 //   safe area       screens draw under the status bar unless they have a header; plugins pad
 //                   by useSafeAreaInsets(), which the shell passes to <ScreenHost insets>
 //   shell store     ctx.ui.store(key, initial): state owned by the shell, survives plugin swaps
+//   the app         <AppProvider render> holds the app's tree, <AppView/> renders it: the chrome
+//                   (a plugin) puts the user's app where it wants it
+//   the link        ctx.studio: the device link as a service, filled by the Studio (link.ts)
 //   React bridge    <Slot name/> uses useSyncExternalStore; each entry is wrapped in an
 //                   error boundary so a broken plugin component cannot take down the shell
 //   app data        useData(key, { version, initial, migrate }): persistent, versioned (data.ts)
@@ -27,6 +30,7 @@ import type { Context, Fiber } from 'cordis';
 import type * as ReactModule from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createData, isNewerDataError, type DataBackend, type DataOptions, type NewerDataError, type SetValue } from './data';
+import { createStubLink, type StudioLink } from './link';
 
 export type { DataBackend, DataOptions, SetValue } from './data';
 
@@ -88,8 +92,13 @@ export interface UiService {
 declare module 'cordis' {
   interface Context {
     ui: UiService;
+    studio: StudioLink;
   }
 }
+
+/** The slots that show only their newest entry: a second entry would be a second thing, not more of one. */
+export const CHROME = 'chrome';
+const SINGLETON = new Set<string>([CHROME]);
 
 export interface SlotEntry {
   id: number;
@@ -119,11 +128,13 @@ export interface CoreOptions {
   cordis: typeof CordisModule;
   storage?: DataBackend | undefined;
   hooks: CoreHooks;
+  /** The device link the chrome gets as ctx.studio. Without one: the stub (pre-check, export). */
+  link?: StudioLink | undefined;
 }
 
 export type Core = ReturnType<typeof createCore>;
 
-export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreOptions) {
+export function createCore({ React, ReactNative, cordis, storage, hooks, link = createStubLink() }: CoreOptions) {
   const { Context, Service } = cordis;
   const h = React.createElement;
   const data = createData({ backend: storage, emit: (e) => hooks.emit(e) });
@@ -229,6 +240,33 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
   root.plugin(Ui);
   const ui = () => root.ui as Ui;
 
+  // ---------------- the link ----------------
+  // One service, delegating to the link the shell passed in (or to the stub). A class per core, so
+  // the delegation closes over that core's link.
+  const StudioService = class Studio extends Service implements StudioLink {
+    constructor(ctx: Context) {
+      super(ctx, 'studio');
+    }
+    state = () => link.state();
+    subscribe = (fn: () => void) => link.subscribe(fn);
+    chat = (text: string, images?: Parameters<StudioLink['chat']>[1]) => link.chat(text, images);
+    answer = (id: string, value: Parameters<StudioLink['answer']>[1]) => link.answer(id, value);
+    stop = () => link.stop();
+    undo = () => link.undo();
+    rollback = (to: string) => link.rollback(to);
+    reset = () => link.reset();
+    command = (name: string, args?: string) => link.command(name, args);
+    pair = (url: string, token: string) => link.pair(url, token);
+    unpair = () => link.unpair();
+    pickImages = (source: Parameters<StudioLink['pickImages']>[0], max: number) => link.pickImages(source, max);
+    prefs: StudioLink['prefs'] = link.prefs;
+    onEvent = (fn: Parameters<StudioLink['onEvent']>[0]) => link.onEvent(fn);
+    onSnapshot = (fn: Parameters<StudioLink['onSnapshot']>[0]) => link.onSnapshot(fn);
+    opening = () => link.opening();
+    setAppEmpty = (empty: boolean) => link.setAppEmpty(empty);
+  };
+  root.plugin(StudioService);
+
   // ---------------- React bridge ----------------
 
   // Which plugin is rendering (for useData's `by` field).
@@ -293,7 +331,7 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
   function Slot({ name, fallback = null }: { name: string; fallback?: ReactNode }): ReactNode {
     const u = ui();
     const entries = React.useSyncExternalStore(u.subscribe, () => u.snapshot(name));
-    const shown = name.startsWith('screen:') ? entries.slice(-1) : entries;
+    const shown = name.startsWith('screen:') || SINGLETON.has(name) ? entries.slice(-1) : entries;
     if (!shown.length) return fallback;
     return h(
       React.Fragment,
@@ -370,6 +408,17 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
   }
 
   /**
+   * For the shell: gives everything inside it the phone's insets, so a plugin component outside a
+   * screen (a slot the shell draws over the app, like the Studio's chrome) reads them too. A screen
+   * still sets its own (<ScreenHost insets>), because a header takes the top inset away.
+   */
+  function InsetsProvider({ insets, children }: { insets: Insets; children?: ReactNode }): ReactNode {
+    const { top, right, bottom, left } = insets;
+    const edges = React.useMemo(() => ({ top, right, bottom, left }), [top, right, bottom, left]);
+    return h(InsetsContext.Provider, { value: edges }, children);
+  }
+
+  /**
    * For the shell: renders screen `name` with the navigator's `navigation`, the route's params and
    * the screen's `insets` (what the status bar etc. cover of it; zero when left out).
    */
@@ -386,13 +435,35 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
     return React.useSyncExternalStore(u.subscribe, u.screens);
   }
 
+  // ---------------- the app inside the chrome ----------------
+  // The navigator cannot live in this package (plugins must not depend on a navigation library), so
+  // the shell hands the app's tree down as `render` and the chrome, a plugin, renders it with
+  // <AppView/> wherever it wants it: full screen today, inside a bezel or beside the chat tomorrow.
+  const AppContext = React.createContext<(() => ReactNode) | null>(null);
+
+  /** For the shell: holds the app's tree, above the chrome slot. */
+  function AppProvider({ render, children }: { render: () => ReactNode; children?: ReactNode }): ReactNode {
+    return h(AppContext.Provider, { value: render }, children);
+  }
+
+  /**
+   * The user's app, mounted by the chrome. Render it exactly once, and never through an inline
+   * component: a new component type remounts the whole app tree (its navigation state included).
+   */
+  function AppView(): ReactNode {
+    const render = React.useContext(AppContext);
+    const RN = (ReactNative ?? {}) as Record<string, ComponentType<any> | undefined>;
+    const View = RN.View ?? 'View';
+    return render ? render() : h(View, { testID: 'shapeshift-app-view' });
+  }
+
   // What a plugin gets from `import … from '@shapeshift/runtime'`.
-  const pluginApi = { Slot, useShellState, useData, useNavigation, useParams, useSafeAreaInsets };
+  const pluginApi = { Slot, AppView, useShellState, useData, useNavigation, useParams, useSafeAreaInsets };
 
   /** Forget the shell state plugins kept (ctx.ui.store / useShellState). */
   function clearShellState() {
     ui().stores.clear();
   }
 
-  return { root, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, pluginApi, clearShellState };
+  return { root, Slot, AppProvider, AppView, ScreenHost, InsetsProvider, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, pluginApi, clearShellState };
 }

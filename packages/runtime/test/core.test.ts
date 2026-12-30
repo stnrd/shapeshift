@@ -7,14 +7,14 @@ import type { Context, Fiber } from 'cordis';
 import React from 'react';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it } from 'vitest';
-import { createCore, memoryBackend } from '../src';
+import { createCore, createStubLink, EMPTY_LINK_STATE, memoryBackend, type StudioLink } from '../src';
 import * as pluginApi from '../src/plugin-api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const h = React.createElement;
 
-async function bootCore() {
+async function bootCore(link?: StudioLink) {
   const names = new Map<number | null, string>();
   const errors: { name: string | undefined; error: unknown }[] = [];
   const storage = memoryBackend();
@@ -23,6 +23,7 @@ async function bootCore() {
     ReactNative: { View: 'View', Text: 'Text', Pressable: 'Pressable' },
     cordis,
     storage,
+    ...(link ? { link } : {}),
     hooks: {
       emit: () => {},
       pluginOf: (fiber) => names.get(fiber.uid),
@@ -82,6 +83,59 @@ describe('core', () => {
   it('has no loader code, so an exported app has none either', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'core.ts'), 'utf8');
     expect(src).not.toMatch(/new Function|\beval\(|WebSocket|shapeshift:\/\/|from '\.\/(loader|device|runtime)'/);
+  });
+
+  it('renders the app the shell provides through AppView, and a placeholder without one', async () => {
+    const { core } = await bootCore();
+    let alone!: ReactTestRenderer;
+    act(() => {
+      alone = TestRenderer.create(h(core.AppView));
+    });
+    // Without <AppProvider> there is nothing to mount: a view a pre-check can look at, nothing more.
+    expect(alone.root.findAll((n) => n.props.testID === 'shapeshift-app-view').length).toBe(1);
+
+    const app = () => h('Text', null, 'the app');
+    let wrapped!: ReactTestRenderer;
+    act(() => {
+      wrapped = TestRenderer.create(h(core.AppProvider, { render: app }, h(core.AppView)));
+    });
+    expect(JSON.stringify(wrapped.toJSON())).toContain('the app');
+  });
+
+  it('gives plugins the device link as ctx.studio, and a stub when the shell has none', async () => {
+    const chats: string[] = [];
+    const fake: StudioLink = {
+      ...createStubLink(),
+      state: () => ({ ...EMPTY_LINK_STATE, url: 'ws://computer:8787', paired: true }),
+      chat: (text) => void chats.push(text),
+    };
+    const { core, start } = await bootCore(fake);
+    const seen: { url: string | null; paired: boolean; chat: number }[] = [];
+    await start({
+      name: 'chrome',
+      inject: ['ui', 'studio'],
+      apply: (ctx: any) => {
+        ctx.studio.chat('make it blue');
+        const state = ctx.studio.state();
+        seen.push({ url: state.url, paired: state.paired, chat: chats.length });
+      },
+    });
+    expect(seen).toEqual([{ url: 'ws://computer:8787', paired: true, chat: 1 }]);
+
+    // A core with no link of its own gets the stub: a plugin can still call the whole contract.
+    const plain = await bootCore();
+    let stubState: unknown;
+    await plain.start({
+      name: 'chrome',
+      inject: ['studio'],
+      apply: (ctx: any) => {
+        ctx.studio.chat('into the void');
+        ctx.studio.setAppEmpty(false);
+        stubState = ctx.studio.state();
+      },
+    });
+    expect(stubState).toMatchObject({ appEmpty: false, ready: true });
+    expect(core.root.studio).toBeTruthy();
   });
 
   it("gives exported plugins the same API as the Studio's loader", async () => {

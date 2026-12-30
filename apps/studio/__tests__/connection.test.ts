@@ -2,8 +2,7 @@
 // the client itself and the phone's storage replaced.
 import * as ReactNative from 'react-native';
 import type { DeviceClientOptions } from '@shapeshift/runtime';
-import { runtime, startStudio } from '../src/state/connection';
-import { getState } from '../src/state/store';
+import { link, runtime, startStudio } from '../src/state/connection';
 
 let mockOptions: DeviceClientOptions;
 jest.mock('@shapeshift/runtime', () => ({
@@ -45,7 +44,7 @@ it.each([
 it('keeps what the host can do', async () => {
   await start();
   mockOptions.onFeatures!(['rollback']);
-  expect(getState().hostFeatures).toEqual(['rollback']);
+  expect(link.state().hostFeatures).toEqual(['rollback']);
 });
 
 it('deletes the app data of a project that was deleted on the host, and only that', async () => {

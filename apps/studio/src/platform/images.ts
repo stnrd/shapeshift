@@ -7,7 +7,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import { launchCamera, launchImageLibrary, type ImagePickerResponse } from 'react-native-image-picker';
 import { IMAGE_MAX_SIDE } from '@shapeshift/runtime';
-import type { PickedImage } from '../state/store';
+import type { PickedImage } from '@shapeshift/runtime';
 
 export type PickSource = 'library' | 'camera';
 export type PickResult = { images: PickedImage[] } | { problem: 'permission' | 'no-camera' | 'failed'; message?: string };

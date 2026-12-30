@@ -2,7 +2,8 @@ import { Alert } from 'react-native';
 import { isDemoUrl } from '../demo';
 import { t } from '../i18n';
 import type { PairLink } from '../platform/deeplink';
-import { pair, startStudio } from './connection';
+import { startStudio } from './connection';
+import { pair } from './presentation';
 import { getState } from './store';
 
 /**

@@ -6,14 +6,13 @@ import { handleHostEvent } from '../src/state/events';
 import { getState, showToast, update, type Item } from '../src/state/store';
 
 const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), rollback: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
-let mockOnline = true;
 const mockSaveAiConsent = jest.fn();
-jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn(), saveAiConsent: () => mockSaveAiConsent() }));
+jest.mock('../src/state/connection', () => ({ get link() { return mockClient; }, saveAiConsent: () => mockSaveAiConsent() }));
+jest.mock('../src/state/presentation', () => ({ unpairPhone: jest.fn() }));
 
 const question = (questionId: string, state: 'open' | 'sent' | 'closed'): Item => ({ kind: 'question', id: questionId, questionId, turn: 1, title: 'Questions', fields: [], state, at: 0 });
 
 beforeEach(() => {
-  mockOnline = true;
   jest.clearAllMocks();
   update({ aiConsent: true, items: [], progress: null, undoId: 'aaa', link: 'connected', hostCommands: [], hostFeatures: [], currentId: null, toast: null, attachments: [], sheet: { open: true, tab: 'checkpoints' } });
 });

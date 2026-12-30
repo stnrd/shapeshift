@@ -5,10 +5,12 @@ import type * as CordisModule from 'cordis';
 import type * as ReactModule from 'react';
 import { createCore } from './core';
 import type { DataBackend } from './data';
+import type { StudioLink } from './link';
 import { createLoader, type Loader } from './loader';
 
 export type { CoreHooks, Insets, Navigation, Params, ScreenInfo, ScreenOptions, ShellStore, UiService } from './core';
 export type { Loader } from './loader';
+export type { PickedImage, PickResult, PickSource, StudioLink, StudioLinkState, StudioPrefs } from './link';
 
 export interface RuntimeOptions {
   React: typeof ReactModule;
@@ -23,11 +25,13 @@ export interface RuntimeOptions {
    */
   native?: Record<string, unknown>;
   storage?: DataBackend;
+  /** The device link the chrome gets as ctx.studio. Without one: the stub (pre-check, export). */
+  link?: StudioLink;
 }
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
-export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native = {}, storage }: RuntimeOptions) {
+export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native = {}, storage, link }: RuntimeOptions) {
   // The core calls these only after createRuntime has returned (on render, load or data events).
   let loader!: Loader;
   const core = createCore({
@@ -35,6 +39,7 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
     ReactNative,
     cordis,
     storage,
+    link,
     hooks: {
       emit: (e) => loader.emit(e),
       pluginOf: (fiber) => loader.byFiber.get(fiber.uid),
@@ -84,6 +89,6 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
   /** Delete the data of another app: its project was deleted on the host. */
   const deleteApp = (project: string) => data.removeScope(project);
 
-  const { root, Slot, ScreenHost, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets } = core;
-  return { root, loader, Slot, ScreenHost, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp, deleteApp };
+  const { root, Slot, AppProvider, AppView, ScreenHost, InsetsProvider, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets } = core;
+  return { root, loader, Slot, AppProvider, AppView, ScreenHost, InsetsProvider, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp, deleteApp };
 }

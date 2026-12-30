@@ -4,7 +4,7 @@ import { handleHistory, handleHostEvent } from '../src/state/events';
 import { getState, update, ROOT_ID } from '../src/state/store';
 
 jest.useFakeTimers(); // toasts hide themselves after a few seconds
-jest.mock('../src/state/connection', () => ({ getClient: () => null }));
+jest.mock('../src/state/connection', () => ({ link: {} }));
 
 const a = { id: 'aaa', title: 'Added a home screen', at: 1 };
 const b = { id: 'bbb', title: 'Made it blue', at: 2 };

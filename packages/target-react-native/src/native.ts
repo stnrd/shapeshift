@@ -89,7 +89,7 @@ export const NATIVE_MODULES = Object.fromEntries(
 
 /** What the current Studio build reports in `hello`. */
 export const STUDIO_FINGERPRINT: Fingerprint = {
-  runtime: "studio-0.1",
+  runtime: "studio-0.2",
   rn: "0.88.1",
   hermes: "260318099.0.5",
   native: Object.entries(NATIVE_MODULES)

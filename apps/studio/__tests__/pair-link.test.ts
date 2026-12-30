@@ -5,7 +5,8 @@ import { update } from '../src/state/store';
 
 const mockPair = jest.fn();
 const mockStart = jest.fn(async () => {});
-jest.mock('../src/state/connection', () => ({ pair: (...a: unknown[]) => mockPair(...a), startStudio: () => mockStart() }));
+jest.mock('../src/state/connection', () => ({ startStudio: () => mockStart() }));
+jest.mock('../src/state/presentation', () => ({ pair: (...a: unknown[]) => mockPair(...a) }));
 jest.mock('../src/demo', () => ({ isDemoUrl: (url: string) => url === 'demo://shapeshift' }));
 
 describe('a pairing link opened outside the Studio', () => {

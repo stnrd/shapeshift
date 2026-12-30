@@ -4,7 +4,7 @@
 // Plugins also import from '@shapeshift/runtime', but they get the plugin API (Slot,
 // useShellState, useData, useNavigation, useParams) of the running runtime through the loader's
 // require(), not this file.
-export { createCore, type Core, type CoreHooks, type CoreOptions } from './core';
+export { CHROME, createCore, type Core, type CoreHooks, type CoreOptions } from './core';
 export { createLoader, type LoaderOptions } from './loader';
 export {
   createRuntime,
@@ -19,6 +19,17 @@ export {
   type ShellStore,
   type UiService,
 } from './runtime';
+export {
+  createStubLink,
+  EMPTY_LINK_STATE,
+  type LinkState,
+  type PickedImage,
+  type PickResult,
+  type PickSource,
+  type StudioLink,
+  type StudioLinkState,
+  type StudioPrefs,
+} from './link';
 export {
   createData,
   isNewerDataError,
@@ -41,7 +52,6 @@ export {
   type DeviceClientOptions,
   type DeviceStatus,
   type DeviceStore,
-  type LinkState,
   type Socket,
 } from './device';
 export {
@@ -60,6 +70,7 @@ export {
   type CheckpointInfo,
   type ChatEntry,
   type ChatEvent,
+  type ChatEventBody,
   type ChatImage,
   type ChatSnapshot,
   type CommandName,

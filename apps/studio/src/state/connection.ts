@@ -1,25 +1,44 @@
 // The phone side of Shapeshift: the plugin runtime (Cordis root, loader, slots) and the device
 // link to the host (packages/runtime). Created once at app start.
+//
+// This file is the link, and only the link: the device client, the pairing, this phone's own
+// settings and the boot sequence. It has no UI (what a chat event means for a screen is the
+// chrome's business, state/presentation.ts for now, the Studio plugin after §10 phase 3). Plugins
+// reach all of it through `ctx.studio` (the StudioLink contract, packages/runtime/src/link.ts).
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
-import { createDeviceClient, createRuntime, type DeviceClient, type DeviceStatus, type Runtime } from '@shapeshift/runtime';
+import { createDeviceClient, createRuntime, type ChatEventBody, type ChatSnapshot, type CheckpointInfo, type DeviceClient, type DeviceStatus, type PickResult, type PickSource, type Runtime, type StudioLink, type StudioLinkState } from '@shapeshift/runtime';
 import { STUDIO_FINGERPRINT } from '@shapeshift/target-react-native/native';
-import { connectDemo, isDemoUrl } from '../demo';
-import { deviceLocale, t } from '../i18n';
+import { connectDemo, demoOpening, isDemoUrl } from '../demo';
+import { deviceLocale } from '../i18n';
+import { pickImages } from '../platform/images';
 import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
-import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from './events';
-import { dismissToast, getState, nextId, pushItem, resetState, showToast, update } from './store';
 
 export const DEFAULT_URL = 'ws://localhost:8787';
 /** Device store key: '1' once the user allowed messages to go to the AI agent. /unpair clears it. */
 const AI_CONSENT_KEY = 'aiConsent';
+/** Chrome preferences live under their own prefix: they share the store, not its keys. */
+const PREF_PREFIX = 'studio:';
 
-export function saveAiConsent() {
-  void deviceStore.set(AI_CONSENT_KEY, '1').catch((e: unknown) => console.warn('[shapeshift] saving AI consent failed', e));
-}
+const EMPTY_STATE: StudioLinkState = Object.freeze({
+  ready: false,
+  paired: false,
+  url: null,
+  link: 'idle',
+  everConnected: false,
+  rejected: null,
+  hostFeatures: [] as readonly string[],
+  hostCommands: [] as readonly string[],
+  checkpoints: [] as readonly CheckpointInfo[],
+  currentId: null,
+  undoId: null,
+  aiConsent: false,
+  appEmpty: true,
+  demo: false,
+});
 
 // One runtime and one device client per app process. Metro's Fast Refresh re-runs this module when
 // it (or something it imports) is edited; without this the reload made a second runtime (empty, so
@@ -29,7 +48,6 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
   runtime?: Runtime;
   client?: DeviceClient;
   starting?: Promise<void>;
-  onStatus?: (s: DeviceStatus) => void;
 };
 
 // The shared modules plugins get through require(): one React, one React Native, one Cordis, and
@@ -43,28 +61,24 @@ export const runtime: Runtime = (hot.runtime ??= createRuntime({
   storage: dataBackend,
 }));
 
-export const getClient = () => hot.client ?? null;
+// ---------------- the link's state ----------------
+// One frozen snapshot per change: the chrome reads it with useSyncExternalStore.
+let current: StudioLinkState = EMPTY_STATE;
+const listeners = new Set<() => void>();
+const events = new Set<(e: ChatEventBody, at: number) => void>();
+const snapshots = new Set<(s: ChatSnapshot) => void>();
 
-function onStatus(s: DeviceStatus) {
-  const state = getState();
-  if (state.pairingTo) {
-    if (s.state === 'connected') {
-      endPairing();
-      if (getState().toast?.tone === 'error') dismissToast();
-    } else if (s.state === 'rejected') {
-      endPairing();
-      showToast({ tone: 'error', title: t('Your computer didn’t accept this phone'), detail: t('Get a new code with 2 (pair) in the menu on your computer.'), undo: false });
-    } else if (s.state === 'disconnected') {
-      pairingFailed();
-    }
-  }
-  update({
-    link: s.state,
-    rejected: s.rejected,
-    everConnected: state.everConnected || s.state === 'connected',
-    paired: !!hot.client?.paired && s.state !== 'rejected',
-  });
+function patch(next: Partial<StudioLinkState>) {
+  let changed = false;
+  for (const key of Object.keys(next) as (keyof StudioLinkState)[]) if (current[key] !== next[key]) changed = true;
+  if (!changed) return;
+  current = Object.freeze({ ...current, ...next });
+  for (const l of [...listeners]) l();
 }
+
+const announce = (e: ChatEventBody, at: number) => {
+  for (const fn of [...events]) fn(e, at);
+};
 
 /** What kind of phone this is. iOS only tells apps "iPhone" or "iPad", not which one. */
 function phoneName() {
@@ -77,9 +91,6 @@ function newDeviceId() {
   const rnd = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
   return `${ReactNative.Platform.OS}-${rnd()}${rnd()}`;
 }
-
-// The client calls the latest onStatus, so edits to it still apply after a Fast Refresh.
-hot.onStatus = onStatus;
 
 export function startStudio() {
   return (hot.starting ??= (async () => {
@@ -101,15 +112,37 @@ export function startStudio() {
       connect: (u) => (isDemoUrl(u) ? connectDemo() : new WebSocket(u)),
       log: (m) => console.log('[shapeshift] ' + m),
       // A client replaced by a phone reset may still report its socket closing: ignore it.
-      onChat: (msg) => hot.client === client && handleHostEvent(msg as unknown as HostEvent),
+      onChat: (msg) => {
+        if (hot.client !== client) return;
+        announce(msg as unknown as ChatEventBody, Date.now());
+      },
       // The conversation the computer keeps: the chat is built from it on connect.
-      onChatSnapshot: (msg) => hot.client === client && handleSnapshot(msg),
-      onHistory: (h) => hot.client === client && handleHistory(h),
+      onChatSnapshot: (msg) => {
+        if (hot.client !== client) return;
+        for (const fn of [...snapshots]) fn(msg);
+      },
+      onHistory: (h) => {
+        if (hot.client !== client) return;
+        patch({ checkpoints: h.checkpoints, currentId: h.current, undoId: h.undo });
+      },
       // The computer's terminal menu, so "/" in the chat bar lists the same commands.
-      onCommands: (commands) => hot.client === client && update({ hostCommands: commands }),
-      onFeatures: (hostFeatures) => hot.client === client && update({ hostFeatures }),
-      onCommandReply: (m) => hot.client === client && pushItem({ kind: 'output', id: nextId('o'), command: m.name, text: m.text, at: Date.now() }),
-      onStatus: (st) => hot.client === client && hot.onStatus?.(st),
+      onCommands: (commands) => {
+        if (hot.client !== client) return;
+        patch({ hostCommands: commands });
+      },
+      onFeatures: (features) => {
+        if (hot.client !== client) return;
+        patch({ hostFeatures: features });
+      },
+      onStatus: (st: DeviceStatus) => {
+        if (hot.client !== client) return;
+        patch({
+          link: st.state,
+          rejected: st.rejected,
+          everConnected: current.everConnected || st.state === 'connected',
+          paired: !!hot.client?.paired && st.state !== 'rejected',
+        });
+      },
       // Each project on the computer is its own app, with its own data on the phone.
       onProject: (w) => runtime.switchApp(w),
       onProjectDeleted: (w) => runtime.deleteApp(w),
@@ -122,75 +155,105 @@ export function startStudio() {
       console.warn('[shapeshift] offline boot failed', e);
     }
     const aiConsent = (await deviceStore.get(AI_CONSENT_KEY)) === '1';
-    update({ ready: true, paired: client.paired, url, aiConsent });
+    patch({ ready: true, paired: client.paired, url, aiConsent, demo: !!url && isDemoUrl(url) });
     if (client.paired && url) client.connect(url);
   })());
 }
 
-// Pairing feedback: if the computer can't be reached (wrong address, host not running, other
-// network), say so once per attempt. The client keeps retrying in the background, so it still
-// pairs if the host comes up; the error goes away when it connects.
-const PAIR_TIMEOUT_MS = 8000;
-let pairTimer: ReturnType<typeof setTimeout> | null = null;
-let pairErrorShown = false;
-
-function endPairing() {
-  if (pairTimer) clearTimeout(pairTimer);
-  pairTimer = null;
-  update({ pairingTo: null });
-}
-
-function pairingFailed() {
-  const url = getState().pairingTo;
-  if (!url || pairErrorShown) return;
-  pairErrorShown = true;
-  const local = /\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
-  showToast({
-    tone: 'error',
-    title: t('Can’t reach your computer'),
-    detail: local
-      ? t('{{url}} points at this phone. Start the host with --url ws://<your computer’s IP>:8787.', { url })
-      : t('{{url}}. Check the address, the Wi-Fi network and that Shapeshift is running.', { url }),
-    undo: false,
-  });
-}
-
-/**
- * Unpair the phone (/unpair in the chat): forget the pairing, delete the plugin code cache and the
- * app data on this phone, unload the plugins and go back to the Welcome screen. The computer's
- * project (plugins, history) is untouched; pairing again with it brings the plugins back.
- */
-export async function unpairPhone() {
-  await startStudio().catch(() => {});
-  hot.client?.close();
-  hot.client = undefined;
-  if (pairTimer) clearTimeout(pairTimer);
-  pairTimer = null;
-  pairErrorShown = false;
-  update({ ready: false });
-  try {
-    await runtime.reset();
-    await resetEverything();
-  } finally {
-    // Even if deleting failed, start a new client so the app isn't stuck on the loading screen.
-    hot.starting = undefined;
-    resetState();
-    await startStudio(); // new device id, not paired: the Welcome screen
-  }
-}
-
-export async function pair(url: string, token: string) {
-  await startStudio();
-  await deviceStore.set('url', url);
-  if (pairTimer) clearTimeout(pairTimer);
-  pairErrorShown = false;
-  if (getState().toast?.tone === 'error') dismissToast();
-  update({ url, rejected: null, pairing: false, pairingTo: url });
-  pairTimer = setTimeout(pairingFailed, PAIR_TIMEOUT_MS);
-  hot.client!.connect(url, token);
+export function saveAiConsent() {
+  patch({ aiConsent: true });
+  void deviceStore.set(AI_CONSENT_KEY, '1').catch((e: unknown) => console.warn('[shapeshift] saving AI consent failed', e));
 }
 
 // App back in the foreground / network back: reconnect now instead of after the backoff.
 export function wake() {
   hot.client?.wake();
 }
+
+/** The device link, as the chrome (a plugin) sees it through `ctx.studio`. */
+export const link: StudioLink = {
+  state: () => current,
+  subscribe(fn) {
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
+  },
+
+  chat(text, images) {
+    hot.client?.chat(text, images);
+  },
+  answer(id, value) {
+    hot.client?.answer(id, value);
+  },
+  stop() {
+    hot.client?.stop();
+  },
+  undo() {
+    hot.client?.undo();
+  },
+  rollback(to) {
+    hot.client?.rollback(to);
+  },
+  reset() {
+    hot.client?.reset();
+  },
+  command(name, args = '') {
+    hot.client?.command(name, args);
+  },
+
+  async pair(url, token) {
+    await startStudio();
+    await deviceStore.set('url', url);
+    patch({ url, rejected: null, demo: isDemoUrl(url) });
+    hot.client!.connect(url, token);
+  },
+
+  /**
+   * Forget the pairing, delete the plugin code cache and the app data on this phone, unload the
+   * plugins and go back to an unpaired phone. The computer's project (plugins, history) is
+   * untouched; pairing again with it brings the plugins back.
+   */
+  async unpair() {
+    await startStudio().catch(() => {});
+    hot.client?.close();
+    hot.client = undefined;
+    patch({ ready: false });
+    try {
+      await runtime.reset();
+      await resetEverything();
+    } finally {
+      // Even if deleting failed, start a new client so the app isn't stuck on the loading screen.
+      hot.starting = undefined;
+      patch({ paired: false, url: null, link: 'idle', rejected: null, hostFeatures: [], hostCommands: [], checkpoints: [], currentId: null, undoId: null, demo: false });
+      await startStudio(); // new device id, not paired: the Welcome screen
+    }
+  },
+
+  pickImages(source: PickSource, max: number): Promise<PickResult> {
+    return pickImages(source, max);
+  },
+
+  prefs: {
+    get: async (key) => (await deviceStore.get(PREF_PREFIX + key)) ?? null,
+    set: (key, value) => deviceStore.set(PREF_PREFIX + key, value),
+  },
+
+  onEvent(fn) {
+    events.add(fn);
+    return () => {
+      events.delete(fn);
+    };
+  },
+  onSnapshot(fn) {
+    snapshots.add(fn);
+    return () => {
+      snapshots.delete(fn);
+    };
+  },
+
+  opening: () => (current.demo ? demoOpening() : null),
+  setAppEmpty(empty) {
+    patch({ appEmpty: empty });
+  },
+};

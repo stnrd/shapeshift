@@ -7,7 +7,8 @@ import { en } from '../src/i18n/en';
 import { nl } from '../src/i18n/nl';
 import { phoneCommands } from '../src/state/actions';
 
-jest.mock('../src/state/connection', () => ({ getClient: () => null, unpairPhone: jest.fn() }));
+jest.mock('../src/state/connection', () => ({ link: {} }));
+jest.mock('../src/state/presentation', () => ({ unpairPhone: jest.fn() }));
 
 afterEach(() => i18n.changeLanguage('en'));
 

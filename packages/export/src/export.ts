@@ -53,8 +53,8 @@ export interface ExportResult {
 }
 
 const STUDIO = 'apps/studio';
-/** The runtime files an exported app needs: the core, its data store and the plugin API. */
-const RUNTIME_FILES = ['core.ts', 'data.ts', 'plugin-api.ts'];
+/** The runtime files an exported app needs: the core, its data store, the plugin API and the link (stub). */
+const RUNTIME_FILES = ['core.ts', 'data.ts', 'plugin-api.ts', 'link.ts'];
 const IOS_TARGET = 'ShapeshiftStudio';
 const ENTRIES = ['index.tsx', 'index.ts', 'index.jsx', 'index.js'];
 

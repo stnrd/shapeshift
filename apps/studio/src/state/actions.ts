@@ -4,7 +4,8 @@ import { Alert, Linking } from 'react-native';
 import { bindCommands, IMAGE_MAX_COUNT, matchCommands, parseCommand, type BoundCommand, type CommandName, type QuestionValue } from '@shapeshift/runtime';
 import { t, tShared } from '../i18n';
 import { pickImages, type PickSource } from '../platform/images';
-import { getClient, saveAiConsent, unpairPhone } from './connection';
+import { link, saveAiConsent } from './connection';
+import { unpairPhone } from './presentation';
 import { dismissToast, getState, nextId, pushItem, sentImages, update, type Tab } from './store';
 
 const connected = () => getState().link === 'connected';
@@ -25,10 +26,10 @@ export type ChatCommand = BoundCommand<PhoneRun>;
 
 /** The commands this phone runs, in the list's order; `offered`: the names the computer runs for it. */
 export function phoneCommands(offered: readonly string[] = getState().hostCommands): ChatCommand[] {
-  const onComputer: Partial<Record<CommandName, PhoneRun>> = Object.fromEntries(offered.map((name) => [name, (args: string) => getClient()?.command(name, args)]));
+  const onComputer: Partial<Record<CommandName, PhoneRun>> = Object.fromEntries(offered.map((name) => [name, (args: string) => link.command(name, args)]));
   return bindCommands<PhoneRun>({
     ...onComputer,
-    reset: () => getClient()?.reset(),
+    reset: () => link.reset(),
     unpair: () =>
       void unpairPhone().catch((e: unknown) => {
         console.warn('[shapeshift] unpair failed', e);
@@ -54,7 +55,7 @@ export function commandSuggestions(text: string, offered?: readonly string[]): C
 
 /** Run a command: one that acts on the computer needs the connection; ask first when it says to. */
 function runCommand({ command, args }: { command: ChatCommand; args: string }) {
-  if (command.on === 'computer' && (!getClient() || !connected())) {
+  if (command.on === 'computer' && !connected()) {
     errorNotice(t('Not connected to your computer, so /{{name}} didn’t run.', { name: command.name }));
     return;
   }
@@ -93,17 +94,16 @@ export function sendMessage(text: string) {
   }
   // The chat asks before calling this; never send a message without consent.
   if (!getState().aiConsent) return false;
-  const client = getClient();
-  if (!client || !connected()) {
+  if (!connected()) {
     pushItem({ kind: 'notice', id: nextId('n'), tone: 'error', text: t('Not connected to your computer, so the message wasn’t sent.'), at: Date.now() });
     return false;
   }
   const images = getState().attachments;
   // The host echoes only the ids; the chat shows the images from here. Set before sending: an echo
-  // can arrive inside client.chat() (the demo host does), and it must find them.
+  // can arrive inside link.chat() (the demo host does), and it must find them.
   for (const { id, uri, width, height } of images) sentImages.set(id, { id, uri, width, height });
-  if (images.length) client.chat(text, images.map(({ id, mime, base64 }) => ({ id, mime, data: base64 })));
-  else client.chat(text);
+  if (images.length) link.chat(text, images.map(({ id, mime, base64 }) => ({ id, mime, data: base64 })));
+  else link.chat(text);
   if (images.length) update({ attachments: [] });
   return true;
 }
@@ -136,9 +136,8 @@ export function removeAttachment(id: string) {
 
 /** Answer the agent's open question; the host replies with an 'answered' chat event. */
 export function answerQuestion(questionId: string, answer: Record<string, QuestionValue>) {
-  const client = getClient();
-  if (!client || !connected()) return false;
-  client.answer(questionId, answer);
+  if (!connected()) return false;
+  link.answer(questionId, answer);
   const items = getState().items.map((i) => (i.kind === 'question' && i.questionId === questionId && i.state === 'open' ? { ...i, state: 'sent' as const } : i));
   update({ items });
   return true;
@@ -147,18 +146,16 @@ export function answerQuestion(questionId: string, answer: Record<string, Questi
 /** Stop the agent's running turn; the host ends it with a 'turn-end' that says it was stopped. */
 export function stop() {
   const p = getState().progress;
-  const client = getClient();
-  if (!client || !connected() || !p || p.step === 'undoing' || p.step === 'stopping') return;
-  client.stop();
+  if (!connected() || !p || p.step === 'undoing' || p.step === 'stopping') return;
+  link.stop();
   update({ progress: { ...p, step: 'stopping' } });
 }
 
 export function undo() {
   dismissToast();
-  const client = getClient();
-  if (!client || !idle()) return;
+  if (!idle()) return;
   update({ progress: { turn: null, step: 'undoing', startedAt: Date.now() } });
-  client.undo();
+  link.undo();
 }
 
 // ---------- checkpoints ----------
@@ -176,13 +173,13 @@ export function goTo(id: string) {
   if (!canRollback()) return undo();
   dismissToast();
   update({ progress: { turn: null, step: 'undoing', startedAt: Date.now() } });
-  getClient()?.rollback(id);
+  link.rollback(id);
 }
 export function canStartFresh() {
   return idle();
 }
 export function startFresh() {
-  if (canStartFresh()) getClient()?.reset();
+  if (canStartFresh()) link.reset();
 }
 
 // ---------- sheet and screens ----------

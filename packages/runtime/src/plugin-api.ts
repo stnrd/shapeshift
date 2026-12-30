@@ -25,6 +25,10 @@ const bound = (): Core => {
 export function Slot(props: { name: string; fallback?: ReactNode }): ReactNode {
   return bound().Slot(props);
 }
+/** The user's app: the kernel's tree, mounted where the chrome wants it. Render it exactly once. */
+export function AppView(): ReactNode {
+  return bound().AppView();
+}
 export function useShellState<T>(key: string, initial: T): [T, SetValue<T>] {
   return bound().useShellState(key, initial);
 }

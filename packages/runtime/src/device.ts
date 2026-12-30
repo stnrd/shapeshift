@@ -26,7 +26,8 @@ export const sign = (secret: string, msg: string) => bytesToHex(hmac(sha256, utf
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'string') : []);
 
-export type LinkState = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'rejected';
+export type { LinkState } from './link';
+import type { LinkState } from './link';
 
 export interface DeviceStatus {
   state: LinkState;

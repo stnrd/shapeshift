@@ -1,7 +1,7 @@
 // The Studio's state: what the wrapper shows (chat, progress, checkpoints, the notification, the
 // sheet) and the link status. One small store; React reads it with useStudio().
 import { useSyncExternalStore } from 'react';
-import { ROOT, type CheckpointInfo, type DeviceStatus, type QuestionField } from '@shapeshift/runtime';
+import { ROOT, type CheckpointInfo, type DeviceStatus, type PickedImage, type QuestionField } from '@shapeshift/runtime';
 
 /**
  * 'thinking': the agent hasn't written code yet. 'writing': it edits plugins. 'fixing': a check or
@@ -25,15 +25,7 @@ export type Checkpoint = CheckpointInfo;
 export const ROOT_ID = ROOT;
 
 /** An image picked for the next message: shown in the input, sent with the message. */
-export interface PickedImage {
-  /** Sent to the host, which echoes it in the 'user' chat event. */
-  id: string;
-  uri: string;
-  mime: string;
-  base64: string;
-  width: number;
-  height: number;
-}
+export type { PickedImage };
 
 /** An image in a sent message. `uri` is missing when it was sent from another phone (or before a restart). */
 export interface SentImage {
