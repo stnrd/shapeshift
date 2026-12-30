@@ -12,8 +12,11 @@ import { createDeviceClient, createRuntime, ROOT, type ChatEvent, type ChatSnaps
 import { BUNDLES } from '../src/demo/bundles.generated';
 import { createDemoHost } from '../src/demo/host';
 import { demoScript } from '../src/demo/script';
-import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '../src/state/events';
-import { dismissToast, getState, update } from '../src/state/store';
+
+// The demo says what the Studio's plugin tells it to say: here, in English.
+const script = demoScript((text: string) => text);
+import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '../../../packages/host/studio-seed/plugins/@studio/events';
+import { dismissToast, getState, update } from '../../../packages/host/studio-seed/plugins/@studio/store';
 
 const NO_PAUSES = { think: 0, write: 0, word: 0, undo: 0 };
 // The food scanner's camera, on a phone without one.
@@ -49,7 +52,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
   await rt.data.ready;
   await new Promise((r) => setTimeout(r, 0)); // cordis starts the ui service asynchronously
   const store = { get: async (k: string) => kv.get(k), set: async (k: string, v: string) => void kv.set(k, v) };
-  const host = createDemoHost({ script: demoScript, store, pace });
+  const host = createDemoHost({ script, store, pace });
   const chat: ChatEvent[] = [];
   const snapshots: ChatSnapshot[] = [];
   let history: History | null = null;
@@ -105,7 +108,7 @@ async function phone(kv = new Map<string, string>(), pairToken?: string, pace = 
 /** Once connected, send the opening message (the chat does, after consent) and wait for its turn. */
 async function open(p: Awaited<ReturnType<typeof phone>>) {
   await waitFor(() => p.client.status.state === 'connected');
-  p.client.chat(demoScript.opening());
+  p.client.chat(script.opening());
   await waitFor(() => p.turnEnds().length === 1 && p.screens().length === 1);
   return p;
 }

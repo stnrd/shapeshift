@@ -19,6 +19,12 @@ export {
   type ShellStore,
   type UiService,
 } from './runtime';
+export { createIdleHost, IDLE_HOST_STATE, type HostEvents, type HostService, type HostState } from './host';
+// The plugin API by name, so code that is type-checked against this package (the Studio's own
+// plugin, in the repo) sees what a plugin gets at runtime. On the phone a plugin never reaches this
+// module: the loader's require() gives it the running runtime's API, and in an export Metro maps
+// '@shapeshift/runtime' to plugin-api.ts (where these come from).
+export { Slot, useData, useHost, useNavigation, useParams, useSafeAreaInsets, useShellState } from './plugin-api';
 export {
   createData,
   isNewerDataError,
@@ -50,7 +56,10 @@ export {
   IMAGE_MAX_SIDE,
   IMAGE_TYPES,
   PROTOCOL,
+  STUDIO_PLUGIN,
+  isStudioPlugin,
   olderSide,
+  parsePairLink,
   ROOT,
   bindCommands,
   matchCommands,
@@ -68,6 +77,7 @@ export {
   type History,
   type HostMessage,
   type LoaderEvent,
+  type PairLink,
   type Reject,
   type NumberedEntry,
   type Summary,

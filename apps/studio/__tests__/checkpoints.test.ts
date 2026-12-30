@@ -1,10 +1,10 @@
 // The Checkpoints tab shows the host's list (built from git); the phone keeps no list of its own.
-import { canGoTo } from '../src/state/actions';
-import { handleHistory, handleHostEvent } from '../src/state/events';
-import { getState, update, ROOT_ID } from '../src/state/store';
+import { canGoTo } from '../../../packages/host/studio-seed/plugins/@studio/actions';
+import { handleHistory, handleHostEvent } from '../../../packages/host/studio-seed/plugins/@studio/events';
+import { getState, update, ROOT_ID } from '../../../packages/host/studio-seed/plugins/@studio/store';
 
 jest.useFakeTimers(); // toasts hide themselves after a few seconds
-jest.mock('../src/state/connection', () => ({ getClient: () => null }));
+jest.mock('../../../packages/host/studio-seed/plugins/@studio/link', () => ({ getHost: () => null, bindHost: () => {} }));
 
 const a = { id: 'aaa', title: 'Added a home screen', at: 1 };
 const b = { id: 'bbb', title: 'Made it blue', at: 2 };

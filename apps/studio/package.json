@@ -9,6 +9,7 @@
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
+    "studio:build": "node studio/build.mjs",
     "test": "jest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.export.json",
     "release:android": "bundle exec fastlane android release",
@@ -26,9 +27,7 @@
     "@shapeshift/runtime": "workspace:*",
     "@shapeshift/target-react-native": "workspace:*",
     "cordis": "^4.0.0-rc.12",
-    "i18next": "^26.7.1",
     "react": "19.3.0",
-    "react-i18next": "^17.1.12",
     "react-native": "0.88.1",
     "react-native-gesture-handler": "3.4.0",
     "react-native-haptic-feedback": "3.0.0",
@@ -77,30 +76,23 @@
         "demo",
         "fastlane",
         "store",
+        "studio",
         "jest.config.js",
         "jest.setup.js",
         "tsconfig.export.json",
         "src/demo",
-        "src/i18n",
-        "src/state",
+        "src/host",
+        "src/studio-floor.generated.ts",
         "src/studio-shell.tsx",
         "src/platform/deeplink.ts",
-        "src/platform/images.ts",
+        "src/platform/locale.ts",
         "src/platform/native.ts",
-        "src/platform/storage.ts",
-        "src/ui/components",
-        "src/ui/format.ts",
-        "src/ui/markdown",
-        "src/ui/rejected.ts",
-        "src/ui/screens",
-        "src/ui/sheet"
+        "src/platform/storage.ts"
       ],
       "packages": [
         "@noble/hashes",
         "@react-native/new-app-screen",
-        "@shapeshift/target-react-native",
-        "i18next",
-        "react-i18next"
+        "@shapeshift/target-react-native"
       ]
     }
   }

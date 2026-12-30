@@ -3,12 +3,16 @@
 // bundles its plugins with Metro, which maps '@shapeshift/runtime' to this file
 // (apps/studio/metro.config.js). The export shell binds it to its core once, at startup, before
 // any plugin renders.
+//
+// An exported app has no host: useHost() answers the idle state (see ./host).
 import type { ReactNode } from 'react';
 import type { Core, Insets, Navigation, Params } from './core';
 import type { DataOptions, SetValue } from './data';
+import { IDLE_HOST_STATE, type HostState } from './host';
 
 export type { Insets, Navigation, Params, ScreenOptions } from './core';
 export type { DataOptions, SetValue } from './data';
+export type { HostService, HostState } from './host';
 
 let core: Core | null = null;
 
@@ -39,4 +43,11 @@ export function useParams(): Params {
 }
 export function useSafeAreaInsets(): Insets {
   return bound().useSafeAreaInsets();
+}
+/**
+ * The device link. An exported app has none (it runs on the phone without a computer), so this
+ * answers with the idle state and never throws: a plugin that also runs in the Studio keeps working.
+ */
+export function useHost(): HostState {
+  return IDLE_HOST_STATE;
 }

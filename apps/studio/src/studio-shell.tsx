@@ -1,89 +1,104 @@
-// The Studio around the user's app: the one place where the Studio-only parts come in (chat,
-// pairing, checkpoints, the device link and the plugin loader). It renders the screens the plugins
-// registered (AppNavigator, 'home' first), and on top of that the Studio-owned Change button,
-// notification and the Chat / Checkpoints sheet. New users see the welcome screen until paired,
-// and onboarding while their app is still empty.
+// The phone boots this: the device link, the plugin loader, the navigator, and a recovery panel for
+// when the Studio itself is broken. Everything the user knows as "the Studio" (welcome, chat,
+// checkpoints, the Change button) is the `@studio` plugin, drawn into the 'chrome' slot
+// (packages/host/studio-seed/plugins/@studio). The shell keeps the frame: the link, the loader,
+// the screens, and the way back when the Studio itself is broken.
 //
-// An exported app builds studio-shell.export.tsx instead (Metro picks it in export builds),
-// so nothing this file imports ends up in it. Keep Studio-only imports
-// here: the rest of the app (App.tsx, ui/AppNavigator.tsx) is shared with the export.
+// Boot order (it matters):
+//   1. the runtime, and `host` (the link) registered on it   createHostLink()
+//   2. the bundled Studio (the "floor"), so an unpaired phone has an interface at once
+//   3. the last good plugin set from the cache, then the host's state
+//
+// Only what must exist before any plugin code stays here: the link that delivers code, the loader
+// that runs it, and the recovery panel below. An exported app builds studio-shell.export.tsx
+// instead (Metro picks it in export builds).
 import React, { useEffect } from 'react';
-import { ActivityIndicator, AppState, Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { STUDIO_PLUGIN, type HostService } from '@shapeshift/runtime';
+import { createHostLink, emit, startStudio } from './host/service';
 import { parsePairLink } from './platform/deeplink';
-import { closeSheet, openPairLink, runtime, setAppEmpty, showPairing, startStudio, useStudio, wake } from './state';
-import { color } from './theme';
-import { ChatView } from './ui/sheet/ChatView';
-import { CheckpointsView } from './ui/sheet/CheckpointsView';
-import { DraftProvider } from './ui/sheet/DraftContext';
+import { STUDIO_FLOOR } from './studio-floor.generated';
 import { AppNavigator } from './ui/AppNavigator';
-import { ChangeButton, Sheet, SheetHeader, Toast } from './ui/components';
-import { Onboarding } from './ui/screens/Onboarding';
-import { Welcome } from './ui/screens/Welcome';
 
-function Studio() {
-  const s = useStudio();
+const { runtime, host, ready } = createHostLink();
 
+/** Load the bundled Studio: what draws the phone before (or without) anything from the host. */
+async function loadFloor() {
+  await ready;
+  const { hash, code } = STUDIO_FLOOR;
+  const loaded = await runtime.loader.load(STUDIO_PLUGIN, code, hash);
+  if (!loaded.ok) console.error('[shapeshift] the built-in Studio did not load:', loaded.error);
+}
+
+/**
+ * The way back, drawn by the kernel itself: nothing registers the 'chrome' slot, or the Studio
+ * threw while drawing (SlotBoundary shows this as the slot's fallback). Two buttons, and the
+ * terminal's /rollback and /reset are behind them. If the Studio can't render, this can.
+ */
+function Recovery() {
+  const insets = useSafeAreaInsets();
+  const undo = () => host.undo();
+  const restore = () => void loadFloor();
+  return (
+    <View style={[styles.recovery, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]} testID="studio-recovery">
+      <Text style={styles.recoveryTitle}>The Studio didn’t load</Text>
+      <Text style={styles.recoveryText}>Your app is still here. Undo the last change, or go back to the Studio that came with this app.</Text>
+      <Pressable onPress={undo} style={styles.button} accessibilityRole="button" testID="studio-recovery-undo">
+        <Text style={styles.buttonText}>Undo the last change</Text>
+      </Pressable>
+      <Pressable onPress={restore} style={styles.button} accessibilityRole="button" testID="studio-recovery-restore">
+        <Text style={styles.buttonText}>Restore the built-in Studio</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function Kernel() {
+  const insets = useSafeAreaInsets();
   useEffect(() => {
-    startStudio();
-    const handle = (url: string | null | undefined) => {
+    void loadFloor().then(() => startStudio());
+    // A pairing link from the OS: the Studio asks before it replaces a computer (nothing
+    // listening means nothing happens: it is never applied silently).
+    const open = (url: string | null | undefined) => {
       const link = parsePairLink(url);
-      if (link) void openPairLink(link);
+      if (link) emit('pair-link', link);
     };
-    Linking.getInitialURL().then(handle);
-    const linkSub = Linking.addEventListener('url', (e) => handle(e.url));
+    void Linking.getInitialURL().then(open);
+    const linkSub = Linking.addEventListener('url', (e) => open(e.url));
     const appSub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') wake();
+      if (st === 'active') host.wake();
     });
     return () => {
       linkSub.remove();
       appSub.remove();
     };
   }, []);
-
-  if (!s.ready) {
-    return (
-      <View style={[styles.fill, styles.center]}>
-        <ActivityIndicator color={color.accent} />
-      </View>
-    );
-  }
-  if (!s.paired || s.pairing) {
-    return (
-      <View style={styles.fill}>
-        <Welcome />
-        <Toast s={s} />
-      </View>
-    );
-  }
-
   return (
-    <View style={[styles.fill, { backgroundColor: s.appEmpty ? color.bg : '#FFFFFF' }]}>
+    <runtime.InsetsProvider insets={insets}>
       <View style={styles.fill}>
-        <AppNavigator runtime={runtime} EmptyHome={Onboarding} appEmpty={s.appEmpty} onEmptyChange={setAppEmpty} />
+        <AppNavigator runtime={runtime} />
+        {/* The Studio lives here: over the app, so the app keeps working underneath. */}
+        <runtime.Slot name="chrome" fallback={<Recovery />} />
       </View>
-      {/* Always shown, onboarding included: it is the way back to the chat once the sheet is closed. */}
-      <ChangeButton s={s} />
-      <Sheet open={s.sheet.open} onClose={closeSheet} header={<SheetHeader s={s} onClose={closeSheet} />}>
-        {s.sheet.tab === 'chat' ? <ChatView s={s} onPair={() => showPairing(true)} /> : <CheckpointsView s={s} />}
-      </Sheet>
-      {/* Last, so the notification is on top of everything, the open sheet included. */}
-      <Toast s={s} />
-    </View>
+    </runtime.InsetsProvider>
   );
 }
 
 export function Shell() {
   return (
     <GestureHandlerRootView style={styles.fill}>
-      <DraftProvider>
-        <Studio />
-      </DraftProvider>
+      <Kernel />
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: color.bg },
-  center: { alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1, backgroundColor: '#FFFFFF' },
+  recovery: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#EDE9E2', paddingHorizontal: 24, gap: 12, justifyContent: 'center' },
+  recoveryTitle: { fontSize: 18, fontWeight: '800', color: '#24221F' },
+  recoveryText: { fontSize: 15, lineHeight: 21, color: '#24221F' },
+  button: { backgroundColor: '#FFFFFF', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12 },
+  buttonText: { fontSize: 15, fontWeight: '700', color: '#24221F' },
 });

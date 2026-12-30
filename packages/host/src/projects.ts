@@ -12,9 +12,10 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
-import type { NativeManifest } from '@shapeshift/engine';
+import type { Engine, NativeManifest } from '@shapeshift/engine';
 import { HostError } from './errors.ts';
 import type { ProjectConfig } from './host.ts';
+import { compileStudioSeed, copyStudioSeed } from './studio-seed.ts';
 
 export interface Project {
   /** Stable id: names the folder, and the phone keeps each project's data under it. */
@@ -154,12 +155,16 @@ function moveFromWorkspaces(home: string, file: string) {
 }
 
 /**
- * Make `dir` a project for this Studio build: create it with shapeshift.json if it is new, and
- * move it to the current build if it was made for an older one. Its plugins only use what that
- * build had, and the current build has at least that (native modules only get added).
+ * Make `dir` a project for this Studio build: create it with shapeshift.json if it is new, move it
+ * to the current build if it was made for an older one, and give it the Studio's own plugin if it
+ * has none. Its plugins only use what that build had, and the current build has at least that
+ * (native modules only get added).
  */
-export function prepareProject(dir: string, fingerprint: ProjectConfig['fingerprint'], nativeManifest: NativeManifest, log: (msg: string) => void = () => {}): ProjectConfig {
+export async function prepareProject(dir: string, fingerprint: ProjectConfig['fingerprint'], nativeManifest: NativeManifest, log: (msg: string) => void = () => {}, engine?: Engine): Promise<ProjectConfig> {
   mkdirSync(join(dir, 'plugins'), { recursive: true });
+  if (copyStudioSeed(dir)) log(`added the Studio itself to this project (plugins/@studio)`);
+  // Its compiled code and hash, so a phone that connects gets a state that has it (see studio-seed.ts).
+  if (engine) await compileStudioSeed(dir, engine, nativeManifest);
   const configFile = join(dir, 'shapeshift.json');
   if (!existsSync(configFile)) {
     writeFileSync(configFile, JSON.stringify({ name: 'studio-app', fingerprint, nativeManifest }, null, 2) + '\n');

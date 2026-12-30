@@ -14,7 +14,7 @@
 //
 // This file is bundled (build.ts) and runs inside a worker, not imported by the host directly.
 import type { Problem, TestRender } from '@shapeshift/engine/problem';
-import { createRuntime } from '@shapeshift/runtime';
+import { createIdleHost, createRuntime } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
@@ -28,6 +28,8 @@ import { fatal } from './native/globals.js';
 import { barcodeScanner, visionCamera } from './native/camera.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { webview } from './native/webview.js';
+// @ts-expect-error plain JS mocks (see native/)
+import { imagePicker } from './native/image-picker.js';
 // @ts-expect-error plain JS mocks (see native/)
 import { haptics } from './native/haptics.js';
 // @ts-expect-error plain JS mocks (see native/)
@@ -48,6 +50,7 @@ const NATIVE_MOCKS = {
   'react-native-reanimated': reanimated,
   'react-native-worklets': worklets,
   'react-native-gesture-handler': gestureHandler,
+  'react-native-image-picker': imagePicker,
 } satisfies Record<NativeModuleId, unknown>;
 
 const TEXT_HOSTS = new Set(['RCTText', 'RCTVirtualText', 'AndroidTextInput', 'RCTSinglelineTextInputView', 'RCTMultilineTextInputView']);
@@ -126,7 +129,12 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
   };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-  const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis, native: NATIVE_MOCKS });
+  // The Studio's own plugin asks for the link (ctx.host) and reads it with useHost(): here it gets
+  // a host that does nothing and knows nothing, so it draws its unpaired self. An app plugin that
+  // uses them runs the same way.
+  const host = createIdleHost();
+  const rt = createRuntime({ React, jsxRuntime, ReactNative, cordis, native: NATIVE_MOCKS, extraApi: { useHost: () => host.state } });
+  rt.root.plugin({ name: 'host', apply: (ctx: cordis.Context) => void ctx.provide('host', host) });
   await new Promise<void>((r) => setTimeout(() => r(), 0)); // cordis starts services asynchronously
   const ui = rt.root.ui as unknown as { slots: Map<string, { fiber: { uid: number | null } }[]> };
   const pluginOf = (fiber: { uid: number | null } | undefined) => (fiber ? rt.loader.byFiber.get(fiber.uid) : undefined);

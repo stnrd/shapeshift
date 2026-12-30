@@ -1,14 +1,13 @@
 // What the UI can do, with a fake connection to the host.
 import { Alert } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { allowAi, answerQuestion, attachImages, needsAiConsent, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../src/state/actions';
-import { handleHostEvent } from '../src/state/events';
-import { getState, showToast, update, type Item } from '../src/state/store';
+import { allowAi, answerQuestion, attachImages, needsAiConsent, closeSheet, commandSuggestions, goTo, isCommand, removeAttachment, sendMessage, stop, undo } from '../../../packages/host/studio-seed/plugins/@studio/actions';
+import { handleHostEvent } from '../../../packages/host/studio-seed/plugins/@studio/events';
+import { getState, showToast, update, type Item } from '../../../packages/host/studio-seed/plugins/@studio/store';
 
-const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), rollback: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn() };
+const mockClient = { chat: jest.fn(), answer: jest.fn(), undo: jest.fn(), rollback: jest.fn(), reset: jest.fn(), stop: jest.fn(), command: jest.fn(), unpair: jest.fn(), setConsent: jest.fn(), startDemo: jest.fn() };
 let mockOnline = true;
-const mockSaveAiConsent = jest.fn();
-jest.mock('../src/state/connection', () => ({ getClient: () => (mockOnline ? mockClient : null), unpairPhone: jest.fn(), saveAiConsent: () => mockSaveAiConsent() }));
+jest.mock('../../../packages/host/studio-seed/plugins/@studio/link', () => ({ getHost: () => (mockOnline ? mockClient : null), bindHost: () => {} }));
 
 const question = (questionId: string, state: 'open' | 'sent' | 'closed'): Item => ({ kind: 'question', id: questionId, questionId, turn: 1, title: 'Questions', fields: [], state, at: 0 });
 
@@ -210,7 +209,7 @@ it('sends no message to the agent until the user allows it, but runs commands', 
   expect(mockClient.command).toHaveBeenCalledWith('project-list', '');
 
   allowAi();
-  expect(mockSaveAiConsent).toHaveBeenCalledTimes(1);
+  expect(mockClient.setConsent).toHaveBeenCalledWith(true);
   expect(needsAiConsent('make it blue')).toBe(false);
   expect(sendMessage('make it blue')).toBe(true);
   expect(mockClient.chat).toHaveBeenCalledWith('make it blue');

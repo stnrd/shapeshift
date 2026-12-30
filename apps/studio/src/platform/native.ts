@@ -11,6 +11,7 @@ import * as svg from 'react-native-svg';
 import * as reanimated from 'react-native-reanimated';
 import * as worklets from 'react-native-worklets';
 import * as gestureHandler from 'react-native-gesture-handler';
+import * as imagePicker from 'react-native-image-picker';
 
 export const nativeModules = {
   'react-native-vision-camera': visionCamera,
@@ -21,4 +22,5 @@ export const nativeModules = {
   'react-native-reanimated': reanimated,
   'react-native-worklets': worklets,
   'react-native-gesture-handler': gestureHandler,
+  'react-native-image-picker': imagePicker,
 } satisfies Record<NativeModuleId, unknown>;

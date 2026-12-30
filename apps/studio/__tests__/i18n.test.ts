@@ -1,26 +1,33 @@
 /// <reference types="node" />
+// Every text the Studio shows is translated, and the two dictionaries stay honest: this scans the
+// Studio's own plugin (packages/host/studio-seed/plugins/@studio) for t('…') literals. The demo
+// script is scanned too: its words are the Studio's (the plugin passes its t() to the demo host).
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { COMMANDS } from '@shapeshift/runtime';
-import i18n, { languageOf, uiLocale } from '../src/i18n';
-import { en } from '../src/i18n/en';
-import { nl } from '../src/i18n/nl';
-import { phoneCommands } from '../src/state/actions';
+import { currentLanguage, deviceLocale, languageOf, setLanguage, t, uiLocale } from '../../../packages/host/studio-seed/plugins/@studio/i18n';
+import { en } from '../../../packages/host/studio-seed/plugins/@studio/i18n/en';
+import { nl } from '../../../packages/host/studio-seed/plugins/@studio/i18n/nl';
+import { phoneCommands } from '../../../packages/host/studio-seed/plugins/@studio/actions';
 
-jest.mock('../src/state/connection', () => ({ getClient: () => null, unpairPhone: jest.fn() }));
+jest.mock('../../../packages/host/studio-seed/plugins/@studio/link', () => ({ getHost: () => null, bindHost: () => {} }));
 
-afterEach(() => i18n.changeLanguage('en'));
+afterEach(() => setLanguage('en'));
 
-const SRC = join(__dirname, '../src');
+const STUDIO = join(__dirname, '../../../packages/host/studio-seed/plugins/@studio');
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((f: string) => {
     const p = join(dir, f);
-    // theme/ has its own t(), a text-style helper.
-    if (statSync(p).isDirectory()) return f === 'i18n' || f === 'theme' ? [] : files(p);
-    // *.generated.ts is compiled plugin code (demo/build.mjs), not the Studio's own texts.
-    return /\.tsx?$/.test(f) && !f.endsWith('.generated.ts') ? [p] : [];
+    // i18n/ holds the dictionaries themselves; theme.ts has a t() of its own (a text style).
+    if (statSync(p).isDirectory()) return f === 'i18n' ? [] : files(p);
+    if (f === 'theme.ts') return [];
+    return /\.tsx?$/.test(f) ? [p] : [];
   });
-const sources = files(SRC).map((f) => ({ file: f.slice(SRC.length + 1), code: readFileSync(f, 'utf8') }));
+const sources = [
+  ...files(STUDIO).map((f) => ({ file: f.slice(STUDIO.length + 1), code: readFileSync(f, 'utf8') })),
+  // The demo's words are the Studio's: it says what the plugin's t() tells it to (demo/script.ts).
+  { file: 'demo/script.ts', code: readFileSync(join(__dirname, '../src/demo/script.ts'), 'utf8') },
+];
 // t('…') and tr('…') calls (QuestionCard imports t as tr), with \' escapes undone.
 const CALL = /\b(?:t|tr)\(\s*'((?:[^'\\]|\\.)*)'(\s*,\s*\{[^}]*\bcount\b)?/g;
 const used = new Map<string, boolean>(); // text -> plural
@@ -44,24 +51,29 @@ it('picks Dutch for any Dutch locale and English for everything else', () => {
   expect(languageOf('nla-CM')).toBe('en'); // Ngombale, not Dutch
 });
 
-it('formats dates for the phone locale, unless the UI fell back to another language', async () => {
+it('follows the phone, and formats dates for it', () => {
+  setLanguage(null);
+  expect(currentLanguage()).toBe(languageOf(deviceLocale()));
   const intl = jest.spyOn(Intl, 'DateTimeFormat').mockReturnValue({ resolvedOptions: () => ({ locale: 'nl-BE' }) } as never);
-  await i18n.changeLanguage('nl');
+  setLanguage(null); // read the phone again, in Dutch now
+  expect(currentLanguage()).toBe('nl');
   expect(uiLocale()).toBe('nl-BE');
-  await i18n.changeLanguage('en');
+  setLanguage('en');
   expect(uiLocale()).toBe('en');
   intl.mockRestore();
 });
 
-it('translates with plurals and placeholders', async () => {
-  expect(i18n.t('Cancel')).toBe('Cancel');
-  expect(i18n.t('Undoes {{count}} change. Your data stays, and you can come back to “Now” any time.', { count: 1 })).toMatch(/^Undoes 1 change\./);
-  expect(i18n.t('Undoes {{count}} change. Your data stays, and you can come back to “Now” any time.', { count: 3 })).toMatch(/^Undoes 3 changes\./);
-  await i18n.changeLanguage('nl');
-  expect(i18n.t('Cancel')).toBe('Annuleren');
-  expect(i18n.t('Brings back {{count}} change. Your data stays.', { count: 1 })).toBe('Brengt 1 verandering terug. Je gegevens blijven.');
-  expect(i18n.t('Brings back {{count}} change. Your data stays.', { count: 2 })).toBe('Brengt 2 veranderingen terug. Je gegevens blijven.');
-  expect(i18n.t('Went back to {{title}}. Your data is kept.', { title: i18n.t('an empty app') })).toBe('Teruggegaan naar een lege app. Je gegevens zijn bewaard.');
+it('translates with plurals and placeholders', () => {
+  expect(t('Cancel')).toBe('Cancel');
+  expect(t('Undoes {{count}} change. Your data stays, and you can come back to “Now” any time.', { count: 1 })).toMatch(/^Undoes 1 change\./);
+  expect(t('Undoes {{count}} change. Your data stays, and you can come back to “Now” any time.', { count: 3 })).toMatch(/^Undoes 3 changes\./);
+  setLanguage('nl');
+  expect(t('Cancel')).toBe('Annuleren');
+  expect(t('Brings back {{count}} change. Your data stays.', { count: 1 })).toBe('Brengt 1 verandering terug. Je gegevens blijven.');
+  expect(t('Brings back {{count}} change. Your data stays.', { count: 2 })).toBe('Brengt 2 veranderingen terug. Je gegevens blijven.');
+  expect(t('Went back to {{title}}. Your data is kept.', { title: t('an empty app') })).toBe('Teruggegaan naar een lege app. Je gegevens zijn bewaard.');
+  // A text that is in neither dictionary is shown as it is.
+  expect(t('Not a text in either dictionary')).toBe('Not a text in either dictionary');
 });
 
 it('only translates literal English texts, so every key can be checked', () => {

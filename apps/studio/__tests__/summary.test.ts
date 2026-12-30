@@ -1,4 +1,4 @@
-import { summarize } from '../src/state/summary';
+import { summarize } from '../../../packages/host/studio-seed/plugins/@studio/summary';
 
 describe('summarize', () => {
   it('uses the first sentence as the title and the rest as details', () => {

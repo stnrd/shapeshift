@@ -27,6 +27,7 @@ import type { Context, Fiber } from 'cordis';
 import type * as ReactModule from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createData, isNewerDataError, type DataBackend, type DataOptions, type NewerDataError, type SetValue } from './data';
+import { IDLE_HOST_STATE } from './host';
 
 export type { DataBackend, DataOptions, SetValue } from './data';
 
@@ -370,6 +371,17 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
   }
 
   /**
+   * For the shell: gives everything inside it the phone's insets, so a plugin component outside a
+   * screen (a slot the shell draws over the app, like the Studio's chrome) reads them too. A screen
+   * still sets its own (<ScreenHost insets>), because a header takes the top inset away.
+   */
+  function InsetsProvider({ insets, children }: { insets: Insets; children?: ReactNode }): ReactNode {
+    const { top, right, bottom, left } = insets;
+    const edges = React.useMemo(() => ({ top, right, bottom, left }), [top, right, bottom, left]);
+    return h(InsetsContext.Provider, { value: edges }, children);
+  }
+
+  /**
    * For the shell: renders screen `name` with the navigator's `navigation`, the route's params and
    * the screen's `insets` (what the status bar etc. cover of it; zero when left out).
    */
@@ -387,12 +399,14 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
   }
 
   // What a plugin gets from `import … from '@shapeshift/runtime'`.
-  const pluginApi = { Slot, useShellState, useData, useNavigation, useParams, useSafeAreaInsets };
+  // The same names an exported app's plugin-api.ts has. useHost answers the idle state here: the
+  // Studio replaces it (extraApi) with the real link to the computer.
+  const pluginApi = { Slot, useShellState, useData, useHost: () => IDLE_HOST_STATE, useNavigation, useParams, useSafeAreaInsets };
 
   /** Forget the shell state plugins kept (ctx.ui.store / useShellState). */
   function clearShellState() {
     ui().stores.clear();
   }
 
-  return { root, Slot, ScreenHost, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, pluginApi, clearShellState };
+  return { root, Slot, ScreenHost, InsetsProvider, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, pluginApi, clearShellState };
 }

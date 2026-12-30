@@ -1,5 +1,5 @@
-import { closeQuestions, handleHostEvent } from '../src/state/events';
-import { getState, update } from '../src/state/store';
+import { closeQuestions, handleHostEvent } from '../../../packages/host/studio-seed/plugins/@studio/events';
+import { getState, update } from '../../../packages/host/studio-seed/plugins/@studio/store';
 
 jest.useFakeTimers(); // the change toast hides itself after a few seconds
 

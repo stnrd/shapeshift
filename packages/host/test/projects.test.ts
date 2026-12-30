@@ -89,12 +89,13 @@ describe('the project list', () => {
     expect(again.find('2').openedAt).toBe(0); // never opened
   });
 
-  it('prepareProject makes a new project and moves an old one to the current Studio build', () => {
+  it('prepareProject makes a new project and moves an old one to the current Studio build', async () => {
     const dir = join(newHome(), 'w');
-    const p = prepareProject(dir, { runtime: 'studio-0.1' }, {});
+    const p = await prepareProject(dir, { runtime: 'studio-0.1' }, {});
     expect(p.fingerprint).toEqual({ runtime: 'studio-0.1' });
     expect(existsSync(join(dir, 'plugins'))).toBe(true);
-    const moved = prepareProject(dir, { runtime: 'studio-0.2' }, { 'fake-haptics': '1.0.0' });
+    expect(existsSync(join(dir, 'plugins', '@studio', 'index.tsx'))).toBe(true);
+    const moved = await prepareProject(dir, { runtime: 'studio-0.2' }, { 'fake-haptics': '1.0.0' });
     expect(moved).toMatchObject({ fingerprint: { runtime: 'studio-0.2' }, nativeManifest: { 'fake-haptics': '1.0.0' } });
     expect(JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')).fingerprint.runtime).toBe('studio-0.2');
   });

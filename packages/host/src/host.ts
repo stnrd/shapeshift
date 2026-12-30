@@ -29,7 +29,7 @@
 // Chat: the host keeps no chat itself. On connect a device gets the chat bridge's snapshot (the
 // stored conversation, plus the running turn), then the chat events as they happen.
 import type { AppIdentity } from '@shapeshift/export';
-import { HOST_FEATURES, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, olderSide, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
+import { HOST_FEATURES, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PROTOCOL, STUDIO_PLUGIN, isStudioPlugin, olderSide, type ChatSnapshot, type History, type DeviceEvent, type Fingerprint, type HostMessage, type PluginSet, type QuestionValue, type State } from '@shapeshift/protocol';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,6 +40,7 @@ import { saveAttachments, type Attachment } from './attachments.ts';
 import { readCheckpoints, readHistory } from './checkpoints.ts';
 import type { Checkpoint, HistoryResult } from './history.ts';
 import { LOCK_FILE, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
+import { restoreStudioSeed } from './studio-seed.ts';
 import { createEngine, type Build, type Engine, type NativeManifest } from '@shapeshift/engine';
 import { reactNative } from '@shapeshift/target-react-native';
 import { sign } from './crypto.ts';
@@ -429,16 +430,36 @@ export async function createHost({
     },
 
     /**
-     * Start from scratch: remove every plugin, empty the lock, commit and push (devices unload all
-     * plugins). Pairings, the cache and git history are kept, so the reset itself can be undone
-     * like any other checkpoint.
+     * Start from scratch: remove every plugin, empty the lock, commit and push (devices unload
+     * every plugin). The Studio's own plugin stays (plugins/@studio): it draws the phone, and a
+     * phone with nothing to draw with is a phone with nothing. Pairings, the cache and git history
+     * are kept, so the reset itself can be undone like any other checkpoint.
      */
     reset(): { commit: string } {
-      rmSync(join(dir, 'plugins'), { recursive: true, force: true });
-      mkdirSync(join(dir, 'plugins'), { recursive: true });
-      writePluginSet(dir, {});
-      writePluginSources(dir, {});
+      const lock = readLock();
+      const sources = readPluginSources(dir);
+      const keep = { [STUDIO_PLUGIN]: lock[STUDIO_PLUGIN] ?? '' };
+      const keepSources = { [STUDIO_PLUGIN]: sources[STUDIO_PLUGIN] ?? '' };
+      for (const name of readdirSync(join(dir, 'plugins'))) {
+        if (name === STUDIO_PLUGIN) continue;
+        rmSync(join(dir, 'plugins', name), { recursive: true, force: true });
+      }
+      writePluginSet(dir, keep[STUDIO_PLUGIN] ? keep : {});
+      writePluginSources(dir, keepSources[STUDIO_PLUGIN] ? keepSources : {});
       const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });
+      pushState({ force: true });
+      return { commit: sha };
+    },
+
+    /**
+     * Put the Studio's own plugin back from the seed the host ships (plugins/@studio), as a normal
+     * checkpoint: undoable, and the agent may change it again afterwards. For a project whose
+     * Studio a change broke, or one that has none (a project from before there was one).
+     */
+    async restoreStudio(): Promise<{ commit: string }> {
+      const hash = await restoreStudioSeed(dir, engine, config.nativeManifest ?? {});
+      const sha = commit('studio: restore the built-in Studio', { 'Shapeshift-Studio-Restore': 'true' });
+      store(await compileAll());
       pushState({ force: true });
       return { commit: sha };
     },
