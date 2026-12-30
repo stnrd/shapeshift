@@ -3,6 +3,7 @@
 // Not part of an exported app, which imports its plugins statically.
 //
 //   load(name, code)   eval -> ctx.plugin -> dispose the previous version
+//   register(name, p)  start a plugin object the binary already has (the Studio's own chrome)
 //   commit(name)       the version rendered fine: remember it as the last good one
 //   reportError        a render error from a slot (CoreHooks.onError): roll back that plugin
 
@@ -12,9 +13,17 @@ import type { Data } from './data';
 
 type PluginFiber = Fiber & PromiseLike<Fiber>;
 
+/** A version of a plugin: code the host sent, or (built-in) the object the binary already has. */
+export interface LoadedVersion {
+  code: string;
+  hash: string;
+  /** Built-in plugins are started from this object instead of from `code`. */
+  plugin?: unknown;
+}
+
 export interface Loader {
-  current: Map<string, { fiber: PluginFiber; code: string; hash: string }>;
-  lastGood: Map<string, { code: string; hash: string }>;
+  current: Map<string, { fiber: PluginFiber } & LoadedVersion>;
+  lastGood: Map<string, LoadedVersion>;
   /** Fiber uid -> plugin name (ctx.plugin() returns a wrapper; uid is the stable key). */
   byFiber: Map<number | null, string>;
   events: LoaderEvent[];
@@ -24,6 +33,8 @@ export interface Loader {
   emit(e: LoaderEvent): void;
   evaluate(code: string): unknown;
   load(name: string, code: string, hash?: string): Promise<{ ok: true; fiber: PluginFiber } | { ok: false; error: unknown }>;
+  /** Start `plugin` (an object the binary has) as plugin `name`, and remember it as the last good one. */
+  register(name: string, plugin: unknown, hash?: string): Promise<{ ok: true; fiber: PluginFiber } | { ok: false; error: unknown }>;
   commit(name: string): void;
   unload(name: string): Promise<void>;
   reportError(fiber: Fiber | null, error: unknown): void;
@@ -71,41 +82,28 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
 
     // Load (or replace) plugin `name`. New version starts first, then the old one is disposed.
     async load(name, code, hash = String(code.length)) {
-      await data.ready;
-      const prev = this.current.get(name);
-      let fiber: PluginFiber | undefined;
-      const starting = { name, hash, crashed: false };
+      let plugin: unknown;
       try {
-        const plugin = this.evaluate(code);
-        fiber = root.plugin(plugin as any);
-        loading.set(fiber.uid, starting);
-        await fiber;
+        plugin = this.evaluate(code);
       } catch (error) {
-        if (fiber) await fiber.dispose();
         this.emit({ type: 'load-failed', name, hash, error: String(error) });
         return { ok: false, error };
-      } finally {
-        if (fiber) loading.delete(fiber.uid);
       }
-      if (starting.crashed) {
-        // Already reported as a render-error; the previous version (still loaded) stays.
-        await fiber.dispose();
-        return { ok: false, error: new Error(`plugin "${name}" crashed on its first render`) };
-      }
-      this.byFiber.set(fiber.uid, name);
-      this.current.set(name, { fiber, code, hash });
-      if (prev) {
-        this.byFiber.delete(prev.fiber.uid);
-        await prev.fiber.dispose();
-      }
-      this.emit({ type: 'loaded', name, hash });
-      return { ok: true, fiber };
+      return start(name, { code, hash }, plugin);
+    },
+
+    // A plugin the binary has (the Studio's own chrome): started like any other, and its own
+    // rollback target, so a crashing version sent by the host brings the built-in one back.
+    async register(name, plugin, hash = 'builtin') {
+      const result = await start(name, { code: '', hash, plugin }, plugin);
+      if (result.ok) this.lastGood.set(name, { code: '', hash, plugin });
+      return result;
     },
 
     // Called once the new version has rendered without errors (the "health check").
     commit(name) {
       const cur = this.current.get(name);
-      if (cur) this.lastGood.set(name, { code: cur.code, hash: cur.hash });
+      if (cur) this.lastGood.set(name, { code: cur.code, hash: cur.hash, ...(cur.plugin ? { plugin: cur.plugin } : {}) });
     },
 
     async unload(name) {
@@ -138,10 +136,44 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
         return;
       }
       if (this.current.get(name)?.hash === good.hash) return;
-      await this.load(name, good.code, good.hash);
+      if (good.plugin) await this.register(name, good.plugin, good.hash);
+      else await this.load(name, good.code, good.hash);
       this.emit({ type: 'rolled-back', name, hash: good.hash });
     },
   };
+
+  // Start a version of plugin `name`: from the code the host sent, or from an object the binary has.
+  async function start(name: string, version: LoadedVersion, plugin: unknown) {
+    const { hash } = version;
+    await data.ready;
+    const prev = loader.current.get(name);
+    let fiber: PluginFiber | undefined;
+    const starting = { name, hash, crashed: false };
+    try {
+      fiber = root.plugin(plugin as any);
+      loading.set(fiber.uid, starting);
+      await fiber;
+    } catch (error) {
+      if (fiber) await fiber.dispose();
+      loader.emit({ type: 'load-failed', name, hash, error: String(error) });
+      return { ok: false as const, error };
+    } finally {
+      if (fiber) loading.delete(fiber.uid);
+    }
+    if (starting.crashed) {
+      // Already reported as a render-error; the previous version (still loaded) stays.
+      await fiber.dispose();
+      return { ok: false as const, error: new Error(`plugin "${name}" crashed on its first render`) };
+    }
+    loader.byFiber.set(fiber.uid, name);
+    loader.current.set(name, { fiber, ...version });
+    if (prev) {
+      loader.byFiber.delete(prev.fiber.uid);
+      await prev.fiber.dispose();
+    }
+    loader.emit({ type: 'loaded', name, hash });
+    return { ok: true as const, fiber };
+  }
 
   return loader;
 }

@@ -1,6 +1,7 @@
 # The Studio as a plugin: the chrome owns the frame
 
-**Status:** draft design, nothing implemented yet. Phase 0 (§9) is the first slice.
+**Status:** implemented (§10 records what landed, phase by phase, and §14 the places where the
+code says something different from this plan).
 **Scope:** phone app (`apps/studio`), runtime (`packages/runtime`), pre-check
 (`packages/target-react-native`), host (`packages/host`), export (`packages/export`).
 **Protocol:** unchanged.
@@ -340,7 +341,10 @@ without the presentation store.
   stays empty.
 - **Runtime API:** `AppProvider`, `AppView`, `InsetsProvider`, `CHROME`, `Loader.register`,
   `createRuntime({ builtin })`, `createDeviceClient({ keep })`, the `StudioLink` contract + stub.
-- **Plugin API:** `AppView`, `ctx.studio`.
+- **Plugin API:** `AppView`, `ctx.studio`, and the values of `@shapeshift/protocol` a plugin may
+  need (`ROOT`, `IMAGE_MAX_COUNT`, `PROTOCOL`, `olderSide`, `bindCommands`, `matchCommands`,
+  `parseCommand`, `summarize`, `createStubLink`). The chrome was kernel code until now, so it read
+  those from the package; as a plugin it gets them through `require()` like any plugin.
 - **Pre-check:** `plugin-env.d.ts` additions; optionally a `REACT_WARNINGS` entry for
   "AppView is mounted more than once".
 
@@ -350,14 +354,18 @@ Each phase is shippable on its own and leaves the app working.
 
 | phase | work | gate |
 |---|---|---|
-| **0. Kernel foundations** (~1.5 d) | `StudioLink` + service + stub; `state/connection.ts` becomes its implementation; `AppProvider` / `AppView` / `InsetsProvider` / `bindPluginApi`; fingerprint bump; `plugin-env.d.ts` | the app looks exactly as it does today; `packages/runtime/test/*` and the studio's `connection`, `actions`, `export` tests pass; new core test for the stub link and the placeholder `AppView` |
-| **1. Slot and floor** (~1 d) | `CHROME` singleton slot; `Loader.register` + `builtin` + `keep` + `restartBuiltin`; `packages/studio-plugin` skeleton holding only ChangeButton + Toast; kernel renders the slot with `BareApp` + pill | change button and toast come from the plugin; throwing inside it shows the bare app and the pill restores the chrome; the demo set (no `studio`) keeps the chrome |
-| **2. Welcome, onboarding, scanner** (~1 d) | i18n without i18next, theme, `pair` / `unpair` / `openLink` / `pickImages` / `prefs` | unpaired boot; pairing by link and by QR; `/unpair`; `i18n.test.ts` moved along |
-| **3. The sheet** (2–3 d) | chat, checkpoints, events, actions, commands; navigation state persistence | every chat flow on a device: turn, question, stop, undo, rollback, `/reset`, attach an image, and crash → pill → same screen |
-| **4. Host, export, docs** (~1 d) | seed on prepare, keep on reset, export filter, `studioOnly`, export guard, `AGENTS.md` | an export contains no `studio` and no `ctx.studio`; a fresh project opens with an editable chrome; an agent edit to the chrome is checkpointed and undoable |
+| **0. Kernel foundations** (~1.5 d), landed | `StudioLink` + service + stub; `state/connection.ts` becomes its implementation; `AppProvider` / `AppView` / `InsetsProvider` / `bindPluginApi`; fingerprint bump; `plugin-env.d.ts` | the app looks exactly as it does today; `packages/runtime/test/*` and the studio's `connection`, `actions`, `export` tests pass; new core test for the stub link and the placeholder `AppView` |
+| **1. Slot and floor** (~1 d), landed | `CHROME` singleton slot; `Loader.register` + `builtin` + `keep` + `restartBuiltin`; `packages/studio-plugin` skeleton holding only ChangeButton + Toast; kernel renders the slot with `BareApp` + pill | change button and toast come from the plugin; throwing inside it shows the bare app and the pill restores the chrome; the demo set (no `studio`) keeps the chrome |
+| **2. Welcome, onboarding, scanner** (~1 d), landed | i18n without i18next, theme, `pair` / `unpair` / `openLink` / `pickImages` / `prefs` | unpaired boot; pairing by link and by QR; `/unpair`; `i18n.test.ts` moved along |
+| **3. The sheet** (2–3 d), landed | chat, checkpoints, events, actions, commands; navigation state persistence | every chat flow on a device: turn, question, stop, undo, rollback, `/reset`, attach an image, and crash → pill → same screen |
+| **4. Host, export, docs** (~1 d), landed | seed on prepare, keep on reset, export filter, `studioOnly`, export guard, `AGENTS.md` | an export contains no `studio` and no `ctx.studio`; a fresh project opens with an editable chrome; an agent edit to the chrome is checkpointed and undoable |
 
 The sheet is last on purpose: it is the recovery surface, so it moves only when everything a user
 needs to get out of trouble already lives outside it.
+
+Phases 1–3 landed together, in one commit. They cannot be shipped apart: the change button and the
+toast import the chat's state, the theme and the icons, so "a skeleton holding only those two"
+would have had to keep a second copy of each. Phase 0 did ship alone, exactly as planned.
 
 ## 11. Tests
 
@@ -405,3 +413,45 @@ view" worth three concepts (`ctx.studio`, `AppView`, singleton chrome slot) and 
 above? Phase 1 is the cheapest experiment: a chrome plugin that wraps a real app view and can be
 crashed on demand. If the answer turns out to be no, phase 0 and the link service are still worth
 keeping and the rest is dropped in favour of A.
+
+## 14. What landed, and where the code differs from this plan
+
+Written after implementing §10. Each difference has a reason; none changes the shape in §2.
+
+- **`InsetsProvider` already existed** in `packages/runtime/src/core.ts` (it gave slots the insets
+  of the screen around them); the shell now wraps the chrome slot in it instead of adding it.
+- **`protocol` gained `STUDIO_PLUGIN = 'studio'`.** The name is needed in four places that do not
+  import each other — the binary's built-in plugin, the host's `plugins/studio`, the export filter
+  and the agent guidance — so it lives beside `PROTOCOL`, not in a string literal in each.
+- **`Loader.register(name, plugin)` starts an object the binary has.** `lastGood` remembers the
+  object, not just code, so `rollback` can restore the built-in chrome after a version the host
+  sent crashed. The version hash for a built-in is `'builtin'`.
+- **The pre-check needs no special case for the chrome.** `plugins/studio` is an ordinary folder,
+  so `plugins/studio` is compiled, type checked and test rendered like any plugin. The one change
+  in `precheck/smoke.ts`: every slot is now rendered inside `AppProvider`, so a slot that mounts
+  the app composes the real home screen through `ScreenHost` instead of hitting the placeholder.
+- **`plugins/studio` is seeded by `prepareProject` and re-seeded by `host.reset()`.** One
+  difference from §8.2: the sources are copied from `packages/studio-plugin/src` in the checkout
+  the host runs from (as `export-cli.ts` resolves the repo), so an *installed* host without that
+  folder logs a warning and leaves the project without an editable chrome instead of failing to
+  open.
+- **`contrast.ts` stayed in the kernel.** `ui/AppNavigator.tsx` is kernel-owned and needs
+  `isDark()`; nothing in the chrome does. The kernel's few own colours (the background behind the
+  app, the empty home, the recovery pill) are in `src/ui/palette.ts`.
+- **The kernel watches `appEmpty`, not the chrome.** The chrome can be the thing that crashed, so
+  a small kernel component (`AppEmpty` in `studio-shell.tsx`) reads `useScreens()` and calls
+  `link.setAppEmpty`, and the chrome only reads the flag.
+- **The pairing deep link moved into the chrome** (with `platform/deeplink.ts` and the Scanner),
+  because pairing is the chrome's job now. The kernel keeps the app-lifecycle part: `AppState`
+  → `wake()`.
+- **`ctx.studio` grew four members the plan did not list:** `defaultUrl` (the pairing form's
+  placeholder), `startDemo()` (the demo host stays in the kernel, §6.8), `consent(allow)` (the App
+  Store 5.1.2 consent is recorded by the chrome but stored by the link) and `unpair()` returning
+  a promise so the chrome can clear its store afterwards.
+- **The chrome's own tests run in `apps/studio`.** `packages/studio-plugin` has a type check of
+  its own (against the runtime's real types); its tests live in `packages/studio-plugin/test` but
+  run with the Studio's jest setup (`roots` in `apps/studio/jest.config.js`) so both sides share
+  one React, one set of native mocks and one i18n language.
+- **The i18n test now scans both trees.** The demo's prompts and replies are text the user reads
+  and they live in the kernel, so `t('…')` literals are collected from `packages/studio-plugin/src`
+  and `apps/studio/src` alike.

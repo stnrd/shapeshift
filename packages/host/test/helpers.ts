@@ -83,10 +83,29 @@ export interface PhoneOptions {
   healthMs?: number;
   locale?: string;
   deadMs?: number;
-  /** What plugins get as react-native: host component names. */
-  rn?: Record<string, string>;
+  /** What plugins get as react-native: host component names, and the parts of Platform code reads. */
+  rn?: Record<string, unknown>;
   onFeatures?: (names: string[]) => void;
 }
+
+// The native modules a real phone's binary has. The Studio's own chrome (plugins/studio) imports
+// some of them, so a phone without them cannot even load it; these stand in for loading, and for
+// anything a component calls while the slot it registers is not the one under test.
+// What plugins get as react-native: host component names, and the parts of Platform that code runs
+// at module scope reads (a colour theme picks a font). A test passes what it wants on top.
+const HOST_COMPONENTS = {
+  View: 'View',
+  Text: 'Text',
+  Pressable: 'Pressable',
+  Platform: { OS: 'ios', isPad: false, constants: {}, select: (o: Record<string, unknown>) => ('ios' in o ? o.ios : o.default) },
+  // Every component file builds its styles at module scope, so this has to be here to load one.
+  StyleSheet: { create: (styles: unknown) => styles, flatten: (style: unknown) => style, hairlineWidth: 1, absoluteFill: {} },
+};
+
+const stubNative = () => new Proxy({}, { get: (_t, key) => (key === '__esModule' ? true : () => null) });
+const NATIVE = Object.fromEntries(
+  ['react-native-vision-camera', 'react-native-vision-camera-barcode-scanner', 'react-native-webview', 'react-native-haptic-feedback', 'react-native-svg', 'react-native-reanimated', 'react-native-worklets', 'react-native-gesture-handler'].map((name) => [name, stubNative()]),
+);
 
 export function startPhone({
   fingerprint = { runtime: 'studio-0.1' },
@@ -95,12 +114,14 @@ export function startPhone({
   store = memoryStore(),
   healthMs = 150,
   deadMs,
-  rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' },
+  rn = {},
   locale,
   onFeatures,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
-  const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis });
+  // A real phone has the binary's native modules; the Studio's own chrome (plugins/studio) imports
+  // some of them, so a phone without them cannot load it. Same mocks the pre-check renders with.
+  const rt = createRuntime({ React, jsxRuntime, ReactNative: { ...HOST_COMPONENTS, ...rn }, cordis, native: NATIVE });
   const h = React.createElement;
   const r = TestRenderer.create(h(() => h('View', null, h(rt.Slot, { name: 'screen:home', fallback: h('Text', { testID: 'title' }, 'blank') }))));
   const chat: ChatEvent[] = [];

@@ -63,6 +63,8 @@ export interface StudioPrefs {
 
 /** The device link, as the chrome (a plugin) sees it. */
 export interface StudioLink {
+  /** Where a computer on this machine listens unless it says otherwise (for the pairing form). */
+  readonly defaultUrl: string;
   /** The current snapshot. Its identity changes when something in it changes (useSyncExternalStore). */
   state(): StudioLinkState;
   subscribe(fn: () => void): () => void;
@@ -77,6 +79,10 @@ export interface StudioLink {
   /** Have the computer run one of its commands (`/project-open 2` is ('project-open', '2')). */
   command(name: string, args?: string): void;
   pair(url: string, token: string): Promise<void>;
+  /** Pair with the demo host that lives in the app: a first look, and what App Review uses. */
+  startDemo(): Promise<void>;
+  /** The user allowed (or took back) sending their messages to the AI agent (App Store 5.1.2). */
+  consent(allow: boolean): void;
   /** Forget the pairing and delete the app data on this phone (the computer's project is untouched). */
   unpair(): Promise<void>;
   /** Pick images for a message. The image picker is Studio-only, so it lives behind this call. */
@@ -120,6 +126,7 @@ export function createStubLink(): StudioLink {
   let state = EMPTY_LINK_STATE;
   const listeners = new Set<() => void>();
   return {
+    defaultUrl: 'ws://localhost:8787',
     state: () => state,
     subscribe(fn) {
       listeners.add(fn);
@@ -135,6 +142,8 @@ export function createStubLink(): StudioLink {
     reset() {},
     command() {},
     pair: async () => {},
+    startDemo: async () => {},
+    consent: () => {},
     unpair: async () => {},
     pickImages: async () => ({ images: [] }),
     prefs: { get: async () => null, set: async () => {} },

@@ -105,6 +105,9 @@ const SWIPES: typeof INTERACTIONS = ['onSwipeLeft', 'onSwipeUp', 'onSwipeDown', 
 
 const errorText = (e: unknown) => String((e as Error | null)?.message ?? e);
 
+// For the app the pre-check mounts: there is no navigator here, and navigate() is validated before it.
+const NO_NAV = { navigate() {}, goBack() {}, canGoBack: () => false };
+
 export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { name: string; code: string }[]; maxInteractions?: number }): Promise<Omit<TestRender, 'ms'> & { ms: number }> {
   const t0 = Date.now();
   const problems: Problem[] = [];
@@ -149,7 +152,12 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
       phase = `rendering ${slot}`;
       let r: ReactTestRenderer;
       try {
-        r = act(() => TestRenderer.create(React.createElement(rt.Slot, { name: slot })));
+        // Rendered inside the app boundary, so a slot that draws the app (the chrome does, with
+        // <AppView/>) composes the real home screen instead of a placeholder. That composition is
+        // where the chrome and the app can break each other, so the pre-check renders it.
+        const app = () => React.createElement(rt.ScreenHost, { name: 'home', navigation: NO_NAV });
+        const element = React.createElement(rt.AppProvider, { render: app }, React.createElement(rt.Slot, { name: slot }));
+        r = act(() => TestRenderer.create(element));
       } catch (e) {
         add({ kind: 'render', plugin, slot, message: errorText(e) });
         continue;

@@ -222,7 +222,9 @@ it('logs of each turn what was said, which files, and what went to the phone', a
   phone.client.chat('first, absolute');
   await s.said(/turn 1 succeeded/);
   const both = await s.said(applied);
-  expect(both[1]!.split(', ').sort()).toEqual(['extra', 'home']);
+  // The project also carries the Studio's own chrome (plugins/studio, seeded when it was prepared):
+  // this phone loads it like any other plugin.
+  expect(both[1]!.split(', ').sort()).toEqual(['extra', 'home', 'studio']);
   expect(await s.said(/agent: edit (\S+)/)).toMatchObject({ 1: 'plugins/home/index.tsx' });
 
   s.type('');

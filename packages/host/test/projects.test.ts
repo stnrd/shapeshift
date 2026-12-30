@@ -98,6 +98,19 @@ describe('the project list', () => {
     expect(moved).toMatchObject({ fingerprint: { runtime: 'studio-0.2' }, nativeManifest: { 'fake-haptics': '1.0.0' } });
     expect(JSON.parse(readFileSync(join(dir, 'shapeshift.json'), 'utf8')).fingerprint.runtime).toBe('studio-0.2');
   });
+
+  it('gives a project the Studio itself to edit, once', () => {
+    const dir = join(newHome(), 'w');
+    prepareProject(dir, { runtime: 'studio-0.2' }, {});
+    const studio = join(dir, 'plugins', 'studio');
+    expect(existsSync(join(studio, 'index.tsx'))).toBe(true);
+    expect(existsSync(join(studio, 'state', 'store.ts'))).toBe(true);
+
+    // The user's chrome is theirs: a later open does not put the shipped one back over it.
+    writeFileSync(join(studio, 'index.tsx'), '// my chrome\n');
+    prepareProject(dir, { runtime: 'studio-0.2' }, {});
+    expect(readFileSync(join(studio, 'index.tsx'), 'utf8')).toBe('// my chrome\n');
+  });
 });
 
 // A home screen that shows the app's name and a counter kept with useData.

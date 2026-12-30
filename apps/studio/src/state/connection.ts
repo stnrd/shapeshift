@@ -9,10 +9,11 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import * as cordis from 'cordis';
-import { createDeviceClient, createRuntime, type ChatEventBody, type ChatSnapshot, type CheckpointInfo, type DeviceClient, type DeviceStatus, type PickResult, type PickSource, type Runtime, type StudioLink, type StudioLinkState } from '@shapeshift/runtime';
+import { bindPluginApi, createDeviceClient, createRuntime, STUDIO_PLUGIN, type ChatEventBody, type ChatSnapshot, type CheckpointInfo, type DeviceClient, type DeviceStatus, type PickResult, type PickSource, type Runtime, type StudioLink, type StudioLinkState } from '@shapeshift/runtime';
+import { deviceLocale } from '@shapeshift/studio-plugin/i18n';
+import { builtinPlugins } from '../builtin-plugins';
 import { STUDIO_FINGERPRINT } from '@shapeshift/target-react-native/native';
-import { connectDemo, demoOpening, isDemoUrl } from '../demo';
-import { deviceLocale } from '../i18n';
+import { connectDemo, DEMO_TOKEN, DEMO_URL, demoOpening, isDemoUrl } from '../demo';
 import { pickImages } from '../platform/images';
 import { nativeModules } from '../platform/native';
 import { dataBackend, deviceStore, resetEverything } from '../platform/storage';
@@ -59,7 +60,13 @@ export const runtime: Runtime = (hot.runtime ??= createRuntime({
   cordis,
   native: nativeModules,
   storage: dataBackend,
+  // The Studio itself: started before any code arrives, kept through a reset and an app switch,
+  // and the version the loader rolls back to when a version the host sends crashes.
+  builtin: builtinPlugins,
 }));
+// The chrome is a plugin, but the binary imports it statically (not through the loader), so its
+// '@shapeshift/runtime' is this package and it needs the runtime it belongs to.
+bindPluginApi(runtime.core);
 
 // ---------------- the link's state ----------------
 // One frozen snapshot per change: the chrome reads it with useSyncExternalStore.
@@ -107,6 +114,7 @@ export function startStudio() {
       name: phoneName(),
       locale: deviceLocale(),
       store: deviceStore,
+      keep: [STUDIO_PLUGIN],
       ...(url ? { url } : {}),
       // The demo's address is a host inside the app (demo/), not a computer.
       connect: (u) => (isDemoUrl(u) ? connectDemo() : new WebSocket(u)),
@@ -160,11 +168,6 @@ export function startStudio() {
   })());
 }
 
-export function saveAiConsent() {
-  patch({ aiConsent: true });
-  void deviceStore.set(AI_CONSENT_KEY, '1').catch((e: unknown) => console.warn('[shapeshift] saving AI consent failed', e));
-}
-
 // App back in the foreground / network back: reconnect now instead of after the backoff.
 export function wake() {
   hot.client?.wake();
@@ -172,6 +175,7 @@ export function wake() {
 
 /** The device link, as the chrome (a plugin) sees it through `ctx.studio`. */
 export const link: StudioLink = {
+  defaultUrl: DEFAULT_URL,
   state: () => current,
   subscribe(fn) {
     listeners.add(fn);
@@ -207,6 +211,15 @@ export const link: StudioLink = {
     await deviceStore.set('url', url);
     patch({ url, rejected: null, demo: isDemoUrl(url) });
     hot.client!.connect(url, token);
+  },
+
+  async startDemo() {
+    await link.pair(DEMO_URL, DEMO_TOKEN);
+  },
+
+  consent(allow) {
+    patch({ aiConsent: allow });
+    void deviceStore.set(AI_CONSENT_KEY, allow ? '1' : '').catch((e: unknown) => console.warn('[shapeshift] saving AI consent failed', e));
   },
 
   /**

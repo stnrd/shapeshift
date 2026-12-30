@@ -1,0 +1,33 @@
+{
+  // The chrome's own type check: the same code the host ships as plugins/studio, checked against
+  // this repo's React Native types and the runtime's plugin API. What the phone actually allows is
+  // checked by the pre-check's plugin-env.d.ts, which type checks the project's plugins/studio
+  // folder like any other plugin (§8.4 of apps/studio/docs/studio-as-a-plugin.md).
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["esnext"],
+    "types": [],
+    "typeRoots": [],
+    "paths": {
+      "react-native": ["../../node_modules/react-native/types_generated/index.d.ts"],
+      "react": ["../../node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../../node_modules/@types/react/jsx-runtime.d.ts"],
+      "react-native-svg": ["../../node_modules/react-native-svg/lib/typescript/index.d.ts"],
+      "react-native-reanimated": ["../../node_modules/react-native-reanimated/lib/typescript/index.d.ts"],
+      "react-native-worklets": ["../../node_modules/react-native-worklets/lib/typescript/index.d.ts"],
+      "react-native-gesture-handler": ["../../node_modules/react-native-gesture-handler/lib/typescript/index.d.ts"],
+      "react-native-vision-camera": ["../../node_modules/react-native-vision-camera/lib/index.d.ts"],
+      "react-native-vision-camera-barcode-scanner": ["../../node_modules/react-native-vision-camera-barcode-scanner/lib/index.d.ts"],
+      "react-native-haptic-feedback": ["../../node_modules/react-native-haptic-feedback/lib/typescript/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

@@ -40,6 +40,7 @@ import { saveAttachments, type Attachment } from './attachments.ts';
 import { readCheckpoints, readHistory } from './checkpoints.ts';
 import type { Checkpoint, HistoryResult } from './history.ts';
 import { LOCK_FILE, readPluginSet, readPluginSources, writePluginSet, writePluginSources } from './plugin-set.ts';
+import { seedStudioPlugin } from './studio-plugin.ts';
 import { createEngine, type Build, type Engine, type NativeManifest } from '@shapeshift/engine';
 import { reactNative } from '@shapeshift/target-react-native';
 import { sign } from './crypto.ts';
@@ -436,6 +437,8 @@ export async function createHost({
     reset(): { commit: string } {
       rmSync(join(dir, 'plugins'), { recursive: true, force: true });
       mkdirSync(join(dir, 'plugins'), { recursive: true });
+      // Starting from scratch means an empty app, not a Studio the user cannot edit.
+      seedStudioPlugin(dir);
       writePluginSet(dir, {});
       writePluginSources(dir, {});
       const sha = commit('reset: start from scratch', { 'Shapeshift-Reset': 'true' });

@@ -247,6 +247,7 @@ export function createCore({ React, ReactNative, cordis, storage, hooks, link = 
     constructor(ctx: Context) {
       super(ctx, 'studio');
     }
+    defaultUrl = link.defaultUrl;
     state = () => link.state();
     subscribe = (fn: () => void) => link.subscribe(fn);
     chat = (text: string, images?: Parameters<StudioLink['chat']>[1]) => link.chat(text, images);
@@ -257,6 +258,8 @@ export function createCore({ React, ReactNative, cordis, storage, hooks, link = 
     reset = () => link.reset();
     command = (name: string, args?: string) => link.command(name, args);
     pair = (url: string, token: string) => link.pair(url, token);
+    startDemo = () => link.startDemo();
+    consent = (allow: boolean) => link.consent(allow);
     unpair = () => link.unpair();
     pickImages = (source: Parameters<StudioLink['pickImages']>[0], max: number) => link.pickImages(source, max);
     prefs: StudioLink['prefs'] = link.prefs;

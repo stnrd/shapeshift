@@ -75,6 +75,12 @@ export interface DeviceClientOptions {
   pairToken?: string;
   /** How long a new version must run without render errors before it becomes last-known-good. */
   healthMs?: number;
+  /**
+   * Plugins this phone never unloads, whatever the host's state says: the Studio's own chrome. The
+   * demo host sends its own plugin set (without a studio) and an older host's /reset sends an empty
+   * one; neither may leave the user without a way back.
+   */
+  keep?: readonly string[];
   /** No message from the host for this long = dead connection, reconnect (the host pings every 10 s). */
   deadMs?: number;
   log?: (msg: string) => void;
@@ -108,6 +114,7 @@ export type DeviceClient = ReturnType<typeof createDeviceClient>;
 export function createDeviceClient(o: DeviceClientOptions) {
   const { loader, connect, store, fingerprint, deviceId, name, locale, log = () => {} } = o;
   const healthMs = o.healthMs ?? 1500;
+  const keep = new Set(o.keep ?? []);
   const deadMs = o.deadMs ?? 30000;
   const setTimer = o.setTimeout ?? setTimeout;
   const clearTimer = o.clearTimeout ?? clearTimeout;
@@ -175,6 +182,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
         if (state.project && state.project !== project) {
           // Another app: none of the current plugins belong to it, even ones with the same name.
           for (const name of [...loader.current.keys()]) {
+            if (keep.has(name)) continue;
             await loader.unload(name);
             results[name] = { ok: true, unloaded: true };
           }
@@ -199,7 +207,7 @@ export function createDeviceClient(o: DeviceClientOptions) {
           if (r.ok) scheduleCommit(name, hash);
         }
         for (const name of [...loader.current.keys()]) {
-          if (!(name in state.plugins)) {
+          if (!(name in state.plugins) && !keep.has(name)) {
             await loader.unload(name);
             results[name] = { ok: true, unloaded: true };
           }

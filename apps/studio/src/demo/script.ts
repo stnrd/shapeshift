@@ -2,7 +2,7 @@
 // library, make the snake rainbow, and add a fireworks app. The plugins are the ones an agent wrote
 // in a real session (demo/plugins, compiled into bundles.generated.ts by demo/build.mjs). Anything
 // else gets an answer that says this is a demo and what to try, and how to leave it.
-import { t } from '../i18n';
+import { t } from '@shapeshift/studio-plugin/i18n';
 import { BUNDLES } from './bundles.generated';
 import type { Bundle, Script } from './host';
 

@@ -13,6 +13,8 @@ jest.mock('@shapeshift/runtime', () => ({
   },
 }));
 jest.mock('../src/platform/native', () => ({ nativeModules: {} }));
+// The chrome is the binary's, not the link's: this test is about the link.
+jest.mock('../src/builtin-plugins', () => ({ builtinPlugins: {} }));
 jest.mock('../src/demo', () => ({ isDemoUrl: () => false, connectDemo: jest.fn() }));
 jest.mock('../src/platform/storage', () => ({
   deviceStore: { get: async () => null, set: async () => {} },

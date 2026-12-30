@@ -31,6 +31,14 @@
 export const PROTOCOL = 1;
 
 /**
+ * The plugin that draws the Studio itself (the chrome: chat, checkpoints, pairing). It is also
+ * compiled into the binary, so the phone always has a Studio to fall back to, and it lives in the
+ * project as `plugins/studio` so it can be edited like an app (§4.5 of
+ * apps/studio/docs/studio-as-a-plugin.md).
+ */
+export const STUDIO_PLUGIN = 'studio';
+
+/**
  * After a `reject { reason: 'protocol', supported }`: which side has to be updated. A phone that
  * speaks a newer version than every one the host supports needs a newer host; any other mismatch
  * (an older phone, or a hello without a version) needs a newer app.

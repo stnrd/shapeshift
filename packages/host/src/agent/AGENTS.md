@@ -126,3 +126,29 @@ phone is set to; it is not part of the user's request.
 - Format dates, times, numbers and money for the phone's language with
   `toLocaleDateString()`, `toLocaleTimeString()` and `Intl.NumberFormat` (pass no locale: the phone's
   is the default). Never build them by hand, e.g. no `${day}/${month}` or `'$' + amount`.
+
+## The Studio itself (`plugins/studio`)
+
+This project contains two things: the user's app (every other folder under `plugins/`) and the
+Studio's own chrome (`plugins/studio`). The chrome is what the user sees around their app: the
+change button, the chat and checkpoints sheet, the notification, pairing and onboarding.
+
+- **It is a plugin like any other.** Changing it is a normal change: edit `plugins/studio`, and it
+  arrives on the phone the same way. No special files, no build step.
+- **`plugins/studio` is the Studio, not part of the app.** An export leaves it out. Never move app
+  screens into it, and never put its components in the user's app.
+- **Two things make it the chrome, and it must keep them:**
+  - `ctx.studio`: the device link (the computer it is paired with, the chat, undo, checkpoints,
+    pairing, this phone's preferences). It only exists in the Studio; the chrome owns it.
+  - `<AppView/>` from `@shapeshift/runtime`: the user's app, mounted inside the chrome's layout.
+    Render it **exactly once** and never through a component defined inline — a new component type
+    remounts the whole app tree and loses its navigation state.
+- **The `chrome` slot and the `studio` folder name are reserved.** Only one entry of `chrome` is
+  shown (two would be two app trees), and the name `studio` is how the phone keeps the Studio
+  loaded through a reset and an app switch.
+- **Its limits are the plugin tier's:** no packages the app cannot bundle (no i18next, no
+  `react-native-safe-area-context`, no navigation library — use `useSafeAreaInsets()` and
+  `<Slot/>` from `@shapeshift/runtime`), and no import from another part of the repository.
+- **When the user asks to change the Studio** ("put the chat in a dock at the bottom", "frame the
+  app in a bezel"), change the chrome's layout around `<AppView/>`. When they ask to change their
+  app, change the app's screens.

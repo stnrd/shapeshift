@@ -5,6 +5,7 @@
 // useShellState, useData, useNavigation, useParams) of the running runtime through the loader's
 // require(), not this file.
 export { CHROME, createCore, type Core, type CoreHooks, type CoreOptions } from './core';
+export { AppView, bindPluginApi, Slot, useData, useNavigation, useParams, useSafeAreaInsets, useShellState } from './plugin-api';
 export { createLoader, type LoaderOptions } from './loader';
 export {
   createRuntime,
@@ -62,6 +63,7 @@ export {
   PROTOCOL,
   olderSide,
   ROOT,
+  STUDIO_PLUGIN,
   bindCommands,
   matchCommands,
   parseCommand,

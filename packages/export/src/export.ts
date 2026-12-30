@@ -13,6 +13,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { STUDIO_PLUGIN } from '@shapeshift/protocol';
 import { checkIdentity, nativeFiles, selectPackages, filterDependencies, type AppIdentity } from './native-files.ts';
 
 export interface ExportOptions {
@@ -106,6 +107,9 @@ async function writeProject(o: ExportOptions, project: string, repo: string, out
     // A project from before plugins.sources.json.
   }
   if (!Object.keys(lock).length) throw new Error('the app has no plugins yet at this checkpoint');
+  // The Studio's own chrome is a plugin in the project, but it is not part of the app: an export
+  // is the user's app, and it has no ctx.studio and no chrome to give a frame to (§8.5).
+  delete lock[STUDIO_PLUGIN];
 
   const plugins: ExportedPlugin[] = [];
   const native = new Set<string>();

@@ -46,6 +46,9 @@ beforeAll(async () => {
   const host = await createHost({ dir: project.dir });
   project.write('home', screen('home', 'version one'));
   project.write('photo', camera);
+  // The Studio's own chrome lives in the project too, so the export has to leave it out.
+  mkdirSync(join(project.dir, 'plugins', 'studio'), { recursive: true });
+  writeFileSync(join(project.dir, 'plugins', 'studio', 'index.tsx'), CHROME);
   await host.checkpoint({ turn: 1, prompt: 'one' });
   // The pre-check holds version two back: the phone keeps version one.
   project.write('home', screen('home', 'version two'));
@@ -59,9 +62,23 @@ afterAll(() => {
   for (const d of outs) execFileSync('rm', ['-rf', resolve(d, '..')]);
 });
 
+// A chrome-shaped plugin: it draws the frame and mounts the app where it wants it.
+const CHROME = `
+import { View } from 'react-native'
+import { AppView } from '@shapeshift/runtime'
+import type { Context } from 'cordis'
+function Chrome() {
+  return View(null, AppView())
+}
+export default { name: 'studio', inject: ['ui', 'studio'], apply(ctx: Context) { ctx.ui.add('chrome', Chrome) } }
+`;
+
 describe('shapeshift export', () => {
   it('takes each plugin at the version the phone runs, not the newer source at HEAD', () => {
     expect(result.plugins.map((p) => p.name)).toEqual(['home', 'photo']);
+    // The Studio's own plugin is not part of the app: an export has no ctx.studio and no chrome.
+    expect(existsSync(join(out, 'plugins', 'studio'))).toBe(false);
+    expect(read('src/exported-plugins.ts')).not.toContain('studio');
     expect(read('plugins/home/index.tsx')).toContain('version one');
     expect(read('src/exported-plugins.ts')).toMatch(/import \* as plugin0 from '..\/plugins\/home';\nimport \* as plugin1 from '..\/plugins\/photo';/);
     expect(JSON.parse(read('shapeshift-export.json')).plugins.home.hash).toBe(result.plugins[0]!.hash);

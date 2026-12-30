@@ -7,7 +7,7 @@ import React from 'react';
 import { StatusBar, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Shell } from './studio-shell';
-import { color } from './theme';
+import { KERNEL_BG } from './ui/palette';
 
 export default function App() {
   return (
@@ -19,5 +19,5 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: color.bg },
+  fill: { flex: 1, backgroundColor: KERNEL_BG },
 });

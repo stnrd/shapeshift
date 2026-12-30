@@ -15,6 +15,7 @@ import { dirname, join, sep } from 'node:path';
 import type { NativeManifest } from '@shapeshift/engine';
 import { HostError } from './errors.ts';
 import type { ProjectConfig } from './host.ts';
+import { seedStudioPlugin } from './studio-plugin.ts';
 
 export interface Project {
   /** Stable id: names the folder, and the phone keeps each project's data under it. */
@@ -160,6 +161,9 @@ function moveFromWorkspaces(home: string, file: string) {
  */
 export function prepareProject(dir: string, fingerprint: ProjectConfig['fingerprint'], nativeManifest: NativeManifest, log: (msg: string) => void = () => {}): ProjectConfig {
   mkdirSync(join(dir, 'plugins'), { recursive: true });
+  // The Studio itself is a plugin in the project: it is what the user edits when they change the
+  // chat, the checkpoints or the change button.
+  seedStudioPlugin(dir, log);
   const configFile = join(dir, 'shapeshift.json');
   if (!existsSync(configFile)) {
     writeFileSync(configFile, JSON.stringify({ name: 'studio-app', fingerprint, nativeManifest }, null, 2) + '\n');

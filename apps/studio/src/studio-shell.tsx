@@ -1,90 +1,106 @@
-// The Studio around the user's app: the one place where the Studio-only parts come in (chat,
-// pairing, checkpoints, the device link and the plugin loader). It renders the screens the plugins
-// registered (AppNavigator, 'home' first), and on top of that the Studio-owned Change button,
-// notification and the Chat / Checkpoints sheet. New users see the welcome screen until paired,
-// and onboarding while their app is still empty.
+// The kernel around the Studio: the runtime and the device link, the app's navigator, and one slot
+// for the chrome. Everything the user sees of the Studio itself (chat, checkpoints, pairing, the
+// change button, the toast) is a plugin now — `plugins/studio`, started from the binary
+// (packages/studio-plugin). This file is what cannot be a plugin: it delivers plugin code, so it
+// exists before any plugin runs.
 //
-// An exported app builds studio-shell.export.tsx instead (Metro picks it in export builds),
-// so nothing this file imports ends up in it. Keep Studio-only imports
-// here: the rest of the app (App.tsx, ui/AppNavigator.tsx) is shared with the export.
-import React, { useEffect } from 'react';
-import { ActivityIndicator, AppState, Linking, StyleSheet, View } from 'react-native';
+//   AppProvider      holds the app's tree; the chrome mounts it with <AppView/>
+//   InsetsProvider   the phone's insets, for a plugin component outside a screen
+//   <Slot name={CHROME}>  the chrome; its fallback is the bare app plus the pill that restarts it
+//
+// Nothing in here is agent-editable: if every plugin is broken, this still boots, still shows the
+// app, and still offers the way back (§1 of docs/studio-as-a-plugin.md).
+import React, { useCallback, useEffect } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { parsePairLink } from './platform/deeplink';
-import { closeSheet, followStudio, openPairLink, runtime, setAppEmpty, showPairing, startStudio, useStudio, wake } from './state';
-import { color } from './theme';
-import { ChatView } from './ui/sheet/ChatView';
-import { CheckpointsView } from './ui/sheet/CheckpointsView';
-import { DraftProvider } from './ui/sheet/DraftContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { deviceLocale } from '@shapeshift/studio-plugin/i18n';
+import { CHROME } from '@shapeshift/runtime';
+import { link, runtime, startStudio, wake } from './state/connection';
 import { AppNavigator } from './ui/AppNavigator';
-import { ChangeButton, Sheet, SheetHeader, Toast } from './ui/components';
-import { Onboarding } from './ui/screens/Onboarding';
-import { Welcome } from './ui/screens/Welcome';
+import { KERNEL_ACCENT, KERNEL_BG, KERNEL_INK, KERNEL_RAISED } from './ui/palette';
 
-function Studio() {
-  const s = useStudio();
+// Where the app's navigation state is kept: the chrome can crash and come back, and the user should
+// still be on the screen they were on.
+const navState = () => runtime.root.ui.store<{ at: unknown }>('app:nav', { at: null });
 
-  useEffect(() => {
-    followStudio();
-    startStudio();
-    const handle = (url: string | null | undefined) => {
-      const link = parsePairLink(url);
-      if (link) void openPairLink(link);
-    };
-    Linking.getInitialURL().then(handle);
-    const linkSub = Linking.addEventListener('url', (e) => handle(e.url));
-    const appSub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') wake();
-    });
-    return () => {
-      linkSub.remove();
-      appSub.remove();
-    };
+/**
+ * Tells the link whether the app has a home screen yet, so the chrome shows onboarding instead of
+ * an empty frame. The kernel watches it, not the chrome: a chrome that crashed before it rendered
+ * the app must still learn that the app is no longer empty once a version of it comes back.
+ */
+function AppEmpty() {
+  const screens = runtime.useScreens();
+  const empty = !screens.some((s) => s.name === 'home');
+  useEffect(() => link.setAppEmpty(empty), [empty]);
+  return null;
+}
+
+/**
+ * What is left when the chrome is missing or crashed: the app, and one button that starts the
+ * built-in Studio again. It lives in the slot's fallback, so it appears exactly when the chrome is
+ * gone, and never over a working Studio.
+ */
+function BareApp() {
+  const insets = useSafeAreaInsets();
+  const restart = useCallback(() => {
+    void runtime.restartBuiltin('studio').catch((e: unknown) => console.warn('[shapeshift] restarting the Studio failed', e));
   }, []);
-
-  if (!s.ready) {
-    return (
-      <View style={[styles.fill, styles.center]}>
-        <ActivityIndicator color={color.accent} />
-      </View>
-    );
-  }
-  if (!s.paired || s.pairing) {
-    return (
-      <View style={styles.fill}>
-        <Welcome />
-        <Toast s={s} />
-      </View>
-    );
-  }
-
+  const dutch = deviceLocale().toLowerCase().startsWith('nl');
   return (
-    <View style={[styles.fill, { backgroundColor: s.appEmpty ? color.bg : '#FFFFFF' }]}>
-      <View style={styles.fill}>
-        <AppNavigator runtime={runtime} EmptyHome={Onboarding} appEmpty={s.appEmpty} onEmptyChange={setAppEmpty} />
-      </View>
-      {/* Always shown, onboarding included: it is the way back to the chat once the sheet is closed. */}
-      <ChangeButton s={s} />
-      <Sheet open={s.sheet.open} onClose={closeSheet} header={<SheetHeader s={s} onClose={closeSheet} />}>
-        {s.sheet.tab === 'chat' ? <ChatView s={s} onPair={() => showPairing(true)} /> : <CheckpointsView s={s} />}
-      </Sheet>
-      {/* Last, so the notification is on top of everything, the open sheet included. */}
-      <Toast s={s} />
+    <View style={styles.fill}>
+      <runtime.AppView />
+      <Pressable accessibilityRole="button" onPress={restart} style={[styles.pill, { top: insets.top + 12 }]} testID="shapeshift-restart-studio">
+        <Text style={styles.pillText}>{dutch ? 'Start de Studio opnieuw' : 'Restart the Studio'}</Text>
+      </Pressable>
     </View>
   );
 }
 
 export function Shell() {
+  const insets = useSafeAreaInsets();
+  useEffect(() => {
+    startStudio();
+    // Back in the foreground / on a new network: reconnect now instead of after the backoff.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') wake();
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Stable identity: AppView calls this, and a new function each render would re-render the app
+  // tree on every scroll of the chat (the navigator is memoized, but the element is new).
+  const render = useCallback(
+    () => <AppNavigator runtime={runtime} initialState={navState().get().at} onStateChange={(state) => navState().set({ at: state })} />,
+    [],
+  );
+
   return (
     <GestureHandlerRootView style={styles.fill}>
-      <DraftProvider>
-        <Studio />
-      </DraftProvider>
+      <runtime.AppProvider render={render}>
+        <runtime.InsetsProvider insets={insets}>
+          <AppEmpty />
+          <runtime.Slot name={CHROME} fallback={<BareApp />} />
+        </runtime.InsetsProvider>
+      </runtime.AppProvider>
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: color.bg },
-  center: { alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1, backgroundColor: KERNEL_BG },
+  pill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    backgroundColor: KERNEL_RAISED,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    shadowColor: KERNEL_INK,
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  pillText: { color: KERNEL_ACCENT, fontSize: 14, fontWeight: '700' },
 });

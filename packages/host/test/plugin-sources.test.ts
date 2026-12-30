@@ -48,6 +48,8 @@ it('records the tree each version came from, and keeps it for a held-back plugin
   expect(Object.keys(sources())).toEqual(['home']);
   host.reset();
   expect(sources()).toEqual({});
+  // Starting from scratch empties the app, not the Studio: the chrome comes back to be edited.
+  expect(readFileSync(join(p.dir, 'plugins', 'studio', 'index.tsx'), 'utf8')).toContain('chrome');
 
   // Undo goes back to the sources of that checkpoint, with its lock.
   await host.rollback(first.commit);

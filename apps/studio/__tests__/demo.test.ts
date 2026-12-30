@@ -12,8 +12,8 @@ import { createDeviceClient, createRuntime, ROOT, type ChatEvent, type ChatSnaps
 import { BUNDLES } from '../src/demo/bundles.generated';
 import { createDemoHost } from '../src/demo/host';
 import { demoScript } from '../src/demo/script';
-import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '../src/state/events';
-import { dismissToast, getState, update } from '../src/state/store';
+import { handleHistory, handleHostEvent, handleSnapshot, type HostEvent } from '../../../packages/studio-plugin/src/state/events';
+import { dismissToast, getState, update } from '../../../packages/studio-plugin/src/state/store';
 
 const NO_PAUSES = { think: 0, write: 0, word: 0, undo: 0 };
 // The food scanner's camera, on a phone without one.

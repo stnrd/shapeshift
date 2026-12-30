@@ -20,9 +20,10 @@ import { StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { NavigationState, PartialState } from '@react-navigation/native';
 import type { Core, Navigation, Params, ScreenOptions } from '@shapeshift/runtime/core';
-import { color } from '../theme';
 import { isDark } from './contrast';
+import { KERNEL_BG } from './palette';
 
 type Routes = Record<string, Params | undefined>;
 const Stack = createNativeStackNavigator<Routes>();
@@ -36,6 +37,13 @@ export interface AppNavigatorProps {
   appEmpty?: boolean;
   /** Called with true while no plugin registers 'home', false once one does. */
   onEmptyChange?: (empty: boolean) => void;
+  /**
+   * The stack as it was before a remount (the chrome crashed, or a new version replaced it): the
+   * user comes back on the same screen. Screen state itself is lost; what matters is in useData.
+   */
+  initialState?: unknown;
+  /** Every navigation: the shell keeps it for that remount. */
+  onStateChange?: (state: unknown) => void;
 }
 
 const Shared = createContext<Omit<AppNavigatorProps, 'onEmptyChange'> | null>(null);
@@ -43,7 +51,7 @@ const Shared = createContext<Omit<AppNavigatorProps, 'onEmptyChange'> | null>(nu
 const showsHeader = (name: string, options?: ScreenOptions) => options?.header ?? name !== 'home';
 
 const backgroundOf = (name: string, options: ScreenOptions | undefined, appEmpty: boolean) =>
-  name === 'home' && appEmpty ? color.bg : (options?.background ?? '#FFFFFF');
+  name === 'home' && appEmpty ? KERNEL_BG : (options?.background ?? '#FFFFFF');
 
 function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
   const insets = useSafeAreaInsets();
@@ -79,7 +87,7 @@ function PluginScreen({ route, navigation }: NativeStackScreenProps<Routes>) {
 // a reply) gives every Stack.Screen new options, and React Navigation answers new options with an
 // update from an effect. Under a fast stream those pile up until React stops with "Maximum update
 // depth exceeded".
-export const AppNavigator = React.memo(function AppNavigator({ runtime, EmptyHome, appEmpty = false, onEmptyChange }: AppNavigatorProps) {
+export const AppNavigator = React.memo(function AppNavigator({ runtime, EmptyHome, appEmpty = false, onEmptyChange, initialState, onStateChange }: AppNavigatorProps) {
   const screens = runtime.useScreens();
   const home = screens.find((s) => s.name === 'home');
   // The app is empty (the Studio shows onboarding) until a plugin registers the home screen.
@@ -96,7 +104,9 @@ export const AppNavigator = React.memo(function AppNavigator({ runtime, EmptyHom
   );
   return (
     <Shared.Provider value={shared}>
-      <NavigationContainer>
+      <NavigationContainer
+        initialState={initialState as PartialState<NavigationState> | NavigationState | undefined}
+        onStateChange={(state) => onStateChange?.(state)}>
         <Stack.Navigator initialRouteName="home">
           {routes.map((r) => (
             <Stack.Screen key={r.name} name={r.name} component={PluginScreen} options={r.options} />
