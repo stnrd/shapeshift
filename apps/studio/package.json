@@ -75,6 +75,7 @@
         "README.md",
         "__tests__",
         "demo",
+        "docs",
         "fastlane",
         "store",
         "jest.config.js",
