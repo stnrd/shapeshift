@@ -237,7 +237,10 @@ export function createCore({ React, ReactNative, cordis, storage, hooks, link = 
   }
 
   const root = new Context();
-  root.plugin(Ui);
+  // Constructed, not `root.plugin(Ui)`: cordis applies a plugin in a microtask, and the shell's
+  // first render is synchronous, so `root.ui` would still be undefined there (useScreens, Slot and
+  // store all read it). `new` registers the service on ctx right away; a plugin can still add to it.
+  new Ui(root);
   const ui = () => root.ui as Ui;
 
   // ---------------- the link ----------------
@@ -268,7 +271,8 @@ export function createCore({ React, ReactNative, cordis, storage, hooks, link = 
     opening = () => link.opening();
     setAppEmpty = (empty: boolean) => link.setAppEmpty(empty);
   };
-  root.plugin(StudioService);
+  // Same reason as Ui above: the chrome's bind() reads ctx.studio on the first render.
+  new StudioService(root);
 
   // ---------------- React bridge ----------------
 
