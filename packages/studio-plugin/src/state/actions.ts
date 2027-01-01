@@ -30,13 +30,17 @@ export function phoneCommands(offered: readonly string[] = getState().hostComman
     ...onComputer,
     reset: () => getLink().reset(),
     unpair: () =>
-      void getLink()
-        .unpair()
-        .then(resetState)
-        .catch((e: unknown) => {
-          console.warn('[shapeshift] unpair failed', e);
-          errorNotice(t('Unpairing the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }));
-        }),
+      void (async () => {
+        // Empty the store first: unpair ends by patching the link to a fresh, unpaired phone, and
+        // those snapshots are what leave the chrome on Welcome. Resetting after them (as this did)
+        // wiped `ready` and left the phone on the kernel's blank screen, with no event left to
+        // correct it.
+        resetState();
+        await getLink().unpair();
+      })().catch((e: unknown) => {
+        console.warn('[shapeshift] unpair failed', e);
+        errorNotice(t('Unpairing the phone failed: {{error}}', { error: String((e as Error)?.message ?? e) }));
+      }),
   });
 }
 

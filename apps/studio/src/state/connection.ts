@@ -51,23 +51,6 @@ const hot = ((globalThis as any).__shapeshiftStudio ??= {}) as {
   starting?: Promise<void>;
 };
 
-// The shared modules plugins get through require(): one React, one React Native, one Cordis, and
-// the native modules in this binary (platform/native.ts).
-export const runtime: Runtime = (hot.runtime ??= createRuntime({
-  React,
-  jsxRuntime,
-  ReactNative,
-  cordis,
-  native: nativeModules,
-  storage: dataBackend,
-  // The Studio itself: started before any code arrives, kept through a reset and an app switch,
-  // and the version the loader rolls back to when a version the host sends crashes.
-  builtin: builtinPlugins,
-}));
-// The chrome is a plugin, but the binary imports it statically (not through the loader), so its
-// '@shapeshift/runtime' is this package and it needs the runtime it belongs to.
-bindPluginApi(runtime.core);
-
 // ---------------- the link's state ----------------
 // One frozen snapshot per change: the chrome reads it with useSyncExternalStore.
 let current: StudioLinkState = EMPTY_STATE;
@@ -270,3 +253,26 @@ export const link: StudioLink = {
     patch({ appEmpty: empty });
   },
 };
+
+// The shared modules plugins get through require(): one React, one React Native, one Cordis, and
+// the native modules in this binary (platform/native.ts). Below `link`: the runtime takes it.
+export const runtime: Runtime = (hot.runtime ??= createRuntime({
+  React,
+  jsxRuntime,
+  ReactNative,
+  cordis,
+  native: nativeModules,
+  storage: dataBackend,
+  // The device link above, which the chrome reaches as `ctx.studio`. Without it createCore falls
+  // back to createStubLink(): the chrome then draws a frozen state and never hears from the phone
+  // (unpair left it on ready:false, with no event left to correct it). It is created after
+  // `link` because it cannot reference it earlier in the module.
+  link,
+  // The Studio itself: started before any code arrives, kept through a reset and an app switch,
+  // and the version the loader rolls back to when a version the host sends crashes.
+  builtin: builtinPlugins,
+}));
+// The chrome is a plugin, but the binary imports it statically (not through the loader), so its
+// '@shapeshift/runtime' is this package and it needs the runtime it belongs to.
+bindPluginApi(runtime.core);
+
