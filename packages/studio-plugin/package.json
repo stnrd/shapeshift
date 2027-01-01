@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "license": "Apache-2.0",
   "private": true,
-  "//": "The Studio's chrome as one plugin (src/index.tsx). The Studio binary imports it and starts it as its built-in plugin; the host copies src/ into the project as plugins/studio, so the same code is also an editable plugin. Its tests run in apps/studio (jest), and its typecheck reads the pre-check's plugin-env.d.ts so it fails where the phone would.",
+  "//": "The Studio's chrome as one plugin (src/index.tsx). The Studio binary imports it and starts it as its built-in plugin; the host copies src/ into the project as plugins/studio, so the same code is also an editable plugin. Its tests run in apps/studio (jest); the pre-check test in packages/target-react-native builds it as plugins/studio, so what it may import there (plugin-env.d.ts) is checked on every run.",
   "exports": {
     ".": "./src/index.tsx",
     "./i18n": "./src/i18n/index.ts"

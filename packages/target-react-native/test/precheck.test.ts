@@ -2,8 +2,9 @@
 // over plugins that are each broken in one specific way, plus a large plugin that must pass (no
 // false alarms). Ported from the spike's test/precheck.mjs.
 import { build } from 'esbuild';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine, type Build, type BuildOptions } from '@shapeshift/engine';
 import { reactNative } from '../src/index.ts';
@@ -19,6 +20,8 @@ const run = (name: string, fixturePath = `precheck/${name}.tsx`) => {
 };
 const has = (r: Build, kind: string, re?: RegExp) => r.problems.some((p) => p.kind === kind && (!re || re.test(p.message + ' ' + (p.code ?? ''))));
 const show = (r: Build) => r.problems.map((p) => `${p.kind}${p.code ? ' ' + p.code : ''}: ${p.message.slice(0, 120)}`).join(' | ') || 'no problems';
+/** The Studio's own chrome, which the host copies into a project as plugins/studio. */
+const CHROME = fileURLToPath(new URL('../../studio-plugin/src/', import.meta.url));
 
 beforeAll(() => engine.prepare(), 120_000);
 afterAll(removeProjects);
@@ -42,6 +45,20 @@ describe('build', () => {
   ] as const)('finds the bug in %s (%s)', async (name, kind, re) => {
     const r = await run(name);
     expect(has(r, kind, re), show(r)).toBe(true);
+  });
+
+  // The Studio's own chrome is a plugin like any other: the host copies packages/studio-plugin/src
+  // into a project as plugins/studio, so every change to it comes through this pre-check. It has to
+  // come out clean — a type error here is told to the agent as its own mistake, and it spends its
+  // fix rounds on a problem of ours (plugin-env.d.ts is the plugin API the phone provides).
+  it("passes the Studio's own chrome, which the host ships as plugins/studio", async () => {
+    const ws = makeProject();
+    cpSync(CHROME, join(ws.dir, 'plugins', 'studio'), { recursive: true });
+    const r = await precheckProject(ws.dir, { nativeManifest: { ...NATIVE_MODULES } });
+    // Type check, compile and the test render of the `chrome` slot (with the app inside it): an
+    // "empty" problem means the slot drew nothing, which is how a broken chrome starts.
+    expect(r.ok, show(r)).toBe(true);
+    expect(r.plugins.studio?.ok, show(r)).toBe(true);
   });
 
   it('returns the compiled code of every plugin, and why a folder has none', async () => {
