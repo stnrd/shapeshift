@@ -5,7 +5,7 @@
 // re-evaluates plugin code on every swap, so a module-level store would come back empty and lose
 // the chat. `bindStore` is called from the plugin's apply(), before anything renders.
 import { useSyncExternalStore } from 'react';
-import { ROOT, type CheckpointInfo, type DeviceStatus, type PickedImage, type QuestionField, type ShellStore, type UiService } from '@shapeshift/runtime';
+import { ROOT, type CheckpointInfo, type PickedImage, type QuestionField, type ShellStore, type StudioLinkState, type UiService } from '@shapeshift/runtime';
 
 /**
  * 'thinking': the agent hasn't written code yet. 'writing': it edits plugins. 'fixing': a check or
@@ -68,33 +68,22 @@ export interface Toast {
 
 export type Tab = 'chat' | 'checkpoints';
 
-export interface StudioState {
-  ready: boolean;
-  paired: boolean;
-  url: string | null;
-  link: DeviceStatus['state'];
-  everConnected: boolean;
-  rejected: DeviceStatus['rejected'];
+/**
+ * The chrome's state: what it shows (the chat, progress, checkpoints, the notification, the sheet)
+ * and the link status the user sees. What the link knows is StudioLinkState's, inherited rather
+ * than repeated; fromLink() is where the two shapes meet. `demo` is the one field left out: it
+ * answers "is this the demo host", which nothing here renders, so the chrome asks the link itself.
+ */
+export interface StudioState extends Omit<StudioLinkState, 'demo'> {
   progress: Progress | null;
   items: Item[];
-  // From the host's 'history' message (kept on the device, so it also shows offline):
-  checkpoints: Checkpoint[]; // oldest first; the empty app (ROOT_ID) is implied before them
-  currentId: string | null; // which checkpoint the app is on now (ROOT_ID: the empty app)
-  undoId: string | null; // where undo goes (a checkpoint or ROOT_ID); null: nothing to undo
   suggestions: string[];
-  /** The names of the commands the computer runs for this phone (from the host's welcome). */
-  hostCommands: string[];
-  /** What the computer can do that older hosts can't (HOST_FEATURES, from the host's welcome). */
-  hostFeatures: string[];
   /** Images picked for the next message. */
   attachments: PickedImage[];
   toast: Toast | null;
   sheet: { open: boolean; tab: Tab };
-  appEmpty: boolean; // no plugin shows a home screen: onboarding is visible
   pairing: boolean; // the user asked to pair again from the chat
   pairingTo: string | null; // pairing with a code: the address we're connecting to, until it connects or is rejected
-  /** The user allowed their messages to go to the AI agent (asked once, before the first message). */
-  aiConsent: boolean;
   /**
    * A message the app wrote for the user (a starter, the demo's opening), waiting to be sent from
    * the chat once it is connected: through the chat's send, so it asks for consent like a typed one.
@@ -105,6 +94,30 @@ export interface StudioState {
    * here. In memory only; after a restart a caught-up message shows a placeholder.
    */
   sent: Record<string, SentImage>;
+}
+
+/**
+ * The link's fields, as this store's. Typed `Pick<StudioState, Exclude<keyof StudioLinkState,
+ * 'demo'>>`: a field added to the link contract then fails the build here, instead of quietly
+ * never reaching a screen.
+ */
+export function fromLink(s: StudioLinkState): Pick<StudioState, Exclude<keyof StudioLinkState, 'demo'>> {
+  return {
+    ready: s.ready,
+    paired: s.paired,
+    url: s.url,
+    link: s.link,
+    everConnected: s.everConnected,
+    rejected: s.rejected,
+    // Copied, not kept as the link's array: the store's snapshot is new, so a selector sees a change.
+    checkpoints: [...s.checkpoints], // oldest first; the empty app (ROOT_ID) is implied before them
+    currentId: s.currentId, // which checkpoint the app is on now (ROOT_ID: the empty app)
+    undoId: s.undoId, // where undo goes (a checkpoint or ROOT_ID); null: nothing to undo
+    hostCommands: [...s.hostCommands], // the names the computer runs for this phone, from its welcome
+    hostFeatures: [...s.hostFeatures], // what it can do that older hosts can't (HOST_FEATURES)
+    appEmpty: s.appEmpty, // no plugin shows a home screen: onboarding is visible
+    aiConsent: s.aiConsent, // messages may go to the AI agent (asked once, before the first message)
+  };
 }
 
 const initial: StudioState = {

@@ -8,7 +8,7 @@ import { t } from '../i18n';
 import { openSheet, queueMessage } from './actions';
 import { handleHostEvent, handleSnapshot, type HostEvent } from './events';
 import { getLink, setLink } from './link';
-import { bindShell, dismissToast, getState, showToast, update } from './store';
+import { bindShell, dismissToast, fromLink, getState, showToast, update } from './store';
 
 // Pairing feedback: if the computer can't be reached (wrong address, host not running, other
 // network), say so once per attempt. The link keeps retrying in the background, so it still pairs
@@ -57,21 +57,7 @@ function sync(link: StudioLink) {
       pairingFailed();
     }
   }
-  update({
-    ready: s.ready,
-    paired: s.paired,
-    url: s.url,
-    link: s.link,
-    everConnected: s.everConnected,
-    rejected: s.rejected,
-    hostFeatures: [...s.hostFeatures],
-    hostCommands: [...s.hostCommands],
-    checkpoints: [...s.checkpoints],
-    currentId: s.currentId,
-    undoId: s.undoId,
-    aiConsent: s.aiConsent,
-    appEmpty: s.appEmpty,
-  });
+  update(fromLink(s));
 }
 
 /**
