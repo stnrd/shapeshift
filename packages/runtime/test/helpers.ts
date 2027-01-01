@@ -10,16 +10,18 @@ import { createRuntime, type DataBackend } from '../src';
 
 const rn = { View: 'View', Text: 'Text', Pressable: 'Pressable' };
 
-export async function boot(storage?: DataBackend) {
+export async function boot(storage?: DataBackend, options?: { builtin?: Record<string, object> }) {
   const rt = createRuntime({
     React,
     jsxRuntime,
     ReactNative: rn,
     cordis,
     ...(storage ? { storage } : {}),
+    ...(options?.builtin ? { builtin: options.builtin } : {}),
   });
   await rt.data.ready;
   await new Promise((res) => setTimeout(res, 0)); // cordis starts the ui service asynchronously
+  await rt.builtinReady; // the plugins the binary carries start with the runtime
   let r!: ReactTestRenderer;
   act(() => {
     r = TestRenderer.create(React.createElement(rt.Slot, { name: 'screen:home', fallback: React.createElement('Text', { testID: 'title' }, 'blank') }));

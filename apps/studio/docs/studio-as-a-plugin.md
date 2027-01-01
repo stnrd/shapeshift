@@ -217,9 +217,12 @@ editable from the project, so there is one source and two build paths:
   host-sent version crashes.
 - `createRuntime({ builtin })` registers them at boot and again after `reset()` / `switchApp()`
   (both clear `lastGood` today).
-- `createDeviceClient({ keep: ['studio'] })`: the unload loop in `apply()` skips protected names.
-  Without it the demo host (which sends its own set with no `studio`) and a `/reset` from an
-  older host would unload the chrome.
+- `createDeviceClient({ keep: ['studio'], onKeptMissing })`: the unload loop in `apply()` skips
+  protected names. Without it the demo host (which sends its own set with no `studio`) and a
+  `/reset` from an older host would unload the chrome. A kept name that the state leaves out starts
+  its built-in version instead of keeping the loaded one: a checkpoint from before the host ever
+  sent a chrome (a project's `init`, a `/reset`) means the chrome of the binary, so an undo there
+  lands on it rather than on the version the user just undid.
 
 ### 4.6 The recovery pill
 

@@ -78,9 +78,17 @@ export interface DeviceClientOptions {
   /**
    * Plugins this phone never unloads, whatever the host's state says: the Studio's own chrome. The
    * demo host sends its own plugin set (without a studio) and an older host's /reset sends an empty
-   * one; neither may leave the user without a way back.
+   * one; neither may leave the user without a way back. A state that leaves one out starts the
+   * version in this binary (onKeptMissing) rather than keeping the one it has.
    */
   keep?: readonly string[];
+  /**
+   * A kept plugin the host's state does not have: start the version this binary carries, so the user
+   * sees what that checkpoint really held. Undoing to a project's `init` or to a /reset means a
+   * phone that never had a chrome from the host, not the newest one it happens to be running.
+   * The Studio passes runtime.restartBuiltin.
+   */
+  onKeptMissing?: (name: string) => void | Promise<void>;
   /** No message from the host for this long = dead connection, reconnect (the host pings every 10 s). */
   deadMs?: number;
   log?: (msg: string) => void;
@@ -207,10 +215,17 @@ export function createDeviceClient(o: DeviceClientOptions) {
           if (r.ok) scheduleCommit(name, hash);
         }
         for (const name of [...loader.current.keys()]) {
-          if (!(name in state.plugins) && !keep.has(name)) {
+          if (name in state.plugins) continue;
+          if (!keep.has(name)) {
             await loader.unload(name);
             results[name] = { ok: true, unloaded: true };
+            continue;
           }
+          // Kept, and this state has no version of it: fall back to the one in the binary. Keeping the
+          // loaded one would leave an undo to `init` showing a chrome the project did not have yet.
+          if (loader.current.get(name)?.hash === 'builtin' || !o.onKeptMissing) continue;
+          await o.onKeptMissing(name);
+          results[name] = { ok: true, hash: 'builtin' };
         }
         send({ t: 'applied', rev: state.rev, results });
       })

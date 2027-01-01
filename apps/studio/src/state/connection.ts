@@ -98,6 +98,9 @@ export function startStudio() {
       locale: deviceLocale(),
       store: deviceStore,
       keep: [STUDIO_PLUGIN],
+      // A checkpoint from before the host ever sent a chrome (a project's `init`, a /reset): show the
+      // one in the binary, so undoing there does not keep the version the user just left.
+      onKeptMissing: (name) => runtime.restartBuiltin(name),
       ...(url ? { url } : {}),
       // The demo's address is a host inside the app (demo/), not a computer.
       connect: (u) => (isDemoUrl(u) ? connectDemo() : new WebSocket(u)),
