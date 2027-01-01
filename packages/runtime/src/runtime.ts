@@ -81,7 +81,8 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
   async function restartBuiltin(name: string) {
     const plugin = builtin[name];
     if (!plugin) throw new Error(`no built-in plugin called "${name}"`);
-    await loader.unload(name);
+    // Not unloaded first: register() starts the new version before disposing the old one, and the
+    // slot only shows its fallback (the pill) while it has nothing, which would flash.
     await loader.register(name, plugin);
   }
 

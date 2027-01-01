@@ -13,6 +13,9 @@ import type { Data } from './data';
 
 type PluginFiber = Fiber & PromiseLike<Fiber>;
 
+/** The hash a version the binary carries has, so callers can tell it from one the host sent. */
+export const BUILTIN_HASH = 'builtin';
+
 /** A version of a plugin: code the host sent, or (built-in) the object the binary already has. */
 export interface LoadedVersion {
   code: string;
@@ -94,7 +97,7 @@ export function createLoader({ root, data, pluginApi, modules }: LoaderOptions):
 
     // A plugin the binary has (the Studio's own chrome): started like any other, and its own
     // rollback target, so a crashing version sent by the host brings the built-in one back.
-    async register(name, plugin, hash = 'builtin') {
+    async register(name, plugin, hash = BUILTIN_HASH) {
       const result = await start(name, { code: '', hash, plugin }, plugin);
       if (result.ok) this.lastGood.set(name, { code: '', hash, plugin });
       return result;

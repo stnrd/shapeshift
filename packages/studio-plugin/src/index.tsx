@@ -36,7 +36,9 @@ function Studio() {
       const link = parsePairLink(url);
       if (link) void openPairLink(link);
     };
-    void Linking.getInitialURL().then(handle);
+    void Linking.getInitialURL()
+      .then(handle)
+      .catch((e: unknown) => console.warn('[shapeshift] reading the first deep link failed', e));
     const sub = Linking.addEventListener('url', (e) => handle(e.url));
     return () => sub.remove();
   }, []);

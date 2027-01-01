@@ -3,8 +3,8 @@
 //
 // This file is the link, and only the link: the device client, the pairing, this phone's own
 // settings and the boot sequence. It has no UI (what a chat event means for a screen is the
-// chrome's business, state/presentation.ts for now, the Studio plugin after §10 phase 3). Plugins
-// reach all of it through `ctx.studio` (the StudioLink contract, packages/runtime/src/link.ts).
+// chrome's business: packages/studio-plugin/src/state/events.ts). Plugins reach all of it through
+// `ctx.studio` (the StudioLink contract, packages/runtime/src/link.ts).
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';

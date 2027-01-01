@@ -19,6 +19,7 @@ import {
   type ApplyResult,
   type QuestionValue,
 } from '@shapeshift/protocol';
+import { BUILTIN_HASH } from './loader';
 import type { Loader } from './runtime';
 
 export const contentHash = (code: string) => bytesToHex(sha256(utf8ToBytes(code))).slice(0, 16);
@@ -223,9 +224,9 @@ export function createDeviceClient(o: DeviceClientOptions) {
           }
           // Kept, and this state has no version of it: fall back to the one in the binary. Keeping the
           // loaded one would leave an undo to `init` showing a chrome the project did not have yet.
-          if (loader.current.get(name)?.hash === 'builtin' || !o.onKeptMissing) continue;
+          if (loader.current.get(name)?.hash === BUILTIN_HASH || !o.onKeptMissing) continue;
           await o.onKeptMissing(name);
-          results[name] = { ok: true, hash: 'builtin' };
+          results[name] = { ok: true, hash: BUILTIN_HASH };
         }
         send({ t: 'applied', rev: state.rev, results });
       })
