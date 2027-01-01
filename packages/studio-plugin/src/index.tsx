@@ -50,22 +50,14 @@ function Studio() {
       </View>
     );
   }
-  // An app with no home screen yet: onboarding instead of an empty frame.
-  if (s.appEmpty) {
-    return (
-      <View style={[styles.fill, { backgroundColor: color.bg }]}>
-        <Onboarding />
-        <ChangeButton s={s} />
-        <Toast s={s} />
-      </View>
-    );
-  }
 
   return (
     <View style={styles.fill}>
-      {/* The user's app: the kernel's navigator, mounted here, so the chrome decides where it goes. */}
+      {/* The user's app: the kernel's navigator, mounted here, so the chrome decides where it goes.
+          An app with no home screen yet gets onboarding in its place, inside the same frame: the
+          chat has to open from there too (the demo starts empty and opens the chat itself). */}
       <View style={styles.fill}>
-        <AppView />
+        {s.appEmpty ? <Onboarding /> : <AppView />}
       </View>
       {/* Always shown, onboarding included: it is the way back to the chat once the sheet is closed. */}
       <ChangeButton s={s} />
