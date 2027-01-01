@@ -1,0 +1,146 @@
+# Builds the Studio's .ipa on a GitHub-hosted Mac and uploads it to TestFlight.
+#
+# Manual only: these steps get the App Store Connect key and the distribution certificate, and this
+# repo is public, so nothing may run them without a maintainer asking. A workflow_dispatch run needs
+# write access; no pull_request trigger exists, so a fork cannot reach the secrets.
+#
+# The App Store Connect key is a JSON file (fastlane's api_key_path shape: key_id, issuer_id and the
+# .p8 as "key"), kept in the release-appstore environment. Signing is the distribution certificate
+# from that same environment plus its App Store provisioning profile: no certificates in git, no
+# separate certificates repository, and no Apple ID signed in to Xcode (a runner can't do that, as it
+# needs two-factor).
+
+name: Release iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    if: ${{ github.repository == 'stnrd/shapeshift' }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    # Holds the secrets and can require a reviewer, so a compromised token alone cannot publish a build.
+    environment: release-appstore
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Pin the Xcode the app was tested with: the image ships several and the default moves.
+      - name: Select Xcode
+        run: |
+          ls -d /Applications/Xcode_*.app
+          sudo xcode-select -s /Applications/Xcode_26.4.app
+          xcodebuild -version
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # src/studio-floor.generated.ts comes from packages/host/studio-seed and is not in git (yet):
+      # src/studio-shell.tsx imports it, so it has to exist before Metro bundles.
+      - run: pnpm studio:build
+        working-directory: apps/studio
+
+      # ruby-version 'ruby' reads RUBY VERSION from apps/studio/Gemfile.lock, which pins 4.0.10.
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: apps/studio
+          ruby-version: 'ruby'
+          bundler-cache: true
+
+      # Both secrets go to files under $RUNNER_TEMP (outside the workspace, so no artifact can pick
+      # them up) and are deleted in the last step, which runs even when the build fails. Their values
+      # are never echoed: Actions masks ${{ secrets.* }}, but a public repo makes any slip permanent.
+      - name: Install the App Store Connect key
+        env:
+          APP_STORE_CONNECT_KEY_JSON: ${{ secrets.APP_STORE_CONNECT_KEY_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$APP_STORE_CONNECT_KEY_JSON" > "$RUNNER_TEMP/appstoreconnect.json"
+          echo "APP_STORE_CONNECT_API_KEY_PATH=$RUNNER_TEMP/appstoreconnect.json" >> "$GITHUB_ENV"
+
+      - name: Install the distribution certificate and profile
+        env:
+          DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          APP_STORE_PROFILE: ${{ secrets.IOS_APP_STORE_PROFILE }}
+          KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          base64 -D <<< "$DISTRIBUTION_P12" > "$RUNNER_TEMP/distribution.p12"
+          base64 -D <<< "$APP_STORE_PROFILE" > "$RUNNER_TEMP/profile.mobileprovision"
+
+          # A keychain of its own, so the build doesn't touch the login keychain and deleting it takes
+          # the private key with it.
+          keychain="$RUNNER_TEMP/app-signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security import "$RUNNER_TEMP/distribution.p12" -k "$keychain" \
+            -P "$DISTRIBUTION_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          # codesign can't use the key until the partition list allows it, without a prompt.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" \
+            $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+
+          # Xcode looks profiles up by UUID, in this folder.
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/shapeshift-app-store.mobileprovision"
+
+          echo "SHAPESHIFT_IOS_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      # Manual signing for the archive, in a file: gym splits xcargs on spaces, so the certificate and
+      # profile names can't travel that way, and settings from -xcconfig outrank the project's own.
+      # The [sdk=iphoneos*] copies are what the project sets for real devices.
+      - name: Write the signing xcconfig
+        env:
+          PROFILE_NAME: ${{ vars.IOS_PROVISIONING_PROFILE_NAME }}
+          TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # Set the repository variable IOS_PROVISIONING_PROFILE_NAME to the profile's Name in the
+          # Apple Developer portal (not its file name); without it the archive can't pick a profile.
+          : "${PROFILE_NAME:?Set the IOS_PROVISIONING_PROFILE_NAME repository variable}"
+          cat > "$RUNNER_TEMP/signing.xcconfig" <<EOF
+          CODE_SIGN_STYLE = Manual
+          CODE_SIGN_IDENTITY = Apple Distribution
+          CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER = $PROFILE_NAME
+          PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $PROFILE_NAME
+          DEVELOPMENT_TEAM = ${TEAM_ID:-UTFNRVR8Z7}
+          EOF
+          echo "SHAPESHIFT_IOS_XCCONFIG=$RUNNER_TEMP/signing.xcconfig" >> "$GITHUB_ENV"
+
+      - name: Build and upload to TestFlight
+        working-directory: apps/studio
+        env:
+          # What the lane signs with instead of the Apple ID signed in to Xcode (see fastlane/Fastfile).
+          SHAPESHIFT_IOS_PROFILE_NAME: ${{ vars.IOS_PROVISIONING_PROFILE_NAME }}
+          SHAPESHIFT_IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+        run: bundle exec fastlane ios release
+
+      - name: Remove the key and the certificate
+        if: always()
+        run: |
+          security delete-keychain "$SHAPESHIFT_IOS_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/appstoreconnect.json" "$RUNNER_TEMP/distribution.p12" \
+            "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/signing.xcconfig"
+          rm -rf "$HOME/Library/MobileDevice/Provisioning Profiles"

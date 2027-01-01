@@ -1,0 +1,98 @@
+# Builds the Studio's .aab and uploads it to a Google Play track (internal by default).
+#
+# Manual only: these steps get the Play service account key and the upload keystore, and this repo is
+# public, so nothing may run them without a maintainer asking. A workflow_dispatch run needs write
+# access; no pull_request trigger exists, so a fork cannot reach the secrets.
+
+name: Release Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Play track
+        type: choice
+        options: [internal, alpha, beta]
+        default: internal
+      status:
+        description: Release status (draft until the app has been reviewed once)
+        type: choice
+        options: [draft, completed]
+        default: draft
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-android-${{ inputs.track }}
+  cancel-in-progress: false
+
+jobs:
+  play:
+    if: ${{ github.repository == 'stnrd/shapeshift' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release-play
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # android/build.gradle asks for compileSdk 37, build-tools 37.0.0 and NDK 27.1. The runner
+      # image carries its own set and lags behind, so install what's missing (idempotent).
+      - uses: android-actions/setup-android@v3
+      - name: Install the Android SDK packages the build asks for
+        run: sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+
+      - run: pnpm install --frozen-lockfile
+
+      # src/studio-floor.generated.ts is not in git: the bundle imports it (src/studio-shell.tsx),
+      # so it has to be built before Gradle runs Metro.
+      - run: pnpm studio:build
+        working-directory: apps/studio
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: apps/studio
+          ruby-version: 'ruby'
+          bundler-cache: true
+
+      # Files in $RUNNER_TEMP, never in the workspace: out of reach of any artifact upload, and
+      # deleted in the last step even when the build fails. Values are never echoed: Actions masks
+      # ${{ secrets.* }}, but a public repo makes any slip permanent.
+      - name: Install the upload keystore and the Play service account
+        env:
+          UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          base64 --decode <<< "$UPLOAD_KEYSTORE" > "$RUNNER_TEMP/upload.keystore"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play.json"
+          {
+            echo "GOOGLE_PLAY_JSON_KEY_PATH=$RUNNER_TEMP/play.json"
+            echo "ORG_GRADLE_PROJECT_SHAPESHIFT_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.keystore"
+          } >> "$GITHUB_ENV"
+
+      # The lane reads the upload key from these, as it does from ~/.gradle/gradle.properties locally.
+      - name: Build and upload to Google Play
+        working-directory: apps/studio
+        env:
+          ORG_GRADLE_PROJECT_SHAPESHIFT_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_SHAPESHIFT_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_SHAPESHIFT_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: bundle exec fastlane android release track:${{ inputs.track }} status:${{ inputs.status }}
+
+      - name: Remove the key and the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.keystore" "$RUNNER_TEMP/play.json"

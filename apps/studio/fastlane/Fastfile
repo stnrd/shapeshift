@@ -1,7 +1,9 @@
-# Builds and store listings for the Studio, run on your Mac from apps/studio.
+# Builds and store listings for the Studio, run on your Mac from apps/studio, or by the release
+# workflows in .github/workflows (release-android.yml, release-ios.yml) from a GitHub runner.
 #
 #   pnpm release:android        build the .aab and upload it to Google Play's internal track
 #   pnpm release:ios            build the .ipa and upload it to TestFlight
+#   (the store listings, below, stay local: they want a human to read the HTML preview)
 #   pnpm store:push:android     push the Google Play listing (text, icon, feature graphic, screenshots)
 #   pnpm store:check:android    same, but Google only validates; nothing changes
 #   pnpm store:push             push the App Store listing (see the Deliverfile)
@@ -112,20 +114,43 @@ platform :ios do
     # after leaving the bundle, so clear it too. sh runs in fastlane/.
     Bundler.with_unbundled_env { sh("cd ../ios && env -u GEM_HOME -u GEM_PATH -u BUNDLER_VERSION pod install") }
 
-    # Xcode signs automatically, with the Apple ID signed in to Xcode (Settings > Accounts): the
-    # App Store Connect API key may not use Apple's cloud-managed distribution certificate.
+    # On your Mac, Xcode signs automatically, with the Apple ID signed in to Xcode (Settings >
+    # Accounts): the App Store Connect API key may not use Apple's cloud-managed distribution
+    # certificate. A CI runner can't sign in to Xcode at all (that needs two-factor), so there the
+    # workflow installs a distribution certificate and profile into a keychain of its own and writes
+    # a signing xcconfig (SHAPESHIFT_IOS_XCCONFIG): settings from -xcconfig outrank the project's,
+    # and a lone path argument is all xcargs can carry here (gym splits xcargs on spaces).
+    signing_xcconfig = ENV["SHAPESHIFT_IOS_XCCONFIG"]
+    profile = ENV["SHAPESHIFT_IOS_PROFILE_NAME"]
+    if signing_xcconfig && profile.to_s.empty?
+      UI.user_error!("SHAPESHIFT_IOS_XCCONFIG is set but SHAPESHIFT_IOS_PROFILE_NAME is not")
+    end
+
     build_app(
       workspace: "ios/ShapeshiftStudio.xcworkspace",
       scheme: "ShapeshiftStudio",
       configuration: "Release",
-      export_method: "app-store",
       clean: true,
       # Everything in build/ios (ignored by git), deleted after the upload.
       output_directory: "build/ios",
       archive_path: "build/ios/ShapeshiftStudio.xcarchive",
       derived_data_path: "build/ios/DerivedData",
       # gym passes xcargs to the export step as well.
-      xcargs: "CURRENT_PROJECT_VERSION=#{build_number} -allowProvisioningUpdates"
+      xcargs: "CURRENT_PROJECT_VERSION=#{build_number} " +
+        (signing_xcconfig ? "-xcconfig #{signing_xcconfig}" : "-allowProvisioningUpdates"),
+      # The method lives here rather than in export_method: gym refuses the two together, and
+      # app-store is deprecated since Xcode 15.3 in favour of app-store-connect. On CI, manual
+      # signing tells the export which profile to use instead of asking the developer portal.
+      export_options: if profile
+                        {
+                          method: "app-store-connect",
+                          signingStyle: "manual",
+                          teamID: ENV.fetch("SHAPESHIFT_IOS_TEAM_ID", "UTFNRVR8Z7"),
+                          provisioningProfiles: { "com.getshapeshift.shapeshiftstudio" => profile }
+                        }
+                      else
+                        { method: "app-store-connect" }
+                      end
     )
 
     upload_to_testflight(
