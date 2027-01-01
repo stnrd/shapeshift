@@ -3,7 +3,7 @@
   // this repo's React Native types and the runtime's real plugin API. What the phone allows is
   // narrower (the pre-check's plugin-env.d.ts), and that side is guarded by the pre-check test in
   // packages/target-react-native/test/precheck.test.ts, which builds this folder as plugins/studio
-  // and expects no problems (§8.4 of apps/studio/docs/studio-as-a-plugin.md).
+  // and expects no problems.
   "compilerOptions": {
     "noEmit": true,
     "strict": true,

@@ -2,8 +2,8 @@
 // language in Settings), read once at start from Hermes' Intl: no native module needed. Changing
 // it restarts the app on iOS; on Android it applies the next time the app starts.
 //
-// No i18next: plugin code bundles itself, and a project has no node_modules to bundle from (§6.1
-// of apps/studio/docs/studio-as-a-plugin.md). Two plain objects and a lookup with the two things
+// No i18next: plugin code bundles itself, and a project has no node_modules to bundle from. Two
+// plain objects and a lookup with the two things
 // the app uses: {{placeholders}} and plurals (`count` picks _one / _other, as i18next did).
 //
 // Keys are the English text itself: t('Cancel'). en.ts holds only English plurals; nl.ts every text.

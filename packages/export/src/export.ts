@@ -108,7 +108,7 @@ async function writeProject(o: ExportOptions, project: string, repo: string, out
   }
   if (!Object.keys(lock).length) throw new Error('the app has no plugins yet at this checkpoint');
   // The Studio's own chrome is a plugin in the project, but it is not part of the app: an export
-  // is the user's app, and it has no ctx.studio and no chrome to give a frame to (§8.5).
+  // is the user's app, and it has no ctx.studio and no chrome to give a frame to.
   delete lock[STUDIO_PLUGIN];
 
   const plugins: ExportedPlugin[] = [];

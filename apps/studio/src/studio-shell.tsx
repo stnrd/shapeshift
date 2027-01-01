@@ -9,7 +9,7 @@
 //   <Slot name={CHROME}>  the chrome; its fallback is the bare app plus the pill that restarts it
 //
 // Nothing in here is agent-editable: if every plugin is broken, this still boots, still shows the
-// app, and still offers the way back (§1 of docs/studio-as-a-plugin.md).
+// app, and still offers the way back.
 import React, { useCallback, useEffect } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';

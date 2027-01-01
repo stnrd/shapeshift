@@ -3,7 +3,7 @@
 // "make the chat a dock at the bottom" is an ordinary change to an ordinary plugin folder.
 //
 // The phone also carries this same code compiled in, so a project without one (or with one that
-// breaks) still boots, pairs and can be fixed (§4.5 of apps/studio/docs/studio-as-a-plugin.md).
+// breaks) still boots, pairs and can be fixed.
 import { STUDIO_PLUGIN } from '@shapeshift/protocol';
 import { cpSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

@@ -8,7 +8,7 @@
 // Two versions of this folder on the phone at once would be two app trees, so the `chrome` slot
 // shows only its newest entry (CHROME in packages/runtime/src/core.ts).
 //
-// What it may not do (docs/studio-as-a-plugin.md §6): import a package the binary keeps for the
+// What it may not do: import a package the binary keeps for the
 // Studio alone (i18next, react-native-safe-area-context, @react-navigation, the image picker).
 // Insets come from the kernel (useSafeAreaInsets from @shapeshift/runtime), the language from
 // ./i18n, the device link from ctx.studio, and the app's screens from <AppView/>.
