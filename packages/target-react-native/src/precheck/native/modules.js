@@ -30,6 +30,12 @@ const RETURNS = {
   getSize: () => Promise.resolve({ width: 100, height: 100 }),
   prefetchImage: () => Promise.resolve(true),
   queryCache: () => Promise.resolve({}),
+  // Linking hands its native result straight to the caller, so a plugin that does
+  // `Linking.getInitialURL().then(...)` would throw on undefined: this phone has no URLs.
+  getInitialURL: () => Promise.resolve(null),
+  getLastURL: () => Promise.resolve(null),
+  openURL: () => Promise.resolve(true),
+  canOpenURL: () => Promise.resolve(true),
 }
 
 export const calls = [] // every native call the JS side made, for the report
