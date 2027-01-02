@@ -11,9 +11,9 @@
 //   react         React warnings that point at real bugs (missing keys, update loops, invalid hooks)
 //   empty         a screen renders nothing
 //   nav           navigate() to a screen no plugin registers
-//   action        a card passes something to an action that isn't plain JSON
+//   action        a view passes something to an action that isn't plain JSON
 //
-// With `cards` it renders those, each with its own props, instead of the slots.
+// With `views` it renders those, each with its own props, instead of the slots.
 //
 // This file is bundled (build.ts) and runs inside a worker, not imported by the host directly.
 import type { Problem, TestInput, TestRender } from '@shapeshift/engine/problem';
@@ -111,7 +111,7 @@ const SWIPES: typeof INTERACTIONS = ['onSwipeLeft', 'onSwipeUp', 'onSwipeDown', 
 
 const errorText = (e: unknown) => String((e as Error | null)?.message ?? e);
 
-export async function precheck({ plugins, cards, maxInteractions = 40 }: TestInput & { maxInteractions?: number }): Promise<Omit<TestRender, 'ms'> & { ms: number }> {
+export async function precheck({ plugins, views, maxInteractions = 40 }: TestInput & { maxInteractions?: number }): Promise<Omit<TestRender, 'ms'> & { ms: number }> {
   const t0 = Date.now();
   const problems: Problem[] = [];
   const add = (p: Problem) => {
@@ -159,11 +159,11 @@ export async function precheck({ plugins, cards, maxInteractions = 40 }: TestInp
       if (input !== undefined && json === undefined) add({ kind: 'action', plugin, slot, message: `actions["${name}"] got something that is not plain JSON`, during: phase });
       else if (actionCalls.length < 100) actionCalls.push({ name, input: json === undefined ? undefined : JSON.parse(json) });
     };
-    const views: { slot: string; plugin: string | undefined; element: ReactElement }[] = cards
-      ? cards.map(({ name, props, actions }, i) => {
+    const toRender: { slot: string; plugin: string | undefined; element: ReactElement }[] = views
+      ? views.map(({ name, props, actions }, i) => {
           const slot = `example ${i + 1}`;
           const given = Object.fromEntries(actions.map((a) => [a, record(name, slot, a)]));
-          return { slot, plugin: name, element: React.createElement(rt.Card, { name, instance: slot, props, ...(actions.length && { actions: given }) }) };
+          return { slot, plugin: name, element: React.createElement(rt.ShapeshiftView, { name, instance: slot, props, ...(actions.length && { actions: given }) }) };
         })
       : [...ui.slots.keys()]
           .filter((s) => (ui.slots.get(s) ?? []).length)
@@ -173,7 +173,7 @@ export async function precheck({ plugins, cards, maxInteractions = 40 }: TestInp
             element: React.createElement(rt.Slot, { name: slot }),
           }));
     const screens: Record<string, string> = {};
-    for (const { slot, plugin, element } of views) {
+    for (const { slot, plugin, element } of toRender) {
       const evStart = rt.loader.events.length;
       const eventsSince = (type: string) => rt.loader.events.slice(evStart).filter((e) => e.type === type);
       phase = `rendering ${slot}`;
@@ -190,7 +190,7 @@ export async function precheck({ plugins, cards, maxInteractions = 40 }: TestInp
         add({ kind: 'handler', plugin, slot, message: errorText(e), during: 'first render (animation callback)' });
       }
       const scan = (during: string) => {
-        const crashes = [...eventsSince('render-error'), ...eventsSince('card-error')];
+        const crashes = [...eventsSince('render-error'), ...eventsSince('view-error')];
         for (const e of crashes) add({ kind: 'render', plugin: e.name ?? plugin, slot, message: String(e.error), during });
         for (const e of eventsSince('nav-error')) add({ kind: 'nav', plugin: e.name ?? plugin, slot, message: String(e.error), during });
         const json = r.toJSON();

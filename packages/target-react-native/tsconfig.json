@@ -14,7 +14,7 @@
   "exclude": [
     // Declares '@shapeshift/runtime' for plugins; it would shadow the real package here.
     "src/precheck/plugin-env.d.ts",
-    "src/precheck/card-env.d.ts",
+    "src/precheck/view-env.d.ts",
     // Bundled for React Native, checked with src/precheck/tsconfig.json.
     "src/precheck/entry.ts",
     "src/precheck/smoke.ts"

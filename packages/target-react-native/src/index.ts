@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { card } from './card.ts';
+import { view } from './view.ts';
 import { NATIVE_MODULES } from './native.ts';
 import { ensureBundle } from './precheck/build.ts';
 import { lowerHelpersForHermes, transform } from './transform.ts';
@@ -26,7 +26,7 @@ function isNative(pkgDir: string) {
   );
 }
 
-export { cardInstructions } from './card.ts';
+export { viewInstructions } from './view.ts';
 
 export const reactNative: Target = {
   id: 'react-native',
@@ -53,6 +53,6 @@ export const reactNative: Target = {
       ),
     },
   }),
-  card,
+  view,
   testBundle: ensureBundle,
 };

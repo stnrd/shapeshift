@@ -51,7 +51,7 @@ export async function transform({ path, source }: { path: string; source: string
       presets: [[rnPreset as never, { ...RN_PRESET_OPTS, disableImportExportTransform: true }]],
       ...(worklets ? { envName: 'production', plugins: [workletsPlugin as never] } : {}),
     }))!.code!;
-    if (fileCache.size >= 1000) fileCache.clear(); // a service compiles new cards all day
+    if (fileCache.size >= 1000) fileCache.clear(); // a service compiles new views all day
     fileCache.set(key, code);
   }
   return code;

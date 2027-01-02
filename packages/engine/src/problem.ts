@@ -18,8 +18,8 @@ export interface Problem {
 /** What the test render gets. */
 export interface TestInput {
   plugins: { name: string; code: string }[];
-  /** Render these instead of the plugins' slots: a card of one of the plugins, with these props and the names of its actions. */
-  cards?: { name: string; props: Readonly<Record<string, unknown>>; actions: string[] }[];
+  /** Render these instead of the plugins' slots: a view of one of the plugins, with these props and the names of its actions. */
+  views?: { name: string; props: Readonly<Record<string, unknown>>; actions: string[] }[];
 }
 
 /** What the test render reports. */
@@ -29,7 +29,7 @@ export interface TestRender {
   /** Slot -> visible text, after the first render and after the interactions. */
   screens: Record<string, string>;
   nativeCalls: string[];
-  /** The actions the cards called, with their input. */
+  /** The actions the views called, with their input. */
   actionCalls?: { name: string; input: unknown }[];
   ms: number;
 }

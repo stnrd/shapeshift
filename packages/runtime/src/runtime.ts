@@ -13,7 +13,7 @@ import { createCore } from './core';
 import type { DataBackend } from './data';
 import { createLoader, type Loader } from './loader';
 
-export type { CardHostProps, CardSize, CoreHooks, Insets, Navigation, Params, ScreenInfo, ScreenOptions, ShellStore, UiService } from './core';
+export type { ShapeshiftViewProps, ViewSize, CoreHooks, Insets, Navigation, Params, ScreenInfo, ScreenOptions, ShellStore, UiService } from './core';
 export type { HostService, HostState } from './host';
 export type { Loader } from './loader';
 
@@ -112,6 +112,6 @@ export function createRuntime({ React, jsxRuntime, ReactNative, cordis, native =
   /** Delete the data of another app: its project was deleted on the host. */
   const deleteApp = (project: string) => data.removeScope(project);
 
-  const { root, Slot, Card, forgetCard, ScreenHost, InsetsProvider, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets } = core;
-  return { root, loader, Slot, Card, forgetCard, ScreenHost, InsetsProvider, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp, deleteApp };
+  const { root, Slot, ShapeshiftView, forgetView, ScreenHost, InsetsProvider, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets } = core;
+  return { root, loader, Slot, ShapeshiftView, forgetView, ScreenHost, InsetsProvider, screens, useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, reset, switchApp, deleteApp };
 }

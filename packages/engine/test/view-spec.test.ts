@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { cardTypes, type JsonSchema } from '../src/index.ts';
-import { checkSurface } from '../src/surface.ts';
+import { viewTypes, type JsonSchema } from '../src/index.ts';
+import { checkViewSpec } from '../src/view-spec.ts';
 
 const typeOf = (schema: JsonSchema, defs?: Record<string, JsonSchema>) =>
-  /"x": (.*)/.exec(cardTypes({ name: 's', props: { type: 'object', properties: { x: schema }, required: ['x'], ...(defs && { $defs: defs }) } }))![1];
+  /"x": (.*)/.exec(viewTypes({ name: 's', props: { type: 'object', properties: { x: schema }, required: ['x'], ...(defs && { $defs: defs }) } }))![1];
 
-describe('cardTypes', () => {
+describe('viewTypes', () => {
   it.each<[string, JsonSchema, string]>([
     ['a string', { type: 'string' }, '(string)'],
     ['an integer', { type: 'integer' }, '(number)'],
@@ -27,16 +27,16 @@ describe('cardTypes', () => {
   });
 
   it('gives the actions their input', () => {
-    expect(cardTypes({ name: 's', actions: { 'cart.add': { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] }, close: { description: 'Close it' } } })).toBe(
-      'type CardProps = {\n  actions: {\n    "cart.add": (input: ({ "sku": (string) })) => void\n    "close": () => void\n  }\n}\n',
+    expect(viewTypes({ name: 's', actions: { 'cart.add': { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] }, close: { description: 'Close it' } } })).toBe(
+      'type ViewProps = {\n  actions: {\n    "cart.add": (input: ({ "sku": (string) })) => void\n    "close": () => void\n  }\n}\n',
     );
   });
 });
 
-it('refuses a surface that would blame the card for its own mistake', () => {
+it('refuses a spec that would blame the view for its own mistake', () => {
   const props = { type: 'object', properties: { a: {} }, required: ['a'] };
-  expect(() => checkSurface({ name: 's', props })).toThrow('Surface "s": add at least one example');
-  expect(() => checkSurface({ name: 's', props, examples: [{ a: 1 }, {}] })).toThrow('example 2 has no a');
-  expect(() => checkSurface({ name: 's', props: { properties: { actions: {} } }, examples: [{}] })).toThrow('"actions"');
-  expect(() => checkSurface({ name: 's' })).not.toThrow();
+  expect(() => checkViewSpec({ name: 's', props })).toThrow('View "s": add at least one example');
+  expect(() => checkViewSpec({ name: 's', props, examples: [{ a: 1 }, {}] })).toThrow('example 2 has no a');
+  expect(() => checkViewSpec({ name: 's', props: { properties: { actions: {} } }, examples: [{}] })).toThrow('"actions"');
+  expect(() => checkViewSpec({ name: 's' })).not.toThrow();
 });

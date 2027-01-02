@@ -1,4 +1,4 @@
-// Pre-check 1: type check the project plugins (or a card, see card.ts) against the types of what the app provides (the
+// Pre-check 1: type check the project plugins (or a view, see view.ts) against the types of what the app provides (the
 // target's: the real React Native types and the plugin API).
 // Uses TypeScript 7 (the native tsc). Settings aim at real bugs, not style: strict null checks on,
 // implicit any allowed (agents write `ctx: any` a lot).
