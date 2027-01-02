@@ -276,6 +276,16 @@ export function createData({
       for (const k of keys) loaded().delete(k);
       await Promise.all(keys.map((k) => backend.remove(k)));
     },
+    /** Delete the current app's records whose key starts with `prefix`. Call with nothing mounted that uses them. */
+    async removeKeys(prefix: string) {
+      await ready;
+      await Promise.all(pendingWrites.splice(0)); // so no write lands after the delete
+      const starts = [stored('data:' + prefix), stored('snap:' + prefix)];
+      const keys = [...loaded().keys()].filter((k) => starts.some((s) => k.startsWith(s)));
+      for (const k of keys) loaded().delete(k);
+      for (const [id, handle] of handles) if (handle.key.startsWith(prefix)) handles.delete(id);
+      await Promise.all(keys.map((k) => backend.remove(k)));
+    },
     /**
      * Restore the snapshot of `version` as the current record (the user chose "restore data from
      * before the update"). The record that is replaced is snapshotted too, so this can be undone.

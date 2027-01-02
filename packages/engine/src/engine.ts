@@ -1,7 +1,9 @@
 // createEngine(): one call from source to code that can be shipped. Every plugin is compiled once,
-// and what is checked is exactly the code that comes back.
+// and what is checked is exactly the code that comes back. build() takes a project folder with
+// plugins, buildView() one component as text.
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { buildView, type ViewOptions } from './view.ts';
 import { compilePlugin, type CompiledPlugin, type CompileOptions, type NativeManifest } from './compiler.ts';
 import type { Problem } from './problem.ts';
 import type { Target } from './target.ts';
@@ -59,6 +61,9 @@ export function createEngine({ target }: { target: Target }) {
       await target.testBundle();
     },
 
+    /** Compile one component and check it with the spec's examples. Throws only for a wrong spec or when the checks themselves can't run. */
+    buildView: (options: ViewOptions) => buildView(target, options),
+
     /** Compile the plugins of a project and check them. Throws only when the checks themselves can't run. */
     async build({ dir, nativeManifest = {}, check = true, timeoutMs }: BuildOptions): Promise<Build> {
       const t0 = Date.now();
@@ -77,7 +82,7 @@ export function createEngine({ target }: { target: Target }) {
       const done = (rest: Pick<Build, 'screens' | 'nativeCalls'>): Build => ({ ok: !problems.length, plugins, problems, ...rest, ms: { ...ms, total: Date.now() - t0 } });
       if (!check || !existsSync(folder)) return done({ screens: {}, nativeCalls: [] });
 
-      const [types, render] = await Promise.all([typecheck(project, target.types()), target.testBundle().then((bundle) => testRender(bundle, compiled, timeoutMs === undefined ? {} : { timeoutMs }))]);
+      const [types, render] = await Promise.all([typecheck(project, target.types()), target.testBundle().then((bundle) => testRender(bundle, { plugins: compiled }, timeoutMs === undefined ? {} : { timeoutMs }))]);
       problems.push(...types.problems, ...render.problems);
       Object.assign(ms, { types: types.ms, render: render.ms });
       return done({ screens: render.screens, nativeCalls: render.nativeCalls });

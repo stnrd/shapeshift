@@ -2,13 +2,13 @@
 // that never returns can be stopped.
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import type { TestRender } from './problem.ts';
+import type { TestInput, TestRender } from './problem.ts';
 
 const WORKER = fileURLToPath(new URL('./worker.ts', import.meta.url));
 
-export async function testRender(bundle: string, plugins: { name: string; code: string }[], { timeoutMs = 5000 } = {}): Promise<TestRender> {
+export async function testRender(bundle: string, input: TestInput, { timeoutMs = 5000 } = {}): Promise<TestRender> {
   const t0 = Date.now();
-  const worker = new Worker(WORKER, { workerData: { bundle, plugins }, stdout: true, stderr: true });
+  const worker = new Worker(WORKER, { workerData: { bundle, input }, stdout: true, stderr: true });
   try {
     return await new Promise((done, fail) => {
       const timer = setTimeout(

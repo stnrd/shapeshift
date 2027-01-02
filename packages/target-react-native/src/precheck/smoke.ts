@@ -11,12 +11,15 @@
 //   react         React warnings that point at real bugs (missing keys, update loops, invalid hooks)
 //   empty         a screen renders nothing
 //   nav           navigate() to a screen no plugin registers
+//   action        a view passes something to an action that isn't plain JSON
+//
+// With `views` it renders those, each with its own props, instead of the slots.
 //
 // This file is bundled (build.ts) and runs inside a worker, not imported by the host directly.
-import type { Problem, TestRender } from '@shapeshift/engine/problem';
+import type { Problem, TestInput, TestRender } from '@shapeshift/engine/problem';
 import { createIdleHost, createRuntime } from '@shapeshift/runtime';
 import * as cordis from 'cordis';
-import React from 'react';
+import React, { type ReactElement } from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactNative from 'react-native';
 import TestRenderer, { type ReactTestInstance, type ReactTestRenderer, type ReactTestRendererJSON } from 'react-test-renderer';
@@ -108,7 +111,7 @@ const SWIPES: typeof INTERACTIONS = ['onSwipeLeft', 'onSwipeUp', 'onSwipeDown', 
 
 const errorText = (e: unknown) => String((e as Error | null)?.message ?? e);
 
-export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { name: string; code: string }[]; maxInteractions?: number }): Promise<Omit<TestRender, 'ms'> & { ms: number }> {
+export async function precheck({ plugins, views, maxInteractions = 40 }: TestInput & { maxInteractions?: number }): Promise<Omit<TestRender, 'ms'> & { ms: number }> {
   const t0 = Date.now();
   const problems: Problem[] = [];
   const add = (p: Problem) => {
@@ -147,17 +150,36 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
       }
     }
 
-    const slots = [...ui.slots.keys()].filter((s) => (ui.slots.get(s) ?? []).length);
+    const actionCalls: NonNullable<TestRender['actionCalls']> = [];
+    const record = (plugin: string, slot: string, name: string) => (input: unknown) => {
+      let json: string | undefined;
+      try {
+        json = JSON.stringify(input);
+      } catch {} // it contains itself
+      if (input !== undefined && json === undefined) add({ kind: 'action', plugin, slot, message: `actions["${name}"] got something that is not plain JSON`, during: phase });
+      else if (actionCalls.length < 100) actionCalls.push({ name, input: json === undefined ? undefined : JSON.parse(json) });
+    };
+    const toRender: { slot: string; plugin: string | undefined; element: ReactElement }[] = views
+      ? views.map(({ name, props, actions }, i) => {
+          const slot = `example ${i + 1}`;
+          const given = Object.fromEntries(actions.map((a) => [a, record(name, slot, a)]));
+          return { slot, plugin: name, element: React.createElement(rt.ShapeshiftView, { name, instance: slot, props, ...(actions.length && { actions: given }) }) };
+        })
+      : [...ui.slots.keys()]
+          .filter((s) => (ui.slots.get(s) ?? []).length)
+          .map((slot) => ({
+            slot,
+            plugin: ui.slots.get(slot)!.map((e) => pluginOf(e.fiber)).filter(Boolean).at(-1),
+            element: React.createElement(rt.Slot, { name: slot }),
+          }));
     const screens: Record<string, string> = {};
-    for (const slot of slots) {
-      const owners = ui.slots.get(slot)!.map((e) => pluginOf(e.fiber)).filter(Boolean);
-      const plugin = owners.at(-1);
+    for (const { slot, plugin, element } of toRender) {
       const evStart = rt.loader.events.length;
       const eventsSince = (type: string) => rt.loader.events.slice(evStart).filter((e) => e.type === type);
       phase = `rendering ${slot}`;
       let r: ReactTestRenderer;
       try {
-        r = act(() => TestRenderer.create(React.createElement(rt.Slot, { name: slot })));
+        r = act(() => TestRenderer.create(element));
       } catch (e) {
         add({ kind: 'render', plugin, slot, message: errorText(e) });
         continue;
@@ -168,11 +190,12 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
         add({ kind: 'handler', plugin, slot, message: errorText(e), during: 'first render (animation callback)' });
       }
       const scan = (during: string) => {
-        for (const e of eventsSince('render-error')) add({ kind: 'render', plugin: e.name ?? plugin, slot, message: String(e.error), during });
+        const crashes = [...eventsSince('render-error'), ...eventsSince('view-error')];
+        for (const e of crashes) add({ kind: 'render', plugin: e.name ?? plugin, slot, message: String(e.error), during });
         for (const e of eventsSince('nav-error')) add({ kind: 'nav', plugin: e.name ?? plugin, slot, message: String(e.error), during });
         const json = r.toJSON();
         if (json == null) {
-          if (during === 'first render' && !eventsSince('render-error').length) add({ kind: 'empty', plugin, slot, message: `"${slot}" renders nothing` });
+          if (during === 'first render' && !crashes.length) add({ kind: 'empty', plugin, slot, message: `"${slot}" renders nothing` });
           return;
         }
         walk(json, null, (text, parent) =>
@@ -217,7 +240,7 @@ export async function precheck({ plugins, maxInteractions = 40 }: { plugins: { n
       if (rt.loader.pendingRollback) await Promise.race([rt.loader.pendingRollback, new Promise<void>((res) => setTimeout(() => res(), 1000))]);
     }
     for (const f of fatal as { error: string }[]) add({ kind: 'handler', message: f.error, during: 'uncaught (ErrorUtils)' });
-    return { ok: problems.length === 0, problems, screens, nativeCalls: [...new Set(calls as string[])], ms: Date.now() - t0 };
+    return { ok: problems.length === 0, problems, screens, nativeCalls: [...new Set(calls as string[])], actionCalls, ms: Date.now() - t0 };
   } finally {
     console.error = origError;
   }

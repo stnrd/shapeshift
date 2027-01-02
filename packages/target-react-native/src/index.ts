@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { view } from './view.ts';
 import { NATIVE_MODULES } from './native.ts';
 import { ensureBundle } from './precheck/build.ts';
 import { lowerHelpersForHermes, transform } from './transform.ts';
@@ -24,6 +25,8 @@ function isNative(pkgDir: string) {
       readdirSync(pkgDir).some((f) => f.endsWith('.podspec')),
   );
 }
+
+export { viewInstructions } from './view.ts';
 
 export const reactNative: Target = {
   id: 'react-native',
@@ -50,5 +53,6 @@ export const reactNative: Target = {
       ),
     },
   }),
+  view,
   testBundle: ensureBundle,
 };

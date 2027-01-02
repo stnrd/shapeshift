@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { bindCommands, isStudioPlugin, type CommandName } from '@shapeshift/protocol';
+import { buildCommand } from './build-cli.ts';
 import type { ChatEmit } from './chat.ts';
 import { HostError } from './errors.ts';
 import { exportCommand } from './export-cli.ts';
@@ -22,6 +23,7 @@ import { terminalQr } from './qr.ts';
 import { pairLink, startHost, type RunningHost } from './serve.ts';
 
 const HELP = `Usage: shapeshift [serve] [options]
+       shapeshift build --help
        shapeshift export --help
        shapeshift native-files --help
 
@@ -54,6 +56,7 @@ const HELP = `Usage: shapeshift [serve] [options]
 `;
 
 export async function main(argv: string[]) {
+  if (argv[0] === 'build') return buildCommand(argv.slice(1));
   if (argv[0] === 'export') return exportCommand(argv.slice(1));
   if (argv[0] === 'native-files') return nativeFilesCommand(argv.slice(1));
   // `serve` is the default: `shapeshift`, `shapeshift --port 9000` and `shapeshift serve ...` all serve.

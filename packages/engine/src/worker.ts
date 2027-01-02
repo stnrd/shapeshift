@@ -2,8 +2,9 @@
 // render or a handler) can be stopped from the outside, like the watchdog will on the phone.
 import { readFileSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
+import type { TestInput } from './problem.ts';
 
-const { bundle, plugins } = workerData as { bundle: string; plugins: { name: string; code: string }[] };
+const { bundle, input } = workerData as { bundle: string; input: TestInput };
 new Function(readFileSync(bundle, 'utf8'))();
-const { precheck } = (globalThis as unknown as { ShapeshiftPrecheck: { precheck: (o: { plugins: typeof plugins }) => Promise<unknown> } }).ShapeshiftPrecheck;
-parentPort!.postMessage(await precheck({ plugins }));
+const { precheck } = (globalThis as unknown as { ShapeshiftPrecheck: { precheck: (o: TestInput) => Promise<unknown> } }).ShapeshiftPrecheck;
+parentPort!.postMessage(await precheck(input));

@@ -11,6 +11,8 @@
 //   shell store     ctx.ui.store(key, initial): state owned by the shell, survives plugin swaps
 //   React bridge    <Slot name/> uses useSyncExternalStore; each entry is wrapped in an
 //                   error boundary so a broken plugin component cannot take down the shell
+//   views           <ShapeshiftView name instance props actions/>: one generated component in a space the app
+//                   gives it. Copies are apart: each has its own data and its own crash
 //   app data        useData(key, { version, initial, migrate }): persistent, versioned (data.ts)
 //
 // The core has no loader: it doesn't evaluate code, roll back or talk to a host. The Studio adds
@@ -101,9 +103,36 @@ export interface SlotEntry {
   fiber: Fiber;
 }
 
+/** The space a view gets, in points. Without height or maxHeight it is as tall as its content. */
+export interface ViewSize {
+  width?: number;
+  height?: number;
+  maxHeight?: number;
+}
+
+/** What an app passes to <ShapeshiftView>. */
+export interface ShapeshiftViewProps {
+  /** The view to show: the name it was built with. */
+  name: string;
+  /**
+   * Which copy this is, e.g. the id of the chat message. What the view saves is kept under it, so
+   * the same id shows the same data again after a restart, and two views with one id share it.
+   */
+  instance: string;
+  /** The data for the view: plain JSON values. */
+  props?: Readonly<Record<string, unknown>>;
+  /** What the view may do. It gets these, by name, as its `actions` prop. */
+  actions?: Readonly<Record<string, (input?: any) => unknown>>;
+  /** Content that doesn't fit is cut off. */
+  size?: ViewSize;
+  /** Shown while there is no such view, and instead of this copy when it crashes. */
+  fallback?: ReactNode;
+  onError?: (error: unknown) => void;
+}
+
 /** What the core asks of whoever loads the plugins (the Studio's loader, or an exported app). */
 export interface CoreHooks {
-  /** Events for the host: data-newer, nav-error and the data events. */
+  /** Events for the host: data-newer, nav-error, view-error and the data events. */
   emit(e: LoaderEvent): void;
   /** The name of the plugin a fiber belongs to (for useData's `by` and error reports). */
   pluginOf(fiber: Fiber): string | undefined;
@@ -234,11 +263,15 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
 
   // Which plugin is rendering (for useData's `by` field).
   const PluginFiberContext = React.createContext<Fiber | null>(null);
+  // Inside a view: what its data keys and shell state start with, so copies don't share them.
+  const ViewContext = React.createContext('');
 
   interface BoundaryProps {
     fiber: Fiber;
     fallback: ReactNode;
     onError: (error: unknown) => void;
+    /** After a crash: try again when this changes. */
+    retry?: string;
     children?: ReactNode;
   }
 
@@ -255,6 +288,9 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
         return;
       }
       this.props.onError(error);
+    }
+    override componentDidUpdate(prev: BoundaryProps) {
+      if (this.state.error && prev.retry !== this.props.retry) this.setState({ error: null });
     }
     override render() {
       const { error } = this.state;
@@ -305,8 +341,45 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
     );
   }
 
+  const viewScope = (name: string, instance: string) => `view/${encodeURIComponent(name)}/${encodeURIComponent(instance)}/`;
+
+  /**
+   * For the app: one copy of a view. A crash stays in this copy (it is reported, not rolled back) and
+   * it tries again when it gets other props or a new version.
+   */
+  function ShapeshiftView({ name, instance, props, actions, size, fallback = null, onError }: ShapeshiftViewProps): ReactNode {
+    const u = ui();
+    // The newest only: while a new version loads, the old one is still registered.
+    const entry = React.useSyncExternalStore(u.subscribe, () => u.snapshot('view:' + name)).at(-1);
+    if (!entry) return fallback;
+    const crashed = (error: unknown) => {
+      const plugin = hooks.pluginOf(entry.fiber);
+      hooks.emit({ type: 'view-error', name: plugin, hash: plugin ? hooks.hashOf(plugin) : undefined, view: name, instance, error: String((error as Error | null)?.message || error) });
+      onError?.(error);
+    };
+    const view = h(
+      ViewContext.Provider,
+      { value: viewScope(name, instance) },
+      h(
+        SlotBoundary,
+        { key: `${entry.id}/${instance}`, fallback, fiber: entry.fiber, onError: crashed, retry: JSON.stringify(props) ?? '' },
+        h(entry.Component, { ...props, ...(actions && { actions }) }),
+      ),
+    );
+    if (!size) return view;
+    const View = ((ReactNative ?? {}) as Record<string, ComponentType<any> | undefined>).View ?? 'View';
+    return h(View, { style: { ...size, overflow: 'hidden' } }, view);
+  }
+
+  /** For the app: delete what one copy of a view saved, e.g. when its message is deleted. Call it when the copy isn't shown. */
+  async function forgetView(name: string, instance: string) {
+    const scope = viewScope(name, instance);
+    for (const key of [...ui().stores.keys()]) if (key.startsWith(scope)) ui().stores.delete(key);
+    await data.removeKeys(scope);
+  }
+
   function useShellState<T>(key: string, initial: T): [T, SetValue<T>] {
-    const store = ui().store(key, initial);
+    const store = ui().store(React.useContext(ViewContext) + key, initial);
     const value = React.useSyncExternalStore(store.subscribe, store.get);
     return [value, store.set];
   }
@@ -316,7 +389,7 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
   // migration step is wrong (a normal render error: the agent gets it and fixes it).
   function useData<T>(key: string, options?: DataOptions<T>): [T, SetValue<T>] {
     const fiber = React.useContext(PluginFiberContext);
-    const handle = data.open(key, options, fiber ? (hooks.pluginOf(fiber) ?? null) : null);
+    const handle = data.open(React.useContext(ViewContext) + key, options, fiber ? (hooks.pluginOf(fiber) ?? null) : null);
     const value = React.useSyncExternalStore(handle.subscribe, handle.get);
     return [value, handle.set];
   }
@@ -408,5 +481,5 @@ export function createCore({ React, ReactNative, cordis, storage, hooks }: CoreO
     ui().stores.clear();
   }
 
-  return { root, Slot, ScreenHost, InsetsProvider, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, pluginApi, clearShellState };
+  return { root, Slot, ShapeshiftView, forgetView, ScreenHost, InsetsProvider, screens: () => ui().screens(), useScreens, useShellState, useData, useNavigation, useParams, useSafeAreaInsets, data, pluginApi, clearShellState };
 }

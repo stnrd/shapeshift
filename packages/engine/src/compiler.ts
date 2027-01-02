@@ -10,7 +10,7 @@
 
 import { build, type BuildResult, type Plugin as EsbuildPlugin } from 'esbuild';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { contentHash } from './hash.ts';
 import type { Problem } from './problem.ts';
 import type { Target } from './target.ts';
@@ -56,13 +56,13 @@ export class ImportError extends Error {
   }
 }
 
-function transformPlugin(target: Target, nativeManifest: NativeManifest): EsbuildPlugin {
+function transformPlugin(target: Target, nativeManifest: NativeManifest, root?: string): EsbuildPlugin {
   return {
     name: 'target-transform',
     setup(b) {
       b.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, async (args) => {
         try {
-          return { contents: await target.transform({ path: args.path, source: readFileSync(args.path, 'utf8') }, nativeManifest), loader: 'js' };
+          return { contents: await target.transform({ path: root ? relative(root, args.path) : args.path, source: readFileSync(args.path, 'utf8') }, nativeManifest), loader: 'js' };
         } catch (e) {
           return { errors: [{ text: String((e as Error).message).split('\n')[0]!.replace(/^[^:]*: /, ''), detail: e }] };
         }
@@ -102,7 +102,14 @@ export interface CompiledPlugin {
   files: string[];
 }
 
-export async function compilePlugin(entry: string, target: Target, { nativeManifest: manifest = {} }: CompileOptions = {}): Promise<CompiledPlugin> {
+export async function compilePlugin(entry: string, target: Target, { nativeManifest: manifest = {}, alone = false }: CompileOptions & {
+  /**
+   * The entry's folder is temporary and holds code from outside: leave the folder's name out of the
+   * result (so the same source has the same hash), and let only the entry import a file. Otherwise the
+   * code could bring in any file on this computer.
+   */
+  alone?: boolean;
+} = {}): Promise<CompiledPlugin> {
   const shared = new Set(target.shared);
   const imports = { shared: new Set<string>(), native: new Set<string>(), bundled: new Set<string>() };
   const problems: Problem[] = [];
@@ -110,6 +117,13 @@ export async function compilePlugin(entry: string, target: Target, { nativeManif
   const guard: EsbuildPlugin = {
     name: 'shapeshift-import-guard',
     setup(b) {
+      if (alone) {
+        b.onResolve({ filter: /^[./]/ }, (args) => {
+          if (args.kind === 'entry-point' || args.importer === entry || inNodeModules(args.importer)) return undefined;
+          problems.push({ kind: 'file-import', module: args.path, importer: args.importer, message: `"${args.path}" is another file. The code has to be one file (imported by ${args.importer}).` });
+          return { path: args.path, external: true };
+        });
+      }
       b.onResolve({ filter: /^[^./]/ }, (args) => {
         if (args.path.startsWith('node:')) {
           problems.push({
@@ -171,6 +185,7 @@ export async function compilePlugin(entry: string, target: Target, { nativeManif
   try {
     result = await build({
       entryPoints: [entry],
+      ...(alone && { absWorkingDir: dirname(entry) }),
       outfile: 'plugin.js',
       bundle: true,
       write: false,
@@ -183,7 +198,7 @@ export async function compilePlugin(entry: string, target: Target, { nativeManif
       sourcemap: 'external',
       metafile: true,
       logLevel: 'silent',
-      plugins: [guard, transformPlugin(target, manifest)],
+      plugins: [guard, transformPlugin(target, manifest, alone ? dirname(entry) : undefined)],
     });
   } catch (e) {
     if (problems.length) throw new ImportError(problems);

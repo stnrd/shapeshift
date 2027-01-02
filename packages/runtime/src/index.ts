@@ -8,6 +8,8 @@ export { createCore, type Core, type CoreHooks, type CoreOptions } from './core'
 export { createLoader, type LoaderOptions } from './loader';
 export {
   createRuntime,
+  type ShapeshiftViewProps,
+  type ViewSize,
   type Insets,
   type Loader,
   type Navigation,

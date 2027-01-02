@@ -22,8 +22,15 @@ export interface Target {
     /** Module name -> its declarations, for the modules the app provides (tsconfig `paths`). */
     paths: Record<string, string[]>;
   };
+  /** For views (view.ts), when the target can show them. */
+  view?: {
+    /** A .d.ts file with what the runtime offers a view. */
+    env: string;
+    /** The plugin (TSX) that shows the default export of `source` as the view `name`. Its props are the global type ViewProps. */
+    entry(name: string, source: string): string;
+  };
   /**
-   * For the test render: a script that sets globalThis.ShapeshiftPrecheck.precheck({ plugins }), which
+   * For the test render: a script that sets globalThis.ShapeshiftPrecheck.precheck(TestInput), which
    * resolves to a TestRender (problem.ts). Made when it's missing or old, which can take a while.
    */
   testBundle(): Promise<string>;
