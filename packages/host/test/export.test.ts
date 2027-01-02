@@ -103,11 +103,12 @@ describe('shapeshift export', () => {
     expect(JSON.parse(read('app.json')).displayName).toBe('Lift Log');
   });
 
-  it('copies one type of the protocol, not the code before it', () => {
+  it('copies the protocol types the runtime needs, not the code around them', () => {
     const events = read('runtime/events.ts');
-    expect(events).toContain('export interface LoaderEvent {');
-    expect(events.split('\n').length).toBeLessThan(40);
-    expect(events).not.toMatch(/pairToken|NATIVE_PACKAGES/);
+    expect(events).toContain('export interface LoaderEvent {'); // what the core reports
+    expect(events).toContain('export interface ChatSnapshot {'); // what a host sends, and useHost answers
+    expect(events).toContain('export interface History {');
+    expect(events).not.toMatch(/pairToken|NATIVE_PACKAGES|export function /);
   });
 
   it('finds node_modules in its own folder, not two folders up as in the Studio workspace', () => {

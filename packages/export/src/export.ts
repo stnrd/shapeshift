@@ -13,6 +13,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { isStudioPlugin } from '@shapeshift/protocol';
 import { checkIdentity, nativeFiles, selectPackages, filterDependencies, type AppIdentity } from './native-files.ts';
 
 export interface ExportOptions {
@@ -54,7 +55,7 @@ export interface ExportResult {
 
 const STUDIO = 'apps/studio';
 /** The runtime files an exported app needs: the core, its data store and the plugin API. */
-const RUNTIME_FILES = ['core.ts', 'data.ts', 'plugin-api.ts'];
+const RUNTIME_FILES = ['core.ts', 'data.ts', 'host.ts', 'plugin-api.ts'];
 const IOS_TARGET = 'ShapeshiftStudio';
 const ENTRIES = ['index.tsx', 'index.ts', 'index.jsx', 'index.js'];
 
@@ -105,7 +106,10 @@ async function writeProject(o: ExportOptions, project: string, repo: string, out
   } catch {
     // A project from before plugins.sources.json.
   }
-  if (!Object.keys(lock).length) throw new Error('the app has no plugins yet at this checkpoint');
+  // The Studio's own plugin stays out: an exported app has no host, and its own root view is the
+  // whole shell, so there is nothing for a chrome to draw over.
+  const appPlugins = Object.entries(lock).filter(([name]) => !isStudioPlugin(name));
+  if (!appPlugins.length) throw new Error('the app has no plugins yet at this checkpoint');
 
   const plugins: ExportedPlugin[] = [];
   const native = new Set<string>();
@@ -115,7 +119,7 @@ async function writeProject(o: ExportOptions, project: string, repo: string, out
   mkdirSync(join(project, '.shapeshift'), { recursive: true });
   const scratch = realpathSync(mkdtempSync(join(project, '.shapeshift', 'export-')));
   try {
-    for (const [name, hash] of Object.entries(lock)) {
+    for (const [name, hash] of appPlugins) {
       let tree = sources[name];
       if (!tree) {
         tree = git(project, 'rev-parse', `${checkpoint}:plugins/${name}`).trim();
@@ -130,7 +134,7 @@ async function writeProject(o: ExportOptions, project: string, repo: string, out
     for (const line of git(project, 'ls-tree', '-z', checkpoint, 'plugins/').split('\0').filter(Boolean)) {
       const [meta = '', path = ''] = line.split('\t');
       const name = path.slice('plugins/'.length);
-      if (name in lock || meta.split(' ')[1] !== 'tree') continue;
+      if (name in lock || isStudioPlugin(name) || meta.split(' ')[1] !== 'tree') continue;
       shared.set(name, meta.split(' ')[2]!);
       writeTree(project, shared.get(name)!, join(scratch, 'plugins', name), { skipOthers: true });
     }
@@ -245,21 +249,58 @@ function replaceOnce(text: string, pattern: RegExp, replacement: string, what: s
 }
 
 /**
+ * The types of @shapeshift/protocol that the copied runtime files import, with what those types
+ * mention, written as events.ts: an exported app has no computer to talk to, but its plugins still
+ * see the shapes of what a host sends (the chat, the history, the questions). Only declarations
+ * come along, never the protocol's own code.
+ */
+function protocolTypes(protocol: string, names: Iterable<string>): string {
+  const starts = [...protocol.matchAll(/^export /gm)].map((m) => m.index!);
+  const chunks = new Map<string, string>();
+  for (const [i, at] of starts.entries()) {
+    const floor = i ? starts[i - 1]! : 0;
+    const end = starts[i + 1] ?? protocol.length;
+    // A const comes along too when a type mentions one (a union of its values).
+    const name = /^export (?:interface|type|const) (\w+)/.exec(protocol.slice(at, end))?.[1];
+    if (!name) continue;
+    // Its own doc comment, and nothing above it: (?!\*\/) keeps the match to the last one.
+    const doc = /(?:\/\*\*(?:(?!\*\/)[^])*\*\/\s*)$/.exec(protocol.slice(floor, at));
+    chunks.set(name, protocol.slice(doc ? floor + doc.index : at, end).trimEnd());
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const take = (name: string): void => {
+    if (seen.has(name)) return;
+    const chunk = chunks.get(name);
+    if (chunk === undefined) throw new Error(`export: can't find ${name} in packages/protocol; update packages/export/src/export.ts`);
+    seen.add(name);
+    out.push(chunk);
+    // What the type mentions that is another type of the protocol comes along too.
+    for (const [, id] of chunk.matchAll(/\b(\w+)\b/g)) if (id !== name && chunks.has(id!)) take(id!);
+  };
+  for (const name of names) take(name);
+  return out.join('\n\n');
+}
+
+/**
  * The runtime core as a local package (runtime/), so the app needs no Shapeshift package from npm.
- * Its one import from @shapeshift/protocol, the LoaderEvent type, comes along as events.ts.
+ * What it imports from @shapeshift/protocol comes along as events.ts: the LoaderEvent type in the
+ * core, and in host.ts the shapes a plugin sees through useHost.
  */
 function writeRuntime(repo: string, out: string) {
   const dir = join(out, 'runtime');
   mkdirSync(dir, { recursive: true });
+  const imported = new Set<string>();
   for (const f of RUNTIME_FILES) {
     const src = readFileSync(join(repo, 'packages', 'runtime', 'src', f), 'utf8');
     writeFileSync(join(dir, f), src.replaceAll("from '@shapeshift/protocol'", "from './events'"));
+    for (const [, names = ''] of src.matchAll(/import type \{([^}]*)\} from '@shapeshift\/protocol'/g)) {
+      for (const name of names.split(',')) if (name.trim()) imported.add(name.trim());
+    }
   }
   const protocol = readFileSync(join(repo, 'packages', 'protocol', 'src', 'index.ts'), 'utf8');
-  // With its own comment only: (?!\*\/) keeps the match from starting at an earlier one.
-  const event = /(?:\/\*\*(?:(?!\*\/)[^])*\*\/\s*)?export interface LoaderEvent \{[^}]*\}/.exec(protocol);
-  if (!event) throw new Error("export: can't find LoaderEvent in packages/protocol; update packages/export/src/export.ts");
-  writeFileSync(join(dir, 'events.ts'), `// What the runtime core reports (from @shapeshift/protocol). An exported app has no host to\n// send these to.\n${event[0]}\n`);
+  const header = "// The protocol's shapes, for a runtime without a computer: what the core reports (LoaderEvent)\n// and what a host sends, which is what plugins see through useHost. Types only.\n\n";
+  writeFileSync(join(dir, 'events.ts'), header + protocolTypes(protocol, imported) + '\n');
   writeFileSync(
     join(dir, 'package.json'),
     JSON.stringify(

@@ -95,6 +95,7 @@ describe('the capability table', () => {
       'react-native-reanimated': '4.7.1',
       'react-native-worklets': '0.13.1',
       'react-native-gesture-handler': '3.4.0',
+      'react-native-image-picker': '8.3.0',
     });
     expect(STUDIO_FINGERPRINT.native).toBe(Object.entries(NATIVE_MODULES).map(([n, v]) => `${n}@${v}`).join(','));
   });
@@ -120,7 +121,7 @@ describe('selectPackages', () => {
 
   it('refuses modules that are not in the build or not for plugins', () => {
     expect(() => selectPackages('export', ['react-native-maps'])).toThrow(/not a native module/);
-    expect(() => selectPackages('export', ['react-native-image-picker'])).toThrow(/not a module plugins may import/);
+    expect(() => selectPackages('export', ['react-native-nitro-image'])).toThrow(/not a module plugins may import/);
   });
 
   it('filters package.json, leaving non-native dependencies alone', () => {

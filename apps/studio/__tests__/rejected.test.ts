@@ -1,8 +1,8 @@
 import { PROTOCOL } from '@shapeshift/runtime';
-import i18n from '../src/i18n';
-import { rejectedText } from '../src/ui/rejected';
+import { t } from '../../../packages/host/studio-seed/plugins/@studio/i18n';
+import { rejectedText } from '../../../packages/host/studio-seed/plugins/@studio/rejected';
 
-const text = (r: { reason: string; supported?: unknown }) => rejectedText(i18n.t, { t: 'reject', ...r });
+const text = (r: { reason: string; supported?: unknown }) => rejectedText(t, { t: 'reject', ...r });
 
 describe('rejectedText', () => {
   it('a protocol reject says which side to update', () => {

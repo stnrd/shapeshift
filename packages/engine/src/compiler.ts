@@ -71,6 +71,20 @@ function transformPlugin(target: Target, nativeManifest: NativeManifest): Esbuil
   };
 }
 
+/**
+ * The compiled code names each of the plugin's own files in a `// <path>` comment, with the
+ * absolute path it was compiled in. The same source in another folder (the copy the phone keeps,
+ * the seed in the Studio, a project, a temporary directory) is the same plugin, so it is named by
+ * its place in the project instead: `// plugins/<name>/<file>`. That also makes the hash a hash of
+ * the code alone, and not of where it happens to live.
+ */
+function localPaths(code: string) {
+  return code.replace(/^\/\/ (.+)$/gm, (line, file: string) => {
+    const m = /(?:^|[\\/])(plugins[\\/][^\\/\n]+(?:[\\/][^\\/\n]+)+)$/.exec(file);
+    return m ? '// ' + m[1]!.replace(/\\/g, '/') : line;
+  });
+}
+
 export interface CompileOptions {
   /** The native modules the code may import. Default: none. */
   nativeManifest?: NativeManifest | undefined;
@@ -181,9 +195,14 @@ export async function compilePlugin(entry: string, target: Target, { nativeManif
 
   if (problems.length) throw new ImportError(problems);
 
-  const js = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text;
+  // esbuild puts `"use strict";` in front when the plugin's folder sits under a package.json with
+  // "type": "module" (the seed in this repo does, a project does not). The same source must compile
+  // to the same code wherever it lives (the floor the phone ships equals what the host sends), so
+  // the banner goes: the loader runs the code as a function body, and a plugin that wants strict
+  // mode says so itself.
+  const js = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text.replace(/^"use strict";\n/, '');
   const map = result.outputFiles.find((f) => f.path.endsWith('.map'))!.text;
-  const code = await target.finish(js.replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n'));
+  const code = localPaths(await target.finish(js.replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n')));
   return {
     code,
     hash: contentHash(code),

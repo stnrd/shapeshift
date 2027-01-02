@@ -70,6 +70,21 @@ it("uses the target's transform, and compiles each plugin once", async () => {
   expect(seen).toHaveLength(1);
 });
 
+it('compiles the same plugin to the same code wherever its folder is', async () => {
+  // Where a folder sits decides what esbuild knows about the packages around it (a package.json
+  // with "type": "module", an installed react). The floor the phone ships and what the host sends a
+  // project must be the same plugin, so neither may leak into the code.
+  const source = "import { show } from 'cards'\nshow('same')\n";
+  const plain = project({ a: source });
+  const asModule = project({ a: source });
+  writeFileSync(join(asModule, 'package.json'), JSON.stringify({ name: 'p', type: 'module' }));
+  const one = await createEngine({ target: cards }).compile(join(plain, 'plugins', 'a', 'index.ts'));
+  const other = await createEngine({ target: cards }).compile(join(asModule, 'plugins', 'a', 'index.ts'));
+  expect(other.code).toBe(one.code);
+  expect(other.hash).toBe(one.hash);
+  expect(one.code).not.toMatch(/^"use strict";/);
+});
+
 it('refuses a module the target does not provide', async () => {
   const r = await createEngine({ target: cards }).build({ dir: project({ a: "import 'react-native'\n" }), check: false });
   expect(r.plugins.a).toMatchObject({ ok: false, problems: [{ kind: 'not-installed', module: 'react-native', plugin: 'a' }] });

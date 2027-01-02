@@ -1,4 +1,4 @@
-import { sentPictureSize } from '../src/ui/sheet/sent-picture-size';
+import { sentPictureSize } from '../../../packages/host/studio-seed/plugins/@studio/sheet/sent-picture-size';
 
 describe('sentPictureSize', () => {
   it('gives a fixed width and height, never a bare aspect ratio', () => {

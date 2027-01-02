@@ -36,6 +36,10 @@ export async function typecheck(projectDir: string, types: ReturnType<Target['ty
           // The modules the app provides, mapped to their declarations. Everything else resolves
           // from the project (bundled npm packages); the compiler's import guard covers the rest.
           paths: types.paths,
+          // Cordis ships its declarations as .ts files that import each other with the extension
+          // ('./context.ts'); without this their re-exports are lost, and every use of ctx.… in a
+          // plugin (and in the runtime the plugin API's types come from) would be an error.
+          allowImportingTsExtensions: true,
           incremental: true,
           tsBuildInfoFile: join(dir, 'tsbuildinfo'),
         },

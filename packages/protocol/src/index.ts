@@ -39,6 +39,39 @@ export function olderSide(device: unknown, supported: readonly number[]): "app" 
   return typeof device === "number" && supported.length > 0 && device > Math.max(...supported) ? "host" : "app";
 }
 
+// ---------------- pairing links ----------------
+// shapeshift://pair?url=<ws-url>&token=<one-time token>: what the computer's QR code carries, and
+// what a deep link opens. Both sides parse it the same way (the phone scans it, the shell gets one
+// from the OS).
+
+/** A pairing link's contents: where the computer is, and the one-time code it showed. */
+export interface PairLink {
+  url: string;
+  token: string;
+}
+
+/**
+ * The pairing link in `link`, or null when it isn't one. Parsed by hand: React Native's URL
+ * polyfill has no reliable searchParams for custom schemes.
+ */
+export function parsePairLink(link: string | null | undefined): PairLink | null {
+  if (!link) return null;
+  const m = link.match(/^shapeshift:\/\/pair\/?\?(.*)$/i);
+  if (!m) return null;
+  const params: Record<string, string> = {};
+  for (const part of (m[1] ?? "").split("&")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    try {
+      params[decodeURIComponent(part.slice(0, i))] = decodeURIComponent(part.slice(i + 1).replace(/\+/g, " "));
+    } catch {
+      return null;
+    }
+  }
+  if (!params.url || !params.token || !/^wss?:\/\//.test(params.url)) return null;
+  return { url: params.url, token: params.token };
+}
+
 /** What this Studio binary is, so the host can refuse plugins built for another one. */
 export type Fingerprint = Record<string, string>;
 
@@ -101,6 +134,22 @@ export interface State {
 
 /** The empty app, before the first change (and after starting fresh). */
 export const ROOT = "root";
+
+// ---------------- the Studio's own plugin ----------------
+// The Studio's UI is an ordinary plugin of the project it belongs to: `plugins/@studio` on the
+// computer, shipped into a new project and loaded by the phone before anything else (the bundled
+// "floor", so an unpaired phone has an interface). It is a plugin like any other for the protocol:
+// `state.plugins` is name -> hash for any name, and history, undo and rollback are name-agnostic.
+// Only three things know this name: the kernel that keeps it loaded, the host that never deletes it
+// with /reset, and an export, which leaves it out (an exported app has no host and is its own root).
+
+/** The name of the plugin that draws the Studio (its chrome, welcome, chat and checkpoints). */
+export const STUDIO_PLUGIN = "@studio";
+
+/** Whether `name` is the Studio's own plugin (one, but the check has its own name). */
+export function isStudioPlugin(name: string): boolean {
+  return name === STUDIO_PLUGIN;
+}
 
 /** One change the user can go back to: an agent turn (with its fix rounds) that changed the plugins. */
 export interface CheckpointInfo {
@@ -525,6 +574,11 @@ export const COMMANDS = [
   },
   { name: "clear", summary: "Clear the chat and start a new conversation (the plugins stay)", on: "computer", phone: true },
   { name: "pair", summary: "Pair a device (new one-time code)", on: "computer" },
+  {
+    name: "studio-restore",
+    summary: "Put the Studio’s own UI back (a checkpoint: undo brings your version back)",
+    on: "computer",
+  },
   { name: "project-list", summary: "List the projects (one app each)", on: "computer", phone: true },
   { name: "project-new", args: "<name>", summary: "Make a new, empty project and switch to it", on: "computer", phone: true },
   { name: "project-open", args: "<number|name>", summary: "Switch to a project; the phone switches with it", on: "computer", phone: true },

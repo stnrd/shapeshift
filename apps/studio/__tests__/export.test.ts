@@ -14,7 +14,7 @@ const REPO = join(ROOT, '../..');
 // copy (packages/runtime/src apart from the core).
 const { files: studioOnly } = require('../package.json').shapeshift.studioOnly as { files: string[] };
 const isStudioOnly = (f: string) => studioOnly.some((s) => f === `apps/studio/${s}` || f.startsWith(`apps/studio/${s}/`));
-const RUNTIME_LEFT_OUT = /^packages\/runtime\/src\/(?!core\.ts$|data\.ts$|plugin-api\.ts$)/;
+const RUNTIME_LEFT_OUT = /^packages\/runtime\/src\/(?!core\.ts$|data\.ts$|host\.ts$|plugin-api\.ts$)/;
 // Shared only when the app uses the web view: plugins get it instead of react-native-webview.
 const WHEN_USED = ['apps/studio/src/platform/webview.tsx'];
 

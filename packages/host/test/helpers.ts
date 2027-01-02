@@ -2,6 +2,7 @@
 // runtime + device client from @shapeshift/runtime) that talks to the host over a real WebSocket.
 import type { ChatEvent, ChatSnapshot, CommandReply, History } from '@shapeshift/protocol';
 import { createDeviceClient, createRuntime, type DeviceStore } from '@shapeshift/runtime';
+import { NATIVE_MODULES } from '@shapeshift/target-react-native/native';
 import * as cordis from 'cordis';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
@@ -14,6 +15,10 @@ import type { Host, HostEvent } from '../src/host.ts';
 export { makeProject, removeProjects } from '../../target-react-native/test/project.ts';
 
 export const fixture = (p: string) => fileURLToPath(new URL('./fixtures/' + p, import.meta.url));
+
+// The Studio's native modules, empty: a plugin that imports one loads (the Studio's own plugin does,
+// for the photo picker), but nothing here calls into one.
+export const nativeModules: Record<string, unknown> = Object.fromEntries(Object.keys(NATIVE_MODULES).map((name) => [name, {}]));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function waitFor(fn: () => unknown, ms = 4000) {
@@ -100,7 +105,7 @@ export function startPhone({
   onFeatures,
 }: PhoneOptions = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
-  const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis });
+  const rt = createRuntime({ React, jsxRuntime, ReactNative: rn, cordis, native: nativeModules });
   const h = React.createElement;
   const r = TestRenderer.create(h(() => h('View', null, h(rt.Slot, { name: 'screen:home', fallback: h('Text', { testID: 'title' }, 'blank') }))));
   const chat: ChatEvent[] = [];

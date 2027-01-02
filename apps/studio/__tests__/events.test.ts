@@ -1,7 +1,7 @@
 // The host's chat events turned into the Studio's chat, progress, toast and sheet.
 import type { ChatEntry, ChatSnapshot } from '@shapeshift/runtime';
-import { handleHostEvent, handleSnapshot } from '../src/state/events';
-import { getState, update, type Item } from '../src/state/store';
+import { handleHostEvent, handleSnapshot } from '../../../packages/host/studio-seed/plugins/@studio/events';
+import { getState, update, type Item } from '../../../packages/host/studio-seed/plugins/@studio/store';
 
 jest.useFakeTimers();
 
@@ -201,7 +201,7 @@ describe('the end of a turn', () => {
     jest.advanceTimersByTime(6000);
     expect(getState().toast).toBeNull();
     // the same timer is used by every toast: an error toast must not be hidden by it
-    const { showToast } = require('../src/state/store');
+    const { showToast } = require('../../../packages/host/studio-seed/plugins/@studio/store');
     showToast({ title: 'No connection', undo: false, tone: 'error' });
     jest.advanceTimersByTime(60_000);
     expect(getState().toast).toMatchObject({ title: 'No connection' });

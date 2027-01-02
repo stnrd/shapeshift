@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { bindCommands, type CommandName } from '@shapeshift/protocol';
+import { bindCommands, isStudioPlugin, type CommandName } from '@shapeshift/protocol';
 import type { ChatEmit } from './chat.ts';
 import { HostError } from './errors.ts';
 import { exportCommand } from './export-cli.ts';
@@ -187,6 +187,11 @@ export async function main(argv: string[]) {
           log('chat cleared; the next message starts a new conversation');
         }),
       pair: () => void showScreen(),
+      'studio-restore': (_args, reply) =>
+        attempt(reply, async () => {
+          const { commit } = await running.restoreStudio();
+          log(`the Studio is back from the seed (commit ${commit.slice(0, 8)}); undo on the phone brings your version back`);
+        }),
       ...(!opt.project && projectCommands(running)),
       quit: () => void shutdown(),
     }),
@@ -317,7 +322,8 @@ function deviceLogger(log: Log) {
     } else if (e.t === 'event' && ['render-error', 'load-failed', 'code-rejected', 'data-migration-failed', 'rolled-back', 'nav-error'].includes(e.type)) {
       log(`   device ${e.deviceId}: ${e.type}${e.name ? ' ' + e.name : ''}${e.error ? ': ' + e.error : ''}`);
     } else if (e.t === 'applied') {
-      const changed = Object.entries(e.results ?? {}).filter(([, r]) => !r.unchanged);
+      // The Studio's own plugin is not the app's code: it changes when the Studio does, not with a turn.
+      const changed = Object.entries(e.results ?? {}).filter(([n, r]) => !r.unchanged && !isStudioPlugin(n));
       if (changed.length) {
         log(`   device ${e.deviceId} applied: ${changed.map(([n, r]) => `${n}${r.ok ? '' : ' FAILED'}`).join(', ')}; code sent this change: ${bytes} bytes`);
       }

@@ -54,16 +54,11 @@ export const NATIVE_PACKAGES = {
   "react-native-reanimated": { version: "4.7.1", scope: "plugin", requires: ["react-native-worklets"] },
   "react-native-worklets": { version: "0.13.1", scope: "plugin" },
   "react-native-gesture-handler": { version: "3.4.0", scope: "plugin" },
-
-  "@react-native-async-storage/async-storage": { version: "3.1.1", scope: "always" },
-  "react-native-safe-area-context": { version: "5.11.0", scope: "always" },
-  "react-native-screens": { version: "4.30.1", scope: "always" },
-
-  "react-native-nitro-modules": { version: "0.37.1", scope: "studio" },
-  "react-native-nitro-image": { version: "0.15.2", scope: "studio", requires: ["react-native-nitro-modules"] },
+  // The chat attaches a picture to a message, so this one is for plugins: an app may pick one too
+  // (it is the same permission either way; the Studio itself no longer uses it).
   "react-native-image-picker": {
     version: "8.3.0",
-    scope: "studio",
+    scope: "plugin",
     ios: {
       usage: {
         NSCameraUsageDescription: "{name} uses the camera to take photos.",
@@ -71,6 +66,13 @@ export const NATIVE_PACKAGES = {
       },
     },
   },
+
+  "@react-native-async-storage/async-storage": { version: "3.1.1", scope: "always" },
+  "react-native-safe-area-context": { version: "5.11.0", scope: "always" },
+  "react-native-screens": { version: "4.30.1", scope: "always" },
+
+  "react-native-nitro-modules": { version: "0.37.1", scope: "studio" },
+  "react-native-nitro-image": { version: "0.15.2", scope: "studio", requires: ["react-native-nitro-modules"] },
 } as const satisfies Record<string, NativePackage>;
 
 export type NativePackageId = keyof typeof NATIVE_PACKAGES;
@@ -89,7 +91,7 @@ export const NATIVE_MODULES = Object.fromEntries(
 
 /** What the current Studio build reports in `hello`. */
 export const STUDIO_FINGERPRINT: Fingerprint = {
-  runtime: "studio-0.1",
+  runtime: "studio-0.2",
   rn: "0.88.1",
   hermes: "260318099.0.5",
   native: Object.entries(NATIVE_MODULES)

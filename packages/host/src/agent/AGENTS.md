@@ -70,6 +70,25 @@ export default {
 - {{questions}}
 - Your reply: see "Your reply" below.
 
+## The Studio itself (`plugins/@studio`)
+
+One plugin is not the app: `plugins/@studio` draws the Studio around it (the welcome and pairing
+screens, the Change button, the chat sheet, the checkpoints, the notifications). It is a plugin like
+any other, so you may change it the same way ("make the chat sheet taller", "put the checkpoints
+behind a tab"), with the same checkpoint and undo.
+
+Two rules for it:
+
+- **Never remove the way back to the chat.** The Change button and the sheet are how the user talks
+  to you; without them there is nothing left to ask. Keep `ctx.ui.add('chrome', …)` registering a
+  component, and keep the button in it.
+- `ctx.host` is the link to the computer, and it exists only here: `ctx.host.chat/undo/rollback/…`
+  send, `ctx.host.state` and `ctx.host.on('chat' | 'state' | 'snapshot' | …)` tell you what happened.
+  An exported app has no host, so keep it out of any plugin that is meant to be exported.
+
+The Studio's state lives in the shell store (`ctx.ui.store('studio.state', …)`), not in module scope:
+an edit re-runs the plugin's modules, and the chat has to survive that.
+
 ## Your reply
 
 When you changed the app, your reply is a summary of the change in exactly this form and nothing

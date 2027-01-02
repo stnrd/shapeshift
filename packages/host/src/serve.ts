@@ -124,11 +124,11 @@ export async function startHost({
   // One folder, or the projects in `home`, starting with the active one.
   const projects = only ? null : openProjects(resolve(home));
   const nativeManifest = nativeModulesOf(olderBuilds);
-  const prepare = (dir: string) => prepareProject(dir, STUDIO_FINGERPRINT, nativeManifest, log);
-  const firstDir = only ? resolve(only) : projects!.active().dir;
-  prepare(firstDir);
-
   const engine = createEngine({ target: reactNative });
+  const prepare = (dir: string) => prepareProject(dir, STUDIO_FINGERPRINT, nativeManifest, log, engine);
+  const firstDir = only ? resolve(only) : projects!.active().dir;
+  await prepare(firstDir);
+
   let build: NonNullable<ChatOptions['build']> | null = null;
   if (withPrecheck) {
     const t = Date.now();
@@ -254,12 +254,14 @@ export async function startHost({
      */
     async openProject(id: string, switched?: () => void) {
       const p = byId(id);
-      if (id === host.project && chat) return;
+      // Already showing it: nothing to do (and nothing to refuse). During a switch, refuse: the
+      // project it shows is the one it is leaving.
+      if (id === host.project && chat && !switching) return;
       refuseWhileBusy();
       switching = true;
       try {
         try {
-          prepare(p.dir);
+          await prepare(p.dir);
           chat?.detach();
           host.switchProject({ dir: p.dir, project: id });
         } catch (e) {
@@ -334,6 +336,14 @@ export async function startHost({
       const done = host.busy ? null : theChat().reset();
       if (!done) throw new HostError('busy', 'The agent is still working; reset when it is done.');
       return done;
+    },
+    /**
+     * Put the Studio's own UI back from the seed the host ships: a checkpoint like any other, so
+     * undo brings the version that was there back. For a Studio a change broke.
+     */
+    async restoreStudio(): Promise<{ commit: string }> {
+      if (host.busy) throw new HostError('busy', 'The agent is still working; restore the Studio when it is done.');
+      return host.restoreStudio();
     },
     /** Clear the open project's chat; the app stays. */
     clearChat() {

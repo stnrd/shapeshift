@@ -1,4 +1,4 @@
-import { inline, parse } from '../src/ui/markdown/parse';
+import { inline, parse } from '../../../packages/host/studio-seed/plugins/@studio/markdown/parse';
 
 describe('inline markdown', () => {
   it('reads bold, italic, code, strike and links', () => {
